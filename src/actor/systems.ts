@@ -3,13 +3,13 @@ import { Activity, Guidance, LookInput, MoveInput } from '../input/traits.ts';
 import { skyWash } from '../painting/config.ts';
 import { Painting } from '../painting/traits.ts';
 import type { PlaceMap } from '../place/load.ts';
-import { Place } from '../place/traits.ts';
+import { Homeward, Place } from '../place/traits.ts';
 import { IsPlayer, Look } from '../player/traits.ts';
 import { Transform } from '../spatial/traits.ts';
 import { Time } from '../time/traits.ts';
 import { REST } from '../walk/config.ts';
 import { Walk } from '../walk/traits.ts';
-import { FIRST_IDLE_DELAY, Idle, IDLE_DELAY } from './traits.ts';
+import { FIRST_IDLE_DELAY, Idle, IDLE_DELAY, LINGER_DELAY } from './traits.ts';
 
 const WARMUP_SECONDS = 2.2;
 /** How much of the speed it could walk at it does. */
@@ -68,15 +68,20 @@ export const watchControls = system((world) => {
     });
 });
 
-/** Strolls along the walk when nobody else is, lets the view drift round, and stops at the end. */
+/**
+ * Strolls along the walk when nobody else is, lets the view drift round, and stops at the end. Goes back
+ * to the walk first if somebody has left it.
+ */
 export const stroll = system((world) => {
   const { current } = world.get(Time)!;
   const { lastInput, first, hasTilted, lastPitch } = world.get(Idle)!;
   const { color, child } = world.get(Painting)!;
+  const { isOff } = world.get(Walk)!;
+  const delay = first ? FIRST_IDLE_DELAY : isOff ? LINGER_DELAY : IDLE_DELAY;
   const lift = color * color * (3 - 2 * color);
   const sky = skyWash(color, child);
   const pitch = LOOK_DOWN + (LOOK_OUT - LOOK_DOWN) * lift + (LOOK_UP - LOOK_OUT) * sky;
-  if (current - lastInput < (first ? FIRST_IDLE_DELAY : IDLE_DELAY)) {
+  if (current - lastInput < delay) {
     // Frame the first shot, then follow the wash even when someone is walking the child.
     // Leave a deliberate tilt alone until the child takes over again.
     if (!hasTilted && pitch !== lastPitch) {
@@ -86,6 +91,7 @@ export const stroll = system((world) => {
     return;
   }
   if (!world.has(Guidance)) world.add(Guidance);
+  const { wayBack } = world.get(Homeward)!;
   world
     .query(Global(Idle, Guidance), R(Transform, Look, Global(Time, Place, Walk)), IsPlayer)
     .each((idle, guidance, transform, look, { delta, elapsed }, place, { along }) => {
@@ -100,15 +106,21 @@ export const stroll = system((world) => {
       const [nx, nz] = place.pointAt(along + STEP_AHEAD);
       const facing = place.yawAt(along + STEP_AHEAD);
       const weave = 0.22 * Math.sin(elapsed * 0.23);
-      const dx = nx + Math.cos(facing) * weave - x;
-      const dz = nz - Math.sin(facing) * weave - z;
-      const stride = (pace * STROLL * Math.min(1, left / 1.5)) / Math.max(0.01, Math.hypot(dx, dz));
+      let dx = nx + Math.cos(facing) * weave - x;
+      let dz = nz - Math.sin(facing) * weave - z;
+      const back = isOff ? wayBack(x, z) : undefined;
+      if (back) [dx, dz] = [back[0] - x, back[1] - z];
+      const ahead = back ? Math.atan2(-dx, -dz) : place.yawAt(along + LOOK_AHEAD, 4);
+      // One who has to turn round first does that, and then sets off
+      const ready = back ? Math.max(0, Math.cos(wrap(ahead - look.yaw))) : 1;
+      const stride =
+        (pace * STROLL * ready * Math.min(1, left / 1.5)) / Math.max(0.01, Math.hypot(dx, dz));
       guidance.x = dx * stride;
       guidance.z = dz * stride;
 
       const drift = (0.2 * color + 0.08 * sky) * Math.sin(elapsed * 0.085);
-      const ahead = place.yawAt(along + LOOK_AHEAD, 4);
-      const yaw = ahead + drift + glanceAtCreek(place, x, z, ahead) * color;
+      const glance = back ? 0 : glanceAtCreek(place, x, z, ahead) * color;
+      const yaw = ahead + drift + glance;
       const driftUp = 0.04 * Math.sin(elapsed * 0.11) * lift * (1 - sky);
       idle.yawRate = turn(idle.yawRate, wrap(yaw - look.yaw), 0.6, delta);
       idle.pitchRate = turn(idle.pitchRate, pitch + driftUp - look.pitch, 0.3, delta);

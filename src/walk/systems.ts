@@ -1,17 +1,22 @@
 import { Global, R, system } from 'koota';
-import { Shot } from '../camera/traits.ts';
+import { BoomState, Following, Shot } from '../camera/traits.ts';
 import { Painting } from '../painting/traits.ts';
 import { placeCharacter } from '../physics/context.ts';
 import { Character, Physics } from '../physics/traits.ts';
+import { limitAt } from '../place/roam.ts';
 import { Place } from '../place/traits.ts';
-import { IsPlayer } from '../player/traits.ts';
+import { Head, IsPlayer } from '../player/traits.ts';
 import { Transform } from '../spatial/traits.ts';
 import { walkActions } from './actions.ts';
-import { REST, START, STRAY } from './config.ts';
+import { OFF_PATH, ON_PATH, REST, START } from './config.ts';
 import { Walk } from './traits.ts';
 
 /** The lowest a camera flies over the ground. */
-const CLEARANCE = 0.4;
+const CLEARANCE = 0.9;
+/** A bridge this far over the child's feet is one that they are beside, and not on. */
+const BESIDE = 0.4;
+/** And one this far over them is no floor for a camera to be kept above. */
+const OVERHEAD = 1;
 
 /** Keeps track of how far along the child is, and does not let them wander off the map. */
 export const trackWalk = system((world) => {
@@ -19,12 +24,16 @@ export const trackWalk = system((world) => {
     .query(Transform, R(Character), Global(Walk), R(Global(Place, Physics)), IsPlayer)
     .each((transform, body, walk, place, physics) => {
       const { $0: x, $1: y, $2: z } = transform.position;
-      const { along, across } = place.nearest(x, z, walk.along);
+      const { along, across, isLeft } = place.nearest(x, z, walk.along);
       walk.along = along;
       walk.across = across;
-      if (across <= STRAY) return;
       const [px, pz] = place.pointAt(along);
-      const back = STRAY / across;
+      // Beside a bridge the walk is near, but overhead
+      const isBeside = place.floorHeight(px, pz) > y + BESIDE;
+      walk.isOff = isBeside || across > (walk.isOff ? ON_PATH : OFF_PATH);
+      const most = limitAt(along, isLeft);
+      if (across <= most) return;
+      const back = most / across;
       transform.position.write([px + (x - px) * back, y, pz + (z - pz) * back]);
       placeCharacter(physics, body, [px + (x - px) * back, y, pz + (z - pz) * back]);
     });
@@ -44,10 +53,18 @@ export const endWalk = system((world) => {
   walkActions(world).goTo(START);
 });
 
-/** Keeps every camera out of the banks of the creek. */
+/** Keeps every camera out of the banks of the creek, and over the grass on them. */
 export const clearGround = system((world) => {
-  world.query(Shot, R(Global(Place))).each((shot, place) => {
-    const [x, y, z] = shot.position;
-    shot.position[1] = Math.max(y, place.floorHeight(x, z) + CLEARANCE);
-  });
+  const feet = world.queryFirst(IsPlayer)!.get(Transform)!.position[1];
+  const heads = world.query(R(Head));
+  world
+    .query(Shot, BoomState, Following(Head), R(Global(Place)))
+    .each((shot, state, target, place) => {
+      const [x, y, z] = shot.position;
+      const lifted = Math.max(y, place.floorHeight(x, z, feet + OVERHEAD) + CLEARANCE);
+      const head = heads.get(target).position;
+      const away = Math.hypot(head.$0 - x, head.$2 - z);
+      state.tip = Math.atan2(head.$1 - y, away) - Math.atan2(head.$1 - lifted, away);
+      shot.position[1] = lifted;
+    });
 });

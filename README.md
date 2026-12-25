@@ -6,6 +6,8 @@ A child walks down a path in the rain. At first there is only white paper, their
 
 Leave the controls alone and the child walks by themselves. At the end the rain washes the picture away and it begins again.
 
+The child can leave the path, go down to the edge of the creek and up to the fences. Left alone out there they stand for a while and then find their way back.
+
 ## Controls
 
 On a computer, click to take control. Move with WASD or the arrow keys, look with the mouse, and hold Shift to run. Press Escape to release the mouse. Press M to turn the sound off and on. The number keys go to the stages of the picture, from 1 for white paper to 4 for the finished painting, and the ones after that to places along the walk.

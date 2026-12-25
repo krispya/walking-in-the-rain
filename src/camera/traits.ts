@@ -41,8 +41,12 @@ export const Turn = trait({ damping: 0.022 });
  */
 export const Boom = trait({ reach: [0.3, 0.5, 4.2], tip: 0.12 });
 
-/** How much of its length the boom is let out to. It is drawn in when something stands behind the head. */
-export const BoomState = trait({ share: 1 });
+/**
+ * How much of its length the boom is let out to, and how much further its camera is tipped down, in
+ * radians. It is drawn in when something stands behind the head. Whatever lifts the camera off the
+ * boom tips it, for the head to stay where it was in the picture.
+ */
+export const BoomState = trait({ share: 1, tip: 0 });
 
 /** The lens. The FOV is in degrees, and takes its response time in seconds to reach a new one. */
 export const Lens = trait({ fov: 68, damping: 0.6, near: 0.04, far: 60 });

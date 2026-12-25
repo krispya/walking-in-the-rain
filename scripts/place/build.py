@@ -1032,7 +1032,7 @@ on_map = lambda line: [(round(float(a), 2), round(-float(b), 2)) for a, b in lin
     fences=[dict(kind=kind, points=[game(a, b, height_at(a, b)) for a, b in line]) for kind, line in fence_rows],
     palms=[(*game(a, b, g), round(h, 2)) for a, b, g, h in palms],
     tanks=[(*game(a, b, g), round(r, 2), round(h, 2)) for a, b, g, r, h in tanks],
-    trunks=[(round(float(t["x"]), 2), round(-float(t["y"]), 2), round(0.016 * t["H"] + 0.04, 2)) for t in trees.values() if t["H"] > 5 and t["away"] < 40 and t["clumps"]],
+    trunks=[(round(float(t["x"]), 2), round(-float(t["y"]), 2), round(0.016 * t["H"] + 0.04, 2)) for t in trees.values() if t["H"] > 5 and t["away"] < 76 and t["clumps"]],
     leaves=leaf_blocks, limbs=limb_blocks), separators=(",", ":")))
 print({p.name: f"{p.stat().st_size // 1024} KB" for p in sorted(OUT.iterdir())})
 

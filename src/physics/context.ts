@@ -156,7 +156,12 @@ export function createCharacter(
   const standingCapsule = capsule.create({ halfHeightOfCylinder: halfHeight, radius: shape.radius });
   const standing = transformed.create({ shape: standingCapsule, position: [0, shape.height / 2, 0] });
   const character = kcc.create(
-    { shape: standing, maxSlopeAngle: (45 * Math.PI) / 180 },
+    {
+      shape: standing,
+      maxSlopeAngle: (45 * Math.PI) / 180,
+      // Only what is underfoot holds it up. By the edge of a bridge it would hang from its shoulders
+      supportingVolumePlane: [0, 1, 0, -shape.radius],
+    },
     position,
     [0, 0, 0, 1]
   );

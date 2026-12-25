@@ -173,7 +173,7 @@ export const poseBody = system((world) => {
         const footZ = pz - sin * out * HIP_WIDTH - cos * ahead;
         const sole = soles[side]!;
         sole[0] = footX;
-        sole[1] = place.floorHeight(footX, footZ);
+        sole[1] = place.floorHeight(footX, footZ, py + 0.5);
         sole[2] = footZ;
 
         // The heel peels up before the foot leaves, and the toe comes up to meet the ground

@@ -164,8 +164,11 @@ export async function loadPlace(read: ReadAsset, surveyed = loadSurvey(read)) {
     return top + (bottom - top) * (v - j);
   }
 
-  /** The height of what a foot comes down on, which over the creek is a bridge. */
-  function floorHeight(x: number, z: number) {
+  /**
+   * The height of what a foot comes down on, which over the creek is a bridge. A bridge that is higher
+   * than `head` is overhead, and does not count.
+   */
+  function floorHeight(x: number, z: number, head = Infinity) {
     for (const { points, width } of decks) {
       for (let i = 0; i < points.length - 1; i++) {
         const [ax, ay, az] = points[i]!;
@@ -175,7 +178,9 @@ export async function loadPlace(read: ReadAsset, surveyed = loadSurvey(read)) {
         const t = ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz);
         if (t < 0 || t > 1) continue;
         if (Math.hypot(x - ax - dx * t, z - az - dz * t) > width / 2) continue;
-        return Math.max(ay + (by - ay) * t, groundHeight(x, z));
+        const deck = ay + (by - ay) * t;
+        if (deck > head) continue;
+        return Math.max(deck, groundHeight(x, z));
       }
     }
     return groundHeight(x, z);
@@ -200,12 +205,13 @@ export async function loadPlace(read: ReadAsset, surveyed = loadSurvey(read)) {
     return Math.atan2(ax - bx, az - bz);
   }
 
-  /** How far along the walk the nearest point of it is, looking near a guess when there is one. */
+  /** Which point of the walk is nearest, looking near a guess when there is one, and on which side of it this is. */
   function nearest(x: number, z: number, guess?: number) {
     const from = guess === undefined ? 0 : Math.max(0, Math.floor(guess) - 12);
     const to = guess === undefined ? length : Math.min(length, Math.ceil(guess) + 12);
     let along = from;
     let across = Infinity;
+    let isLeft = false;
     for (let i = from; i < to; i++) {
       const [ax, az] = route[i]!;
       const [bx, bz] = route[i + 1]!;
@@ -216,9 +222,10 @@ export async function loadPlace(read: ReadAsset, surveyed = loadSurvey(read)) {
       if (away < across) {
         across = away;
         along = i + t;
+        isLeft = (x - ax - dx * t) * dz > (z - az - dz * t) * dx;
       }
     }
-    return { along, across };
+    return { along, across, isLeft };
   }
 
   return {

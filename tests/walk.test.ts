@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import { strict as assert } from 'node:assert';
 import { test, type TestContext } from 'node:test';
-import { FIRST_IDLE_DELAY, IDLE_DELAY } from '../src/actor/traits.ts';
+import { FIRST_IDLE_DELAY, IDLE_DELAY, LINGER_DELAY } from '../src/actor/traits.ts';
 import { partIndex, Pose } from '../src/body/traits.ts';
 import { IsActive, View } from '../src/camera/traits.ts';
 import { LIFETIME, MOST_FOOTPRINTS } from '../src/footprints/config.ts';
@@ -15,6 +15,7 @@ import { Gait, IsPlayer, Look } from '../src/player/traits.ts';
 import { runSchedule } from '../src/schedule.ts';
 import { Transform } from '../src/spatial/traits.ts';
 import { Place } from '../src/place/traits.ts';
+import { soundCreek, traceShore } from '../src/place/roam.ts';
 import { walkActions } from '../src/walk/actions.ts';
 import { PLACES, REST, START } from '../src/walk/config.ts';
 import { Walk } from '../src/walk/traits.ts';
@@ -148,6 +149,71 @@ await test('nothing is in the way, all the way to the palms', async (t) => {
     assert.ok(ahead > goal, `stuck at ${ahead} m on the way to ${goal} m`);
   }
   assert.ok(highest < 0.3, `${highest} m off the ground`);
+});
+
+/** Runs straight off to one side of the walk, for so many seconds. */
+function leave(
+  { world, player, run }: Awaited<ReturnType<typeof scene>>,
+  along: number,
+  turn: number
+) {
+  walkActions(world).goTo(along);
+  player.set(Look, { yaw: world.get(Place)!.yawAt(along) + turn });
+  world.set(MoveInput, { x: 0, y: 1, sprint: true });
+  run(38);
+  world.set(MoveInput, { x: 0, y: 0, sprint: false });
+  return player.get(Transform)!.position;
+}
+
+await test('the child can go down to the creek anywhere along it, and stops at the water', async (t) => {
+  const walk = await scene(t);
+  const place = walk.world.get(Place)!;
+  const shore = traceShore(place, soundCreek(place));
+  for (let along = 10; along <= 490; along += 60) {
+    const [x, y, z] = leave(walk, along, Math.PI / 2);
+    const away = Math.min(...shore.map(([a]) => Math.hypot(a[0] - x, a[2] - z)));
+    assert.ok(away < 1.2, `${away} m from the water at ${along} m`);
+    const nearest = place.creek.reduce((a, b) =>
+      Math.hypot(b[0] - x, b[2] - z) < Math.hypot(a[0] - x, a[2] - z) ? b : a
+    );
+    assert.ok(place.groundHeight(x, z) > nearest[1] - 0.02, `in the water at ${along} m`);
+    assert.ok(Math.abs(y - place.groundHeight(x, z)) < 0.15, `off the ground at ${along} m`);
+  }
+});
+
+await test('the child can go up to the fence, and not behind it', async (t) => {
+  const walk = await scene(t);
+  const { fences } = walk.world.get(Place)!;
+  for (let along = 105; along <= 485; along += 38) {
+    const [x, , z] = leave(walk, along, -Math.PI / 2);
+    let away = Infinity;
+    for (const { points } of fences) {
+      for (let i = 0; i < points.length - 1; i++) {
+        const [[ax, , az], [bx, , bz]] = [points[i]!, points[i + 1]!];
+        const [dx, dz] = [bx - ax, bz - az];
+        const s = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
+        away = Math.min(away, Math.hypot(x - ax - dx * s, z - az - dz * s));
+      }
+    }
+    assert.ok(away > 0.1 && away < 0.4, `${away} m from the fence at ${along} m`);
+  }
+});
+
+await test('left alone by the creek the child looks at it for a while, then finds the way back', async (t) => {
+  const walk = await scene(t);
+  const { world, run } = walk;
+  // The last is on the bank right below the footbridge
+  for (const along of [30, 205, 330, 497]) {
+    leave(walk, along, Math.PI / 2);
+    assert.ok(world.get(Walk)!.isOff);
+    run(LINGER_DELAY / 1000 - 1);
+    assert.ok(!world.has(Guidance), 'the child did not wait');
+    let seconds = 0;
+    while (world.get(Walk)!.across > 1.2 || world.get(Walk)!.isOff) {
+      run(1);
+      assert.ok(++seconds < 120, `lost on the way back to ${along} m`);
+    }
+  }
 });
 
 await test('a key takes the walk over, and the child goes on alone after a rest', async (t) => {

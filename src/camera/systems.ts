@@ -127,8 +127,8 @@ export const shakeShots = system((world) => {
 
 /** Tips each camera down at the end of its boom. Only the copy, or it would tip further each frame. */
 export const tipShots = system((world) => {
-  world.query(ShakenShot, R(Boom)).each((shot, { tip }) => {
-    quat.rotateX(shot.quaternion, shot.quaternion, -tip);
+  world.query(ShakenShot, R(Boom, BoomState)).each((shot, boom, state) => {
+    quat.rotateX(shot.quaternion, shot.quaternion, -boom.tip - state.tip);
   });
 });
 

@@ -22,6 +22,6 @@ export const walkActions = createActions((world) => ({
     cameraActions(world).carry(player, x - before[0], z - before[2], y - before[1]);
     cameraActions(world).face(player, yaw, pitch);
     world.query(Footprint).destroyAll();
-    world.set(Walk, { along, across: 0 });
+    world.set(Walk, { along, across: 0, isOff: false });
   },
 }));

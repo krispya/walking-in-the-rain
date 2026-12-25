@@ -137,7 +137,7 @@ export const placeCars = system((world) => {
     });
 });
 
-/** Keeps the child from walking through a car. */
+/** Keeps the child from walking through a car. A bumper is round, so whoever walks into it slides off its side. */
 export const keepOffCars = system((world) => {
   const cars = world.query(R(Transform), Car);
   const reach = BODY_RADIUS * CHILD_SCALE;
@@ -153,7 +153,10 @@ export const keepOffCars = system((world) => {
       const over = CAR_WIDTH / 2 + reach - Math.abs(side);
       const under = HALF + reach - Math.abs(back);
       if (over <= 0 || under <= 0) return;
-      const [ox, oz] = over < under ? [Math.sign(side) * over, 0] : [0, Math.sign(back) * under];
+      const [ox, oz] =
+        over < under
+          ? [Math.sign(side) * over, 0]
+          : [((side * 2) / CAR_WIDTH) * under, Math.sign(back) * under];
       const to: [number, number, number] = [x + c * ox + s * oz, y, z - s * ox + c * oz];
       transform.position.write(to);
       placeCharacter(physics, body, to);
