@@ -1,0 +1,39 @@
+# References
+
+What the walk was modeled from. Everything here is in the public domain. The pictures that belong to others, or that show where people live, are in `private`, which git leaves out: this repository is public.
+
+## Photographs from the air
+
+| Picture                                                                                                                                                          | From                                                                                                                                                                                                                                                                                                                       | Used for                                                                                |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| [1993, the whole walk](aerial/1993-06-12-usgs-whole-walk.jpg), [the street and the church](aerial/1993-06-12-usgs-street-and-church.jpg)                         | [USGS digital orthophoto](https://www.usgs.gov/centers/eros/science/usgs-eros-archive-aerial-photography-digital-orthophoto-quadrangle-doqs) of Livermore, southeast quarter, flown June 12, 1993. From [the archive of California](https://gisarchive.cnra.ca.gov/iso/ImageryBaseMapsLandCover/DOQQ/), file `o37121f7se`. | The trees that were cut down since, the young trees in the church lot, walks and drives |
+| [2012](aerial/2012-05-20-naip-street-and-church.jpg), [2014](aerial/2014-06-06-naip-street-and-church.jpg), [2024](aerial/2024-05-15-naip-street-and-church.jpg) | USDA National Agriculture Imagery Program, by way of [Microsoft Planetary Computer](https://planetarycomputer.microsoft.com/dataset/naip)                                                                                                                                                                                  | What changed on the street, and when                                                    |
+| [The whole walk](aerial/naip-whole-walk.jpg), [in infrared](aerial/naip-whole-walk-infrared.jpg)                                                                 | The same program, by way of [the USGS](https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer)                                                                                                                                                                                                      | The color of the ground, and what is alive on it                                        |
+
+## Lidar
+
+Drawn from the survey of Alameda County of 2021 by the [USGS 3D Elevation Program](https://www.usgs.gov/3d-elevation-program), which `scripts/place/survey.py` fetches.
+
+- [The ground and the trees](lidar/ground-and-trees.jpg)
+- [The roof of the church](lidar/church-roof.jpg)
+- [The footbridge from the side](lidar/footbridge-from-the-side.jpg)
+- [Trees from the side](lidar/trees-from-the-side.jpg), to tell their kinds by
+
+## Kept out of git
+
+| Folder                       | What it is                                                                                            | Whose                                                                             |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `private/street`             | The nine views of the houses, of September 2007 and April 2011, and one of the tan house as it is now | Google Street View                                                                |
+| `private/aerial-esri`        | The street and the church in 2010 and in recent years                                                 | [Esri World Imagery Wayback](https://livingatlas.arcgis.com/wayback/)             |
+| `private/church`             | The church from a drone and from the ground                                                           | [Cedar Grove Community Church](https://cedargrove.org/)                           |
+| `private/footbridge`         | The footbridge and the trail in 2005                                                                  | [eLivermore](https://elivermore.com/photos/bike_lvr1.htm)                         |
+| `private/mixtape`            | The look: screenshots of Mixtape (2025)                                                               | Beethoven and Dinosaur, from [Steam](https://store.steampowered.com/app/2582320/) |
+| `private/jacket`             | The Lands' End Squall of the 1990s, front and back                                                    | Whoever sold it                                                                   |
+| `private/maps`               | The route, drawn on a map, and the path behind the park                                               | Google Maps                                                                       |
+| `private/1993-usgs-original` | The photograph of 1993 as it was published. In the public domain, but 48 MB.                          | USGS                                                                              |
+
+## To read
+
+- On how Mixtape is made: [Creative Bloq](https://www.creativebloq.com/3d/video-game-design/the-opposite-of-ai-slop-how-mixtapes-handmade-animation-builds-real-emotion), [Unreal Engine](https://www.unrealengine.com/developer-interviews/mixtape-making-the-magic-of-nostalgia-come-alive-in-unreal-engine-5), [80 Level](https://80.lv/articles/interview-how-mixtape-synchronizes-gameplay-animation-music-with-ue5), [This Week in Videogames](https://thisweekinvideogames.com/feature/how-to-make-a-mixtape-beethoven-and-dinosaur-developer-interview/)
+- What grows along the walk: [iNaturalist](https://www.inaturalist.org/observations?iconic_taxa=Plantae&nelat=37.6755&nelng=-121.7655&swlat=37.6700&swlng=-121.7755)
+- The church: [how its roof was redone](https://bertolinidirect.com/blog/case-study-cedar-grove-community-church)

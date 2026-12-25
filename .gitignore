@@ -13,3 +13,5 @@ scripts/raw
 __pycache__
 # Films of it are too large for GitHub
 videos
+# References that belong to others, or show where people live. See references/README.md.
+references/private
