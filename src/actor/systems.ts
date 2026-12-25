@@ -1,5 +1,6 @@
 import { Global, R, system } from 'koota';
 import { Activity, Guidance, LookInput, MoveInput } from '../input/traits.ts';
+import { skyWash } from '../painting/config.ts';
 import { Painting } from '../painting/traits.ts';
 import type { PlaceMap } from '../place/load.ts';
 import { Place } from '../place/traits.ts';
@@ -18,7 +19,8 @@ const STEP_AHEAD = 1.8;
 const LOOK_AHEAD = 5;
 /** How far down the view looks: at the footprints on the white paper, and then out at the picture. */
 const LOOK_DOWN = -0.34;
-const LOOK_OUT = -0.035;
+const LOOK_OUT = 0.1;
+const LOOK_UP = 0.22;
 
 /** How far the view leans toward the creek, in radians, and how near it has to be, in metres. */
 const GLANCE = 0.3;
@@ -59,6 +61,7 @@ export const watchControls = system((world) => {
       }
       activity.changed = false;
       idle.first = false;
+      if (look.dy) idle.hasTilted = true;
       idle.lastInput = time.current;
       idle.warmup = idle.yawRate = idle.pitchRate = 0;
       if (world.has(Guidance)) world.remove(Guidance);
@@ -68,13 +71,27 @@ export const watchControls = system((world) => {
 /** Strolls along the walk when nobody else is, lets the view drift round, and stops at the end. */
 export const stroll = system((world) => {
   const { current } = world.get(Time)!;
-  const { lastInput, first } = world.get(Idle)!;
-  if (current - lastInput < (first ? FIRST_IDLE_DELAY : IDLE_DELAY)) return;
+  const { lastInput, first, hasTilted, lastPitch } = world.get(Idle)!;
+  const { color, child } = world.get(Painting)!;
+  const lift = color * color * (3 - 2 * color);
+  const sky = skyWash(color, child);
+  const pitch = LOOK_DOWN + (LOOK_OUT - LOOK_DOWN) * lift + (LOOK_UP - LOOK_OUT) * sky;
+  if (current - lastInput < (first ? FIRST_IDLE_DELAY : IDLE_DELAY)) {
+    // Frame the first shot, then follow the wash even when someone is walking the child.
+    // Leave a deliberate tilt alone until the child takes over again.
+    if (!hasTilted && pitch !== lastPitch) {
+      world.queryFirst(IsPlayer)!.set(Look, { pitch });
+      world.set(Idle, { lastPitch: pitch });
+    }
+    return;
+  }
   if (!world.has(Guidance)) world.add(Guidance);
   world
-    .query(Global(Idle, Guidance), R(Transform, Look, Global(Time, Place, Walk, Painting)), IsPlayer)
-    .each((idle, guidance, transform, look, { delta, elapsed }, place, { along }, { color }) => {
+    .query(Global(Idle, Guidance), R(Transform, Look, Global(Time, Place, Walk)), IsPlayer)
+    .each((idle, guidance, transform, look, { delta, elapsed }, place, { along }) => {
       const { $0: x, $2: z } = transform.position;
+      idle.lastPitch = pitch;
+      idle.hasTilted = false;
       idle.warmup = Math.min(1, idle.warmup + delta / WARMUP_SECONDS);
       const pace = idle.warmup * idle.warmup * (3 - 2 * idle.warmup);
       const left = Math.max(0, place.length - REST - along);
@@ -89,13 +106,12 @@ export const stroll = system((world) => {
       guidance.x = dx * stride;
       guidance.z = dz * stride;
 
-      const drift = 0.2 * Math.sin(elapsed * 0.085) * color;
+      const drift = (0.2 * color + 0.08 * sky) * Math.sin(elapsed * 0.085);
       const ahead = place.yawAt(along + LOOK_AHEAD, 4);
       const yaw = ahead + drift + glanceAtCreek(place, x, z, ahead) * color;
-      const pitch =
-        LOOK_DOWN + (LOOK_OUT - LOOK_DOWN) * color + 0.025 * Math.sin(elapsed * 0.11) * color;
+      const driftUp = 0.04 * Math.sin(elapsed * 0.11) * lift * (1 - sky);
       idle.yawRate = turn(idle.yawRate, wrap(yaw - look.yaw), 0.6, delta);
-      idle.pitchRate = turn(idle.pitchRate, pitch - look.pitch, 0.3, delta);
+      idle.pitchRate = turn(idle.pitchRate, pitch + driftUp - look.pitch, 0.3, delta);
       guidance.yaw = idle.yawRate * delta * pace;
       guidance.pitch = idle.pitchRate * delta * pace;
     });

@@ -65,7 +65,7 @@ await test('each step knows what it lands on', () => {
   assert.equal(bridge.puddleAt(bx, bz), 0);
 });
 
-await test('the rain grows with the picture and moves into the leaves under a tree', () => {
+await test('the rain spreads from the coat to the ground and then into the trees', () => {
   const at = (lines: number, color: number, child: number, canopy = 0) =>
     mixRain({ lines, color, child, canopy, swell: 1 });
   const stages = [at(0, 0, 0), at(1, 0, 0), at(1, 1, 0), at(1, 1, 1)];
@@ -73,10 +73,18 @@ await test('the rain grows with the picture and moves into the leaves under a tr
     const before = stages[i]!;
     assert.ok(mix.pavement >= before.pavement && mix.cutoff >= before.cutoff);
     assert.ok(mix.hall <= before.hall && mix.hood >= before.hood);
+    assert.ok(mix.width >= before.width && mix.raincoat <= before.raincoat);
   }
-  // On white paper it is on the child and hardly anywhere else
-  assert.ok(stages[0]!.raincoat > 10 * stages[0]!.pavement);
+  // Even under a tree, the first sound is on the child.
+  const paper = at(0, 0, 0, 1);
+  assert.ok(paper.raincoat > 0 && paper.hood > 0);
+  assert.equal(paper.pavement + paper.leaves, 0);
+  assert.ok(paper.width < 0.25);
+  const pencil = at(1, 0, 0);
   const open = at(1, 1, 1, 0);
+  assert.ok(paper.width < pencil.width && pencil.width < open.width);
+  assert.equal(open.width, 1);
+  assert.ok(open.raincoat > 0 && open.raincoat < paper.raincoat);
   const under = at(1, 1, 1, 1);
   assert.ok(under.leaves > open.leaves && under.pavement < open.pavement);
 });

@@ -2,11 +2,11 @@
 import { strict as assert } from 'node:assert';
 import { test, type TestContext } from 'node:test';
 import { FIRST_IDLE_DELAY, IDLE_DELAY } from '../src/actor/traits.ts';
-import { Pose } from '../src/body/traits.ts';
+import { partIndex, Pose } from '../src/body/traits.ts';
 import { IsActive, View } from '../src/camera/traits.ts';
 import { LIFETIME, MOST_FOOTPRINTS } from '../src/footprints/config.ts';
 import { Footprint } from '../src/footprints/traits.ts';
-import { Guidance, MoveInput } from '../src/input/traits.ts';
+import { Guidance, LookInput, MoveInput } from '../src/input/traits.ts';
 import { paintingActions } from '../src/painting/actions.ts';
 import { LINES } from '../src/painting/config.ts';
 import { Painting } from '../src/painting/traits.ts';
@@ -63,6 +63,50 @@ await test('the child waits a moment, then follows the walk with nobody steering
   });
   assert.ok(world.get(Walk)!.along > START + 45);
   assert.ok(furthest < 0.9, `strayed ${furthest} m from the middle of the path`);
+});
+
+await test('the camera and the boy watch the ground until the color comes in', async (t) => {
+  const { world, player, run } = await scene(t);
+  // Vertical component of the view direction and of the head's local -Z axis.
+  const camera = () => world.queryFirst(View, IsActive)!.get(View)!.viewProjection[7]!;
+  const gaze = () => -player.get(Pose)!.matrices[partIndex('head') * 16 + 9]!;
+  const opening = camera();
+  assert.ok(opening < -0.35);
+  run(22, () => {
+    assert.ok(Math.abs(camera() - opening) < 0.02);
+    assert.ok(gaze() < -0.15);
+  });
+  assert.ok(world.get(Painting)!.lines > 0 && world.get(Painting)!.color === 0);
+
+  run(28);
+  const midway = camera();
+  assert.ok(midway > opening + 0.08 && midway < -0.2);
+  // The painted sky comes into view above the trees before the boy's coat fills in.
+  run(26);
+  assert.ok(camera() > 0.06 && gaze() > 0.04);
+  run(34);
+  assert.ok(camera() > -0.1 && camera() < 0.04);
+});
+
+await test('walking by hand keeps the lift until the player tilts the view', async (t) => {
+  const { world, player, run } = await scene(t);
+  const pitch = () => player.get(Look)!.pitch;
+  const start = pitch();
+  world.set(MoveInput, { y: 1 });
+  paintingActions(world).showStage(2);
+  run(0.7);
+  assert.ok(pitch() > start + 0.1);
+  world.set(LookInput, { dy: 60 });
+  run(1 / 60);
+  const aimed = pitch();
+  run(3);
+  assert.ok(world.get(Painting)!.color > 0.95);
+  assert.equal(pitch(), aimed);
+  paintingActions(world).showStage(3);
+  run(3);
+  assert.equal(pitch(), aimed);
+  walkActions(world).goTo(PLACES.oaks);
+  assert.equal(pitch(), aimed);
 });
 
 await test('the view leans toward the creek on the left where it runs close by', async (t) => {

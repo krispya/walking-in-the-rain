@@ -14,9 +14,11 @@ export type Desk = {
   hiss: AudioBuffer;
   /** Whatever is out in the picture. It is dull until there is some color in it. */
   world: BiquadFilterNode;
-  /** Whatever is right by the child. It is always clear. */
+  /** The coat and the child's own steps. */
   close: GainNode;
-  /** The empty room round the white paper. */
+  center: GainNode;
+  stereo: GainNode;
+  /** A faint reflection while the paper is still white. */
   hall: GainNode;
 };
 
@@ -85,18 +87,26 @@ export function createAudioRig(): AudioRig {
   const master = makeGain(context);
   master.connect(limiter).connect(context.destination);
 
-  const world = makeFilter(context, 'lowpass', 650);
+  const world = makeFilter(context, 'lowpass', 700);
   world.connect(master);
+
+  // Blend the two ears together at first. The center stays at the same level as they spread apart.
   const close = makeGain(context, 1);
-  close.connect(master);
+  const center = makeGain(context, 1);
+  center.channelCount = 1;
+  center.channelCountMode = 'explicit';
+  const stereo = makeGain(context);
+  close.connect(center).connect(master);
+  close.connect(stereo).connect(master);
+
   const hall = makeGain(context);
   const room = context.createConvolver();
   room.normalize = false;
-  // Without the low notes, which would only boom
-  const thin = makeFilter(context, 'highpass', 260);
-  const ear = () => emptiness(sampleRate, 3.4, Math.random);
+  const thin = makeFilter(context, 'highpass', 110);
+  const warm = makeFilter(context, 'lowpass', 1100);
+  const ear = () => emptiness(sampleRate, 0.55, Math.random);
   room.buffer = toBuffer(context, ear(), ear());
-  hall.connect(thin).connect(room).connect(master);
+  hall.connect(thin).connect(warm).connect(room).connect(close);
 
   const desk: Desk = {
     context,
@@ -104,6 +114,8 @@ export function createAudioRig(): AudioRig {
     hiss: toBuffer(context, hiss(sampleRate, 11, Math.random)),
     world,
     close,
+    center,
+    stereo,
     hall,
   };
   const rig: AudioRig = {
@@ -115,15 +127,17 @@ export function createAudioRig(): AudioRig {
     footsteps: createFootsteps(),
   };
 
-  // Each loop goes round twice, out of step with itself, so that no one hears it come back
+  // Let the recordings drift apart so the same drops don't keep landing together.
   const loops: Partial<Record<SampleName, AudioNode[]>> = {
     ...rig.rain.beds,
     creek: rig.scape.creek.map(({ panner }) => panner),
   };
   void loadSamples(context, (name, buffer) => {
     rig.samples[name] = buffer;
-    for (const [i, out] of (loops[name] ?? []).entries())
-      startLoop(context, buffer, out, { rate: i === 0 ? 1 : 0.937, at: i * 7.3 });
+    for (const [i, out] of (loops[name] ?? []).entries()) {
+      const rate = (i === 0 ? 1 : 0.937) * (0.985 + 0.03 * Math.random());
+      startLoop(context, buffer, out, { rate, at: i * 7.3 });
+    }
   });
   return rig;
 }

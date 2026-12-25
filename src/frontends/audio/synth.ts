@@ -15,25 +15,31 @@ export function bubble(rate: number, radius: number, rise: number) {
   for (let i = 0; i < samples.length; i++) {
     const t = i / rate;
     phase += (TAU * pitch * (1 + rise * damping * t)) / rate;
-    samples[i] = Math.sin(phase) * Math.exp(-damping * t) * Math.min(1, t * 2500);
+    const attack = 1 - Math.exp(-t * 900);
+    samples[i] = 0.75 * Math.sin(phase) * Math.exp(-damping * t) * attack;
   }
   return samples;
 }
 
 /**
- * A drop that breaks on something: a burst of noise with the sharpness of its edge from 0 to 1, over
- * the dull note of whatever it hit, in hertz.
+ * A light drop pattering on cloth, a leaf or damp ground: a soft, double-smoothed brush of noise
+ * with the sharpness of its edge from 0 to 1, over a gentle pitch-dropping impact body, in hertz.
  */
 export function tap(rate: number, note: number, edge: number, random: () => number) {
-  const samples = new Float32Array(Math.ceil(rate * 0.06));
-  const decay = 950 - 650 * (1 - edge);
-  let held = 0;
+  const samples = new Float32Array(Math.ceil(rate * 0.045));
+  const decay = 260 + 440 * edge;
+  const alpha = 0.09 + 0.28 * edge;
+  let h1 = 0;
+  let h2 = 0;
+  let phase = 0;
   for (let i = 0; i < samples.length; i++) {
     const t = i / rate;
-    const noise = random() * 2 - 1;
-    held += (noise - held) * (0.12 + 0.6 * edge);
-    const body = Math.sin(TAU * note * t) * Math.exp(-150 * t) * (1 - edge * 0.75);
-    samples[i] = (held * Math.exp(-decay * t) + body * 0.6) * Math.min(1, t * 4000);
+    h1 += (random() * 2 - 1 - h1) * alpha;
+    h2 += (h1 - h2) * alpha;
+    phase += (TAU * note * (0.82 + 0.24 * Math.exp(-180 * t))) / rate;
+    const body = Math.sin(phase) * Math.exp(-(130 + 100 * edge) * t) * (1 - edge * 0.55);
+    const attack = 1 - Math.exp(-t * (750 + 850 * edge));
+    samples[i] = (h2 * Math.exp(-decay * t) * 1.3 + body * 0.42) * attack;
   }
   return samples;
 }
@@ -43,16 +49,21 @@ export function hiss(rate: number, seconds: number, random: () => number) {
   return Float32Array.from({ length: Math.ceil(rate * seconds) }, () => random() * 2 - 1);
 }
 
-/** The echo of a wide empty room, for one ear. It darkens as it dies away. */
+/** The soft, warm echo of an empty room, for one ear. It darkens smoothly as it dies away. */
 export function emptiness(rate: number, seconds: number, random: () => number) {
   const samples = new Float32Array(Math.ceil(rate * seconds));
-  const onset = Math.round(rate * 0.024);
-  let held = 0;
+  const onset = Math.round(rate * 0.022);
+  const bloom = Math.max(1, Math.round(rate * 0.035));
+  let h1 = 0;
+  let h2 = 0;
   let energy = 0;
   for (let i = onset; i < samples.length; i++) {
     const along = i / samples.length;
-    held += (random() * 2 - 1 - held) * (0.42 - 0.34 * along);
-    samples[i] = held * Math.exp(-6.9 * along);
+    const cut = 0.14 - 0.11 * along;
+    h1 += (random() * 2 - 1 - h1) * cut;
+    h2 += (h1 - h2) * cut;
+    const rise = Math.min(1, (i - onset) / bloom);
+    samples[i] = h2 * rise * Math.exp(-6.9 * along);
     energy += samples[i]! ** 2;
   }
   const scale = 1 / Math.sqrt(energy);

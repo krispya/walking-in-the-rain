@@ -1,5 +1,7 @@
 import { Global, R, system } from 'koota';
 import { mat4, quat, vec3, type Mat4, type Vec3 } from 'math';
+import { skyWash } from '../painting/config.ts';
+import { Painting } from '../painting/traits.ts';
 import { Place } from '../place/traits.ts';
 import { strideLength } from '../player/config.ts';
 import { Gait, IsPlayer, Stature, Velocity } from '../player/traits.ts';
@@ -79,8 +81,8 @@ function nowAndThen(time: number, every: number, long: number) {
  */
 export const poseBody = system((world) => {
   world
-    .query(Pose, R(Transform, Gait, Velocity, Stature, Global(Time, Place)), IsPlayer)
-    .each((pose, transform, gait, velocity, stature, time, place) => {
+    .query(Pose, R(Transform, Gait, Velocity, Stature, Global(Time, Place, Painting)), IsPlayer)
+    .each((pose, transform, gait, velocity, stature, time, place, { color, child }) => {
       const { matrices, soles } = pose;
       const next = Math.floor(time.elapsed * POSES);
       const isHeld = next === pose.held;
@@ -106,9 +108,11 @@ export const poseBody = system((world) => {
       const swing = Math.sin(phase * Math.PI);
       const breath = Math.sin(elapsed * 1.7);
 
-      // Small things he does. He puts his face up to the rain, pulls his shoulders up against it,
-      // and has to shift from one leg to the other when he stands about.
-      const skyward = nowAndThen(elapsed + 7, 17, 3.2);
+      // He notices the color just ahead of the camera. Until then he watches his footing.
+      const t = Math.min(1, color / 0.8);
+      const liftGaze = t * t * (3 - 2 * t);
+      const sky = skyWash(color, child);
+      const skyward = 0.65 * sky + (1 - sky) * liftGaze * nowAndThen(elapsed + 7, 17, 3.2);
       const shrug = nowAndThen(elapsed, 11, 1.3);
       const shift = stand * Math.tanh(2.4 * Math.sin(elapsed * 0.62));
       const shiver = stand * shrug * Math.sin(elapsed * 31);
@@ -138,8 +142,9 @@ export const poseBody = system((world) => {
       put('trunk', _trunk);
 
       // The head stays on the way ahead while the shoulders turn under it, and nods a little late.
-      // It looks about as it goes, and up when it stands
-      const glance = 0.42 * Math.sin(elapsed * 0.43) * Math.sin(elapsed * 0.19 + 1);
+      const gaze = -0.24 + (0.26 + 0.12 * stand) * liftGaze;
+      const glance =
+        (0.06 + 0.36 * liftGaze) * Math.sin(elapsed * 0.43) * Math.sin(elapsed * 0.19 + 1);
       quat.setAxisAngle(
         _turn,
         [0, 1, 0],
@@ -148,11 +153,7 @@ export const poseBody = system((world) => {
       quat.rotateX(
         _turn,
         _turn,
-        0.2 * stand +
-          0.38 * skyward -
-          0.2 * shrug -
-          0.6 * lean -
-          walk * (0.07 + 0.055 * Math.cos(step - 1.4))
+        gaze + 0.26 * skyward - 0.1 * shrug - 0.6 * lean - 0.045 * walk * Math.cos(step - 1.4)
       );
       quat.rotateZ(_turn, _turn, 0.12 * shift - 0.05 * walk * Math.sin(phase * Math.PI - 0.5));
       mat4.fromRotationTranslation(_local, _turn, [0, NECK - 0.006 * shrug, 0]);

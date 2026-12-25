@@ -56,9 +56,10 @@ export const cameraActions = createActions((world) => ({
   },
 
   /** Turns the cameras that follow a target to look its way at once. */
-  face: (target: Entity, yaw: number) => {
+  face: (target: Entity, yaw: number, pitch = 0) => {
     world.query(Shot, Following(target)).each((shot) => {
       quat.setAxisAngle(shot.quaternion, [0, 1, 0], yaw);
+      quat.rotateX(shot.quaternion, shot.quaternion, pitch);
     });
   },
 }));

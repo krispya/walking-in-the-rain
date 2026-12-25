@@ -101,7 +101,7 @@ export function hearCreek(
     const at = nearest + (i === 0 ? -1 : 1) * CREEK_SPREAD;
     const [cx, cy, cz] = creek[Math.min(creek.length - 1, Math.max(0, at))]!;
     place3d(panner, cx, cy, cz, now);
-    ease(level.gain, 0.8 * color * Math.max(0, 1 - away / CREEK_REACH), now, 0.4);
+    ease(level.gain, 0.24 * color * Math.max(0, 1 - away / CREEK_REACH), now, 0.4);
   }
 }
 
@@ -115,9 +115,10 @@ export function hearWind(
   const strength = gust * gust * color;
   let near = 0;
   for (const [px, , pz] of palms) near += Math.exp(-Math.hypot(px - x, pz - z) / PALM_REACH);
-  ease(scape.wind.gain, 0.03 * color + 0.3 * strength, now, 0.35);
-  ease(scape.rustle.gain, 0.09 * strength * canopy, now, 0.25);
-  ease(scape.fronds.gain, 0.09 * strength * Math.min(1, near), now, 0.18);
+  // Most of the air in the trees is already in the rain recordings.
+  ease(scape.wind.gain, 0.005 * color + 0.024 * strength, now, 0.55);
+  ease(scape.rustle.gain, 0.012 * strength * canopy, now, 0.4);
+  ease(scape.fronds.gain, 0.014 * strength * Math.min(1, near), now, 0.3);
 }
 
 /** A car that can be heard: where it is, and its speed in metres per second. */

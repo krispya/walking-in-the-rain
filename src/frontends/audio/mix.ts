@@ -11,23 +11,22 @@ export type Scene = {
 };
 
 /**
- * How loud each part of the rain is. It is a light rain, so what is heard is the patter of it close
- * by, over hardly any hiss. On white paper it falls only on the child, which is what gives them a
- * shape, and each drop and step rings in an empty room. With the lines the rain is heard on the
- * ground, dull at first. The color opens it up, and brings in the leaves. The child is painted last,
- * and then the rain is on the hood and round the ears.
+ * On white paper the child hears the patter on the coat and their own steps, close together.
+ * The pencil spreads them apart. As the color comes in, detail returns to the sounds further
+ * away and the coat recedes a little to make room for them.
  */
 export function mixRain({ lines, color, child, canopy, swell }: Scene) {
+  const open = 0.4 * lines + 0.6 * color;
   return {
-    raincoat: 0.2 + 0.04 * lines + 0.04 * color,
-    hood: 0.14 + 0.1 * lines + 0.14 * color + 0.2 * child,
-    pavement: (0.01 + 0.12 * lines + 0.2 * color) * (1 - 0.5 * canopy) * swell,
-    leaves: (0.05 * lines + 0.5 * color) * canopy * swell,
-    /** The highest pitch that gets through, in hertz. */
-    cutoff: 650 * 2 ** (1.5 * lines + 3.4 * color),
-    /** Drops close by that are heard one at a time, to the second. */
-    drops: (3 + 2 * lines + 2 * color) * swell,
-    /** How much of the empty room there is. */
-    hall: 0.42 * (1 - lines) ** 1.5,
+    raincoat: 0.24 - 0.075 * open,
+    hood: 0.11 + 0.02 * child,
+    pavement: (0.08 * lines + 0.065 * color) * (1 - 0.6 * canopy) * swell,
+    leaves: (0.04 * lines + 0.13 * color) * canopy * swell,
+    /** How much of the original stereo image is heard around the child. */
+    width: 0.15 + 0.85 * open,
+    cutoff: 700 * 2 ** (3.5 * open),
+    /** Occasional drops on the ground beyond the recorded patter. */
+    drops: (2 + 1.5 * color) * swell,
+    hall: 0.045 * (1 - lines),
   };
 }
