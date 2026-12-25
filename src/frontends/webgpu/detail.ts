@@ -1,0 +1,43 @@
+/**
+ * How much of each thing is drawn at a distance. `sparse` is where a tier begins to draw less than
+ * all of it, in metres. The shaders do the same sums, so that what is left out here has already
+ * shrunk to nothing there: see clumpShare, leafletCount and finest in plants.wgsl.
+ */
+
+/** Dabs of leaf round each point the lidar struck. */
+export const leafDabs = (most: number, away: number) =>
+  Math.min(most, Math.max(3, most * (15 / Math.max(away, 15)) ** 0.92));
+
+/** How many of the clumps in a block, once each has as few dabs as it can. */
+export const clumpShare = (away: number, sparse: number) =>
+  Math.min(1, 1.2 * Math.min(1, (2 * sparse) / Math.max(away, 1)) ** 1.1);
+
+/** Whether a sprig is so far off that a plain dab will do for it, with nothing cut out. */
+export const isDab = (away: number, sparse: number) => away > 2 * sparse;
+
+/** Pairs of leaflets along the frond of a palm. */
+export const leafletCount = (most: number, away: number, sparse: number) =>
+  Math.min(most, Math.max(7, (most * sparse * 0.6) / Math.max(away, 1)));
+
+/** The radius of the thinnest limb worth drawing. Past `sparse` a twig is thinner than a pixel. */
+export const finestLimb = (away: number, sparse: number) =>
+  Number.isFinite(sparse) ? away * 0.0004 : 0;
+
+/** Sides to a limb. */
+export const limbSides = (away: number, sparse: number) =>
+  away > 2 * sparse ? 3 : away > 0.6 * sparse ? 4 : 7;
+
+/** The squares of ground are a metre wide, then two, four and eight, by this power of two. */
+export const groundLevel = (away: number, sparse: number) =>
+  away < sparse ? 0 : away < 2.2 * sparse ? 1 : away < 4.5 * sparse ? 2 : 3;
+
+/** The order to draw things in so that however few are drawn, they are spread evenly. */
+export function spreadOrder(count: number) {
+  const bits = Math.ceil(Math.log2(Math.max(count, 2)));
+  const flip = (i: number) => {
+    let flipped = 0;
+    for (let bit = 0; bit < bits; bit++) if (i & (1 << bit)) flipped |= 1 << (bits - 1 - bit);
+    return flipped;
+  };
+  return Array.from({ length: 1 << bits }, (_, i) => flip(i)).filter((i) => i < count);
+}

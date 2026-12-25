@@ -1,0 +1,15 @@
+# managed:start
+node_modules
+dist
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+.pnpm-store
+# managed:end
+
+# What the scripts make on the way to public/assets
+scripts/raw
+__pycache__
+# Films of it are too large for GitHub
+videos

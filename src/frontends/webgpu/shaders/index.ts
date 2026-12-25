@@ -1,0 +1,96 @@
+import { PARTS } from '../../../body/traits.ts';
+import type { Survey } from '../../../place/load.ts';
+import { RAINED } from '../frame.ts';
+import { kindConstants } from '../meshes/builder.ts';
+import { LEAFLET_ORDER, LIMB_SIDES, PINNAE } from '../meshes/plants.ts';
+import { BURST_SIDE, TILE } from '../pipelines.ts';
+import type { Quality } from '../quality.ts';
+import { SPRIGS, WIDTHS } from '../sprigs.ts';
+import beams from './beams.wgsl?raw';
+import bounce from './bounce.wgsl?raw';
+import childParts from './child.wgsl?raw';
+import common from './common.wgsl?raw';
+import glow from './glow.wgsl?raw';
+import land from './land.wgsl?raw';
+import light from './light.wgsl?raw';
+import mirrorPass from './mirror.wgsl?raw';
+import paintPass from './paint.wgsl?raw';
+import plants from './plants.wgsl?raw';
+import post from './post.wgsl?raw';
+import pressPass from './press.wgsl?raw';
+import rainPass from './rain.wgsl?raw';
+import sky from './sky.wgsl?raw';
+import sprig from './sprig.wgsl?raw';
+
+export type Shaders = ReturnType<typeof writeShaders>;
+
+/** Tells the shaders all that is known about the place and the tier before they are compiled. */
+export function writeShaders(
+  { area, decks }: Survey,
+  { samples, shadeSize, leaves, blades, steps }: Quality,
+  /** The radius of a limb too thin to leave a mark on each of the shadow maps. */
+  twigs: readonly number[]
+) {
+  // Whether to take fewer samples of the picture, where hardly anyone could tell
+  const isLight = steps.length > 0;
+  const { width, points } = decks.find(({ kind }) => kind === 'foot')!;
+  const vector = (values: number[]) =>
+    `vec${values.length}f(${values.map((v) => v.toFixed(3)).join(', ')})`;
+  const shared = [
+    `const PARTS: u32 = ${PARTS.length}u;`,
+    `const RAINED: u32 = ${RAINED}u;`,
+    `const AREA = ${vector([area.west, area.north, area.columns - 1, area.rows - 1])};`,
+    `const DECK_A = ${vector(points[0]!)};`,
+    `const DECK_B = ${vector(points.at(-1)!)};`,
+    `const DECK_HALF: f32 = ${(width / 2).toFixed(3)};`,
+    common,
+  ].join('\n');
+  const scene = [
+    // Safari refuses a pipeline that sets an override its own shader never reads, so what is the
+    // same for the whole scene is a constant
+    `const SAMPLES: u32 = ${samples}u;`,
+    `const SHADE_SIZE: f32 = ${shadeSize}.0;`,
+    `const LEAVES: u32 = ${leaves}u;`,
+    `const BLADES: u32 = ${blades}u;`,
+    `const TILE: u32 = ${TILE}u;`,
+    `const BLOCK: u32 = ${area.block}u;`,
+    `const TWIGS = ${vector([0, ...twigs])};`,
+    `const LEAFLET_RANK = array<u32, ${PINNAE}>(${LEAFLET_ORDER.map((_, pair) => `${LEAFLET_ORDER.indexOf(pair)}u`).join(', ')});`,
+    `const PINNAE: u32 = ${PINNAE}u;`,
+    `const LIMB_SIDES: u32 = ${LIMB_SIDES}u;`,
+  ].join('\n');
+  const sprigFacts = [`const WIDTHS = ${WIDTHS}u;`, `const SPRIGS = ${SPRIGS}u;`].join('\n');
+  return {
+    scene: [
+      shared,
+      kindConstants,
+      scene,
+      sprigFacts,
+      sprig,
+      light,
+      land,
+      plants,
+      childParts,
+      sky,
+    ].join('\n'),
+    mirror: [
+      shared,
+      `const STEPS = ${isLight ? 17 : 30};`,
+      `const STRIDE = ${isLight ? 1.42 : 1.23};`,
+      mirrorPass,
+    ].join('\n'),
+    glow,
+    press: [shared, sprigFacts, sprig, pressPass].join('\n'),
+    beams: [shared, beams].join('\n'),
+    paint: [
+      shared,
+      // Samples along each side of a dab, and how much of the pencil shows through the dry paint
+      `const DABS = ${isLight ? 2 : 3};`,
+      `const PENCIL_LEFT = ${isLight ? '0.0' : '0.1'};`,
+      paintPass,
+    ].join('\n'),
+    rain: [shared, `const BURST_SIDE: u32 = ${BURST_SIDE}u;`, rainPass].join('\n'),
+    post,
+    bounce,
+  };
+}

@@ -1,0 +1,182 @@
+/// <reference types="node" />
+// Packs what the other scripts measured and modeled into the files that the app is served with, no
+// finer than anyone could see.
+//
+//   node scripts/pack.ts
+//
+// Reads scripts/raw, which scripts/place/build.py, scripts/child.py and scripts/child-light.ts write,
+// and writes public/assets.
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
+import type { Survey } from '../src/place/load.ts';
+import { writeColumns, type Plan } from './columns.ts';
+
+const raw = new URL('raw/', import.meta.url);
+const assets = new URL('../public/assets/', import.meta.url);
+const read = (name: string) => new Uint8Array(readFileSync(new URL(name, raw))).buffer;
+
+function save(name: string, plans: Plan[]) {
+  const file = writeColumns(plans);
+  mkdirSync(new URL('.', new URL(name, assets)), { recursive: true });
+  writeFileSync(new URL(name, assets), file);
+  const kilobytes = (size: number) => Math.round(size / 1024);
+  console.log(`${name}: ${kilobytes(file.length)} KB, ${kilobytes(gzipSync(file).length)} KB zipped`);
+}
+
+const survey = JSON.parse(readFileSync(new URL('place/place.json', assets), 'utf8')) as Survey;
+const { columns } = survey.area;
+
+/** One number of every record, turned into something coarser on the way. */
+const field = (words: ArrayLike<number>, stride: number, at: number, coarser = (v: number) => v) =>
+  Array.from({ length: words.length / stride }, (_, i) => coarser(words[i * stride + at]!));
+const over = (step: number) => (v: number) => Math.round(v / step);
+
+/** Interleaves the bits of a place, so that sorting by it puts neighbors together. */
+function placeInLine(x: number, y: number, z: number) {
+  let line = 0;
+  for (let bit = 15; bit >= 0; bit--)
+    line = line * 8 + ((((y >> bit) & 1) << 2) | (((z >> bit) & 1) << 1) | ((x >> bit) & 1));
+  return line;
+}
+
+/** The records of each block in turn, with those that are near each other close together. */
+function sortByPlace(blocks: Survey['leaves'], [x, y, z]: number[][]) {
+  const order: number[] = [];
+  for (const [, first, count] of blocks) {
+    const line = Array.from({ length: count }, (_, i) => first + i)
+      .map((i) => ({ i, at: placeInLine(x![i]!, y![i]!, z![i]!) }))
+      .toSorted((a, b) => a.at - b.at || a.i - b.i);
+    order.push(...line.map(({ i }) => i));
+  }
+  return (values: number[]) => order.map((i) => values[i]!);
+}
+
+const plain: Plan['guesses'] = [['none'], ['before', 1]];
+
+// ---- The height of the ground, in steps of two millimeters
+save('place/ground.bin', [
+  {
+    values: Array.from(new Uint16Array(read('place/ground.bin')), over(2)),
+    bytes: 2,
+    guesses: [['around', columns]],
+  },
+]);
+
+// ---- The maps: how far inside the edge of each thing, a byte to a point, then how green and how shady
+const cover = new Uint8Array(read('place/cover.bin'));
+const wide = (columns - 1) * 2;
+save(
+  'place/cover.bin',
+  [0, 1, 2, 3].map((k) => ({
+    values: field(cover, 4, k),
+    bytes: 1,
+    guesses: [
+      ['around', wide],
+      ['before', 1],
+      ['before', wide],
+    ],
+  }))
+);
+const damp = new Uint8Array(read('place/damp.bin'));
+save(
+  'place/damp.bin',
+  [0, 1].map((k) => ({
+    values: field(damp, 2, k, over(4)),
+    bytes: 1,
+    guesses: [['around', columns - 1]],
+  }))
+);
+
+// ---- Clumps of leaves, to the nearest sixteenth of a meter
+{
+  const words = new Uint16Array(read('place/leaves.bin'));
+  const bytes = new Uint8Array(words.buffer);
+  const signed = new Int8Array(words.buffer);
+  const place = [
+    field(words, 8, 0, over(4)),
+    field(words, 8, 1, over(16)),
+    field(words, 8, 2, over(4)),
+  ];
+  const sort = sortByPlace(survey.leaves, place);
+  const level = (v: number) => Math.round((v * 31) / 255);
+  save('place/leaves.bin', [
+    ...place.map((values): Plan => ({ values: sort(values), bytes: 2, guesses: plain })),
+    // Its species, how large, which way it faces, how open to the sky, which tree and how far up it
+    ...[
+      field(bytes, 16, 6),
+      field(bytes, 16, 7),
+      ...[8, 9, 10].map((at) => field(signed, 16, at, (v) => Math.round(((v + 127) * 31) / 254))),
+      field(bytes, 16, 11, level),
+      field(bytes, 16, 12),
+      field(bytes, 16, 13, level),
+    ].map((values): Plan => ({ values: sort(values), bytes: 1, guesses: plain })),
+  ]);
+}
+
+// ---- Lengths of wood, to the nearest thirty-second of a meter and a millimeter of girth
+{
+  const words = new Uint16Array(read('place/limbs.bin'));
+  const steps = [2, 8, 2];
+  const [from, to] = [0, 4].map((end) =>
+    steps.map((step, k) => field(words, 10, end + k, over(step)))
+  );
+  const sort = sortByPlace(survey.limbs, from!);
+  save('place/limbs.bin', [
+    ...from!.map((values): Plan => ({ values: sort(values), bytes: 2, guesses: plain })),
+    ...to!.map((values, k): Plan => ({
+      values: sort(values),
+      bytes: 2,
+      guesses: [['beside', k], ...plain],
+    })),
+    { values: sort(field(words, 10, 3, over(8))), bytes: 2, guesses: plain },
+    { values: sort(field(words, 10, 7, over(8))), bytes: 2, guesses: [['beside', 6], ...plain] },
+    { values: sort(field(new Uint8Array(words.buffer), 20, 16)), bytes: 1, guesses: plain },
+  ]);
+}
+
+// ---- The child, to a tenth of a millimeter
+for (const name of ['child', 'child-light']) {
+  const file = read(`child/${name}.bin`);
+  const [vertexCount, indexCount] = new Uint32Array(file, 0, 2) as unknown as [number, number];
+  const size = vertexCount * 24;
+  const floats = new Float32Array(file, 8, size / 4);
+  const shorts = new Uint16Array(file, 8, size / 2);
+  const bytes = new Uint8Array(file, 8, size);
+  const indices = new Uint32Array(file, 8 + size, indexCount);
+  // Corners in the order they are used, so that each index is near the last
+  const places = new Map<number, number>();
+  const used = Array.from(indices, (index) => {
+    if (!places.has(index)) places.set(index, places.size);
+    return places.get(index)!;
+  });
+  const order = [...places.keys()];
+  const sort = (values: number[]) => order.map((i) => values[i]!);
+  save(`child/${name}.bin`, [
+    ...[0, 1, 2].map((k): Plan => ({
+      values: sort(field(floats, 6, k, (v) => Math.round((v + 2) * 10000))),
+      bytes: 2,
+      guesses: plain,
+    })),
+    ...[6, 7, 8, 9].map((k): Plan => ({
+      // From -1 to 1 in 254 steps
+      values: sort(field(shorts, 12, k, (v) => Math.round(((v << 16) >> 16) / 258) + 127)),
+      bytes: 1,
+      guesses: plain,
+    })),
+    ...[20, 21, 22, 23].map((k): Plan => ({
+      values: sort(field(bytes, 24, k)),
+      bytes: 1,
+      guesses: plain,
+    })),
+    ...[0, 1].map((half): Plan => ({
+      values: used.map((index) => (half ? index >>> 16 : index & 65535)),
+      bytes: 2,
+      guesses: [
+        ['before', 1],
+        ['before', 2],
+        ['before', 3],
+        ['before', 6],
+      ],
+    })),
+  ]);
+}

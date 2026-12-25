@@ -1,0 +1,37 @@
+# Walking in the Rain
+
+[Take the walk](https://krispya.github.io/walking-in-the-rain/) in a browser with WebGPU, on a computer or a phone. An iPhone needs iOS 26 or later.
+
+A child walks down a path in the rain. At first there is only white paper, their footsteps, and the shape the rain makes as it breaks on them. As they go on, the world is drawn in around them in pencil, then the color runs out over it, and last of all the child is painted too. It is a real path in Livermore, California: along a creek, over a footbridge, up the road and through a church parking lot with big palm trees.
+
+Leave the controls alone and the child walks by themselves. At the end the rain washes the picture away and it begins again.
+
+## Controls
+
+On a computer, click to take control. Move with WASD or the arrow keys, look with the mouse, and hold Shift to run. Press Escape to release the mouse. Press M to turn the sound off and on. The number keys go to the stages of the picture, from 1 for white paper to 4 for the finished painting, and the ones after that to places along the walk.
+
+On a phone, touch anywhere and drag to walk. Swipe with a second finger to look around. To run, push up to the runner above the stick and hold there until it turns gold. The sound starts after your first touch.
+
+Add `?stage=3` to the address to start further into the painting, `?at=535` to start so many metres along the walk, and `?stats` to see the frame rate.
+
+## Running it
+
+```sh
+pnpm install
+pnpm dev
+```
+
+Every push to `main` is tested, built and published to GitHub Pages.
+
+The files in `public/assets` are made by the scripts in `scripts`. After `scripts/place/build.py`, `scripts/child.py` or `scripts/child-light.ts`, run `node scripts/pack.ts` to pack what they made for the app.
+
+## Where it comes from
+
+- **The map.** Streets, paths and buildings are from [OpenStreetMap](https://www.openstreetmap.org/copyright), © OpenStreetMap contributors, under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). What is derived from it, in `public/assets/place`, is available under the same license.
+- **The ground and the trees.** Every tree stands where the [USGS 3D Elevation Program](https://www.usgs.gov/3d-elevation-program) lidar struck it. The color of the ground is from the USDA National Agriculture Imagery Program. Both are in the public domain.
+- **The plants.** Which kinds grow where was told with the help of sightings on [iNaturalist](https://www.inaturalist.org).
+- **The child.** Modeled in Blender, with a head and hands from [MakeHuman](http://www.makehumancommunity.org) ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)).
+- **The sound.** Cut from [Freesound](https://freesound.org) recordings, all CC0, by kyles, SamsterBirdies, CAT-FOX_ALEX, MWsfx, VKProduktion, Garuda1982, cybergrrl, Yuval, Whats_T, OBXJohn and launemax. `scripts/sound.py` lists each of them.
+- **The upscaler.** [@pmndrs/upscaler](https://github.com/pmndrs/upscaler), under the MIT license in `vendor/upscaler`, with the changes listed there.
+
+The look owes a lot to _rain_ (2013) and _Mixtape_ (2025).

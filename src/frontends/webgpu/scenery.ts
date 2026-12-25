@@ -1,0 +1,458 @@
+import type { Vec3 } from 'math';
+import { mulberry32 } from 'math/random';
+import { readColumns, type Column } from '../../place/columns.ts';
+import { unpack, type Growth, type PlaceMap } from '../../place/load.ts';
+import {
+  clumpShare,
+  finestLimb,
+  groundLevel,
+  isDab,
+  leafDabs,
+  leafletCount,
+  limbSides,
+} from './detail.ts';
+import type { Mesh } from './meshes/builder.ts';
+import { buildBeyond, indexGround } from './meshes/ground.ts';
+import {
+  FRONDS,
+  growFronds,
+  indexBlades,
+  indexFrond,
+  indexLimbs,
+  indexQuads,
+  PINNAE,
+} from './meshes/plants.ts';
+import { buildStructures, sortByBlock } from './meshes/structures.ts';
+import { LAWNS, TILE, type Pipelines } from './pipelines.ts';
+import type { Quality } from './quality.ts';
+import { awayFrom, emptyBox, growBox, type Box, type Sight } from './sight.ts';
+import { SHADES } from './sun.ts';
+
+/** Past this the lidar was not read for trees, and there are none to draw. */
+const LEAF_SIGHT = 420;
+/** Room round the middle of a clump for its leaves, and round a limb for the wind to move it. */
+const LEAF_ROOM = 4;
+const LIMB_ROOM = 0.6;
+/** Room round the head of a palm for its fronds. */
+const FROND_ROOM = 6;
+/** Numbers in a record of each on the GPU, two bytes to a number. */
+const LEAF_WORDS = 8;
+const LIMB_WORDS = 10;
+/** How long the trees may take up at once while they grow, in milliseconds, before a frame gets a turn. */
+const SPELL = 4;
+/** A limb leaves no mark in a shadow if its radius is less than this share of a pixel of it. */
+const TWIG = 0.3;
+/** Room for every tile of grass that could be in sight. */
+const MOST_TILES = LAWNS.reduce(
+  (sum, { cell, reach }) => sum + (Math.ceil((2 * reach) / (cell * TILE)) + 1) ** 2,
+  0
+);
+
+export type MeshBuffers = { vertices: GPUBuffer; indices: GPUBuffer; count: number };
+export type Scenery = Awaited<ReturnType<typeof createScenery>>;
+/** Records or indices that are drawn together, and the room they take up between them. */
+export type Range = { box: Box; first: number; count: number };
+
+export function createUploads(device: GPUDevice) {
+  const buffers: GPUBuffer[] = [];
+  /** Makes a buffer to be filled in before it is unmapped. */
+  const open = (label: string, bytes: number, usage: GPUBufferUsageFlags) => {
+    const size = Math.ceil(bytes / 4) * 4;
+    const buffer = device.createBuffer({ label, size, usage, mappedAtCreation: true });
+    buffers.push(buffer);
+    return buffer;
+  };
+  const upload = (label: string, data: ArrayBufferView, usage: GPUBufferUsageFlags) => {
+    const buffer = open(label, data.byteLength, usage);
+    new Uint8Array(buffer.getMappedRange()).set(
+      new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+    );
+    buffer.unmap();
+    return buffer;
+  };
+  return {
+    open,
+    upload,
+    uploadMesh: (label: string, { vertices, indices }: Mesh): MeshBuffers => ({
+      vertices: upload(`${label} vertices`, vertices, GPUBufferUsage.VERTEX),
+      indices: upload(`${label} indices`, indices, GPUBufferUsage.INDEX),
+      count: indices.length,
+    }),
+    destroy() {
+      for (const buffer of buffers) buffer.destroy();
+    },
+  };
+}
+
+/**
+ * Lets a frame be drawn in the middle of a long piece of work. It goes by messages, for timers all but
+ * stop in a tab that is out of sight.
+ */
+function createBreather() {
+  const { port1, port2 } = new MessageChannel();
+  let began = performance.now();
+  return async () => {
+    if (performance.now() - began < SPELL) return;
+    await new Promise((resolve) => {
+      port1.onmessage = resolve;
+      port2.postMessage(0);
+    });
+    began = performance.now();
+  };
+}
+
+/** Notes the room a block takes up, from the least and the most of each number in its records. */
+function createMeasure(area: PlaceMap['area'], room: number) {
+  const least: Vec3 = [Infinity, Infinity, Infinity];
+  const most: Vec3 = [0, 0, 0];
+  return {
+    note(x: number, y: number, z: number) {
+      least[0] = Math.min(least[0], x);
+      least[1] = Math.min(least[1], y);
+      least[2] = Math.min(least[2], z);
+      most[0] = Math.max(most[0], x);
+      most[1] = Math.max(most[1], y);
+      most[2] = Math.max(most[2], z);
+    },
+    box() {
+      const box = emptyBox();
+      for (const corner of [least, most]) growBox(box, unpack(area, ...corner), room);
+      return box;
+    },
+  };
+}
+
+/** Reads every column of a file, with a breath after each. */
+async function readAll(file: ArrayBuffer, breathe: () => Promise<void>) {
+  const columns: Column[] = [];
+  for (const column of readColumns(file)) {
+    columns.push(column);
+    await breathe();
+  }
+  return columns;
+}
+
+type Uploads = ReturnType<typeof createUploads>;
+
+/** Lays out the clumps of leaves as LEAF_LAYOUT has them. In step with scripts/pack.ts. */
+async function growLeaves(
+  { open }: Uploads,
+  { area, leaves: blocks }: PlaceMap,
+  file: ArrayBuffer,
+  breathe: () => Promise<void>
+) {
+  const [x, y, z, kind, size, facingX, facingY, facingZ, bare, tree, up] = (await readAll(
+    file,
+    breathe
+  )) as [Column, ...Column[]] & Record<number, Column>;
+  const buffer = open('Leaves', x.length * LEAF_WORDS * 2, GPUBufferUsage.VERTEX);
+  const words = new Uint16Array(buffer.getMappedRange());
+  const facing = (level: number) => Math.round((level * 254) / 31 - 127) & 255;
+  const share = (level: number) => Math.round((level * 255) / 31);
+  const state = mulberry32.create(5);
+  const ranges: Range[] = [];
+  for (const [, first, count] of blocks) {
+    const measure = createMeasure(area, LEAF_ROOM);
+    // The file has neighbors next to each other. They are shuffled here, so that any number of them
+    // from the first is an even share, and each is told how far down it is for the shader to know
+    // when to let it go.
+    const order = Uint32Array.from({ length: count }, (_, i) => first + i);
+    for (let i = 0; i < count; i++) {
+      const other = i + Math.floor(mulberry32.sample(state) * (count - i));
+      const from = order[other]!;
+      order[other] = order[i]!;
+      const at = (first + i) * LEAF_WORDS;
+      words[at] = x[from]! * 4;
+      words[at + 1] = y![from]! * 16;
+      words[at + 2] = z![from]! * 4;
+      words[at + 3] = kind![from]! | (size![from]! << 8);
+      words[at + 4] = facing(facingX![from]!) | (facing(facingY![from]!) << 8);
+      words[at + 5] = facing(facingZ![from]!) | (share(bare![from]!) << 8);
+      words[at + 6] = tree![from]! | (share(up![from]!) << 8);
+      words[at + 7] = ((i + 0.5) / count) * 65535;
+      measure.note(x[from]! * 4, y![from]! * 16, z![from]! * 4);
+    }
+    ranges.push({ box: measure.box(), first, count });
+    await breathe();
+  }
+  buffer.unmap();
+  return { leaves: ranges, leafBuffer: buffer };
+}
+
+/** Lays out the wood as LIMB_LAYOUT has it. In step with scripts/pack.ts. */
+async function growLimbs(
+  { open }: Uploads,
+  { area, limbs: blocks }: PlaceMap,
+  file: ArrayBuffer,
+  breathe: () => Promise<void>
+) {
+  const [ax, ay, az, bx, by, bz, foot, tip, kind] = (await readAll(file, breathe)) as [
+    Column,
+    ...Column[],
+  ] &
+    Record<number, Column>;
+  const buffer = open('Limbs', ax.length * LIMB_WORDS * 2, GPUBufferUsage.VERTEX);
+  const words = new Uint16Array(buffer.getMappedRange());
+  const girths = new Uint16Array(ax.length);
+  const ranges: Range[] = [];
+  for (const [, first, count] of blocks) {
+    const measure = createMeasure(area, LIMB_ROOM);
+    // The thickest first, so that from far off the twigs at the end can be left out
+    const order = Float64Array.from(
+      { length: count },
+      (_, i) => (65535 - foot![first + i]!) * count + i
+    ).sort();
+    for (let i = 0; i < count; i++) {
+      const from = first + (order[i]! % count);
+      const at = (first + i) * LIMB_WORDS;
+      words[at] = ax[from]! * 2;
+      words[at + 1] = ay![from]! * 8;
+      words[at + 2] = az![from]! * 2;
+      words[at + 3] = foot![from]! * 8;
+      words[at + 4] = bx![from]! * 2;
+      words[at + 5] = by![from]! * 8;
+      words[at + 6] = bz![from]! * 2;
+      words[at + 7] = tip![from]! * 8;
+      // Its species, and a number of its own
+      words[at + 8] = kind![from]! | ((Math.imul(from, 0x9e3779b1) >>> 24) << 8);
+      girths[first + i] = foot![from]! * 8;
+      measure.note(ax[from]! * 2, ay![from]! * 8, az![from]! * 2);
+      measure.note(bx![from]! * 2, by![from]! * 8, bz![from]! * 2);
+    }
+    ranges.push({ box: measure.box(), first, count });
+    await breathe();
+  }
+  buffer.unmap();
+  return { limbs: ranges, limbBuffer: buffer, girths };
+}
+
+/** The radius of a limb too thin to leave a mark on each of the shadow maps. */
+export const measureTwigs = ({ sparse, shadeSize }: Quality) =>
+  SHADES.map(({ radius }) => (Number.isFinite(sparse) ? (radius * 2 * TWIG) / shadeSize : 0));
+
+/** Puts everything that stands still on the GPU. */
+export function createScenery(uploads: Uploads, place: PlaceMap, quality: Quality) {
+  const { upload, uploadMesh } = uploads;
+  const { VERTEX, INDEX, COPY_DST } = GPUBufferUsage;
+  const { area, heights } = place;
+  const across = Math.ceil(area.columns / area.block);
+  const down = Math.ceil(area.rows / area.block);
+  const ground = Array.from({ length: across * down }, (_, block): Range => {
+    const box = emptyBox();
+    const [i0, j0] = [(block % across) * area.block, Math.floor(block / across) * area.block];
+    for (let j = j0; j <= Math.min(area.rows - 1, j0 + area.block); j++) {
+      for (let i = i0; i <= Math.min(area.columns - 1, i0 + area.block); i++) {
+        growBox(box, [area.west + i, heights[j * area.columns + i]!, area.north + j]);
+      }
+    }
+    return { box, first: block, count: 1 };
+  });
+  const levels = indexGround(area.block);
+  const limb = indexLimbs();
+  const structures = sortByBlock(buildStructures(place), area);
+  return {
+    place,
+    ground: {
+      blocks: ground,
+      indices: upload('Ground', levels.indices, INDEX),
+      levels: levels.ranges,
+    },
+    beyond: uploadMesh('Beyond', buildBeyond(place)),
+    structures: { ...uploadMesh('Structures', structures), blocks: structures.blocks },
+    palms: place.palms.map(([x, y, z, height], i): Range => {
+      const box = emptyBox();
+      growBox(box, [x, y + height - 2.1, z], FROND_ROOM);
+      return { box, first: i * FRONDS, count: FRONDS };
+    }),
+    fronds: upload('Fronds', growFronds(place), VERTEX),
+    trees: undefined as
+      (Awaited<ReturnType<typeof growLeaves>> & Awaited<ReturnType<typeof growLimbs>>) | undefined,
+    quads: upload('Quads', indexQuads(quality.leaves), INDEX),
+    leaflets: upload('Leaflets', indexFrond(), INDEX),
+    limb: { indices: upload('Limb', limb.indices, INDEX), ranges: limb.ranges },
+    blades: upload('Blades', indexBlades(TILE * TILE * quality.blades), INDEX),
+    /** Where the tiles of grass in sight are, for each of the lawns one after another. */
+    tiles: upload('Tiles', new Int16Array(MOST_TILES * 2), VERTEX | COPY_DST),
+    mostLeaves: quality.leaves,
+    mostBlades: quality.blades,
+    twigs: measureTwigs(quality),
+    /** Grows the trees, a little at a time, for somebody may be walking already. */
+    async plant({ leaves, limbs }: Growth) {
+      const breathe = createBreather();
+      this.trees = {
+        ...(await growLeaves(uploads, place, leaves, breathe)),
+        ...(await growLimbs(uploads, place, limbs, breathe)),
+      };
+    },
+  };
+}
+
+export type Extent = {
+  /** Which of the sun's shadow maps this is for, if it is one. */
+  shade?: number;
+  /** How far off less begins to be drawn, and how many times further off everything is taken to be. */
+  sparse: number;
+  coarse?: number;
+  /** Metres past which plants are left out. */
+  reach?: number;
+};
+
+/**
+ * Draws whatever of it is in sight, of the eye or of one of the sun's shadow maps. Those leave out
+ * the ground, which throws no shadow.
+ */
+export function drawScenery(
+  pass: GPURenderPassEncoder,
+  pipelines: Pipelines,
+  scenery: Scenery,
+  sight: Sight,
+  eye: ArrayLike<number>,
+  { shade, sparse, coarse = 1, reach = LEAF_SIGHT }: Extent
+) {
+  const { structures, trees, palms, mostLeaves } = scenery;
+  const isShade = shade !== undefined;
+  const solids = isShade ? pipelines.shades[shade]! : pipelines.solids;
+  const inSight = (ranges: readonly Range[]) => findInSight(ranges, sight, eye, reach, coarse);
+
+  pass.setPipeline(solids.land);
+  pass.setVertexBuffer(0, structures.vertices);
+  pass.setIndexBuffer(structures.indices, 'uint32');
+  for (const { first, count } of inSight(structures.blocks)) pass.drawIndexed(count, 1, first);
+
+  if (trees) {
+    const { limb, twigs } = scenery;
+    pass.setPipeline(solids.limb);
+    pass.setVertexBuffer(0, trees.limbBuffer);
+    pass.setIndexBuffer(limb.indices, 'uint16');
+    for (const { away, first, count } of inSight(trees.limbs)) {
+      const finest = Math.max(finestLimb(away, sparse), isShade ? twigs[shade]! : 0);
+      const thick = countThicker(trees.girths, first, count, finest * 8192 * 0.8);
+      const [from, indices] = limb.ranges[limbSides(isShade ? away * 2 : away, sparse)]!;
+      if (thick) pass.drawIndexed(indices, thick, from, 0, first);
+    }
+
+    pass.setVertexBuffer(0, trees.leafBuffer);
+    pass.setIndexBuffer(scenery.quads, 'uint16');
+    const most = isShade ? mostLeaves / 2 : mostLeaves;
+    let pipeline: GPURenderPipeline | undefined;
+    for (const { away, first, count } of inSight(trees.leaves)) {
+      const next = !isShade && isDab(away, sparse) ? pipelines.dab : solids.leaf;
+      if (next !== pipeline) pass.setPipeline((pipeline = next));
+      const clumps = Math.ceil(count * clumpShare(away, sparse));
+      pass.drawIndexed(6 * Math.ceil(leafDabs(most, away)), clumps, 0, 0, first);
+    }
+  }
+
+  pass.setPipeline(solids.frond);
+  pass.setVertexBuffer(0, scenery.fronds);
+  pass.setIndexBuffer(scenery.leaflets, 'uint16');
+  for (const { away, first, count } of inSight(palms)) {
+    pass.drawIndexed(12 * Math.ceil(leafletCount(PINNAE, away, sparse)), count, 0, 0, first);
+  }
+
+  if (isShade) return;
+  drawGround(pass, pipelines, scenery, sight, eye, { sparse, coarse, reach });
+  const { beyond } = scenery;
+  pass.setPipeline(solids.land);
+  pass.setVertexBuffer(0, beyond.vertices);
+  pass.setIndexBuffer(beyond.indices, 'uint32');
+  pass.drawIndexed(beyond.count);
+}
+
+/** Whatever is in sight, the nearest first, so that it hides the rest before any is painted. */
+function findInSight(
+  ranges: readonly Range[],
+  sight: Sight,
+  eye: ArrayLike<number>,
+  reach: number,
+  coarse: number
+) {
+  const shown: (Range & { away: number })[] = [];
+  for (const range of ranges) {
+    const away = awayFrom(range.box, eye[0]!, eye[2]!);
+    if (away < reach && sight(range.box)) shown.push({ ...range, away: away * coarse });
+  }
+  return shown.sort((a, b) => a.away - b.away);
+}
+
+/** The bare ground, which is all there is to see on white paper: it says where the wet falls. */
+export function drawGround(
+  pass: GPURenderPassEncoder,
+  pipelines: Pipelines,
+  { ground }: Scenery,
+  sight: Sight,
+  eye: ArrayLike<number>,
+  { sparse, coarse = 1, reach = LEAF_SIGHT }: Extent
+) {
+  pass.setPipeline(pipelines.ground);
+  pass.setIndexBuffer(ground.indices, 'uint16');
+  for (const { away, first, count } of findInSight(ground.blocks, sight, eye, reach, coarse)) {
+    const [from, indices] = ground.levels[groundLevel(away, sparse)]!;
+    pass.drawIndexed(indices, count, from, 0, first);
+  }
+}
+
+/** How many of a run of girths, the thickest first, are at least so thick. */
+export function countThicker(girths: Uint16Array, first: number, count: number, least: number) {
+  let low = 0;
+  let high = count;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (girths[first + middle]! >= least) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+const tiles = new Int16Array(MOST_TILES * 2);
+
+/** Finds the tiles of each lawn that are in sight, for the GPU. Returns how many of each. */
+export function layGrass(
+  queue: GPUQueue,
+  { place, tiles: buffer }: Scenery,
+  sight: Sight,
+  eye: ArrayLike<number>
+) {
+  let laid = 0;
+  const counts = LAWNS.map(({ cell, inner, reach }) => {
+    const before = laid;
+    const wide = cell * TILE;
+    const [x0, z0] = [Math.floor((eye[0]! - reach) / wide), Math.floor((eye[2]! - reach) / wide)];
+    const [x1, z1] = [Math.floor((eye[0]! + reach) / wide), Math.floor((eye[2]! + reach) / wide)];
+    for (let j = z0; j <= z1; j++) {
+      for (let i = x0; i <= x1; i++) {
+        const [x, z] = [(i + 0.5) * wide, (j + 0.5) * wide];
+        const [dx, dz] = [Math.abs(x - eye[0]!), Math.abs(z - eye[2]!)];
+        const half = wide / 2;
+        if (Math.hypot(Math.max(0, dx - half), Math.max(0, dz - half)) > reach) continue;
+        if (Math.hypot(dx + half, dz + half) < inner) continue;
+        // Room for a slope, and for the grass on it to stand up and lean over
+        const y = place.groundHeight(x, z);
+        const [rise, room] = [half * 1.2 + 1, half + 0.6];
+        if (!sight([x - room, y - rise, z - room, x + room, y + rise, z + room])) continue;
+        tiles[laid * 2] = i;
+        tiles[laid * 2 + 1] = j;
+        laid++;
+      }
+    }
+    return laid - before;
+  });
+  if (laid) queue.writeBuffer(buffer, 0, tiles, 0, laid * 2);
+  return counts;
+}
+
+export function drawGrass(
+  pass: GPURenderPassEncoder,
+  { grass }: Pipelines,
+  { blades, tiles, mostBlades }: Scenery,
+  counts: readonly number[]
+) {
+  pass.setIndexBuffer(blades, 'uint16');
+  pass.setVertexBuffer(0, tiles);
+  let first = 0;
+  for (const [i, count] of counts.entries()) {
+    pass.setPipeline(grass[i]!);
+    if (count) pass.drawIndexed(TILE * TILE * mostBlades * 9, count, 0, 0, first);
+    first += count;
+  }
+}

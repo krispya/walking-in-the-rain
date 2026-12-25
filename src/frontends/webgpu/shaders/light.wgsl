@@ -1,0 +1,140 @@
+// What light there is: a low sun that has come out under the clouds while it still rains. It falls
+// in flat bands with a brushed edge, over a cool shade that is never black.
+
+struct SceneOut {
+  // The light that leaves it, and how wet the ground is, which shows even on bare paper
+  @location(0) color: vec4f,
+  // The normal in x and z, which thing this is, and how far in front of the eye
+  @location(1) surface: vec4f,
+  // How far this pixel moved since the last frame, as a fraction of the screen with y down
+  @location(2) velocity: vec2f,
+  // How much like a mirror it is
+  @location(3) gloss: vec2f,
+};
+
+@group(1) @binding(0) var shades: texture_depth_2d_array;
+@group(1) @binding(1) var shadeSampler: sampler_comparison;
+// The light that the world throws on the child from each of six ways, in step with bounce.wgsl
+@group(1) @binding(2) var bounces: texture_2d<f32>;
+// Sprigs of leaves drawn beforehand
+@group(1) @binding(3) var sprigs: texture_2d_array<f32>;
+
+// Numbers for the things that lines are drawn between. The child is far from the rest, so that a
+// pixel shared with the background still says how much of it is the child.
+const CHILD_ID = 100.0;
+
+const SUNLIGHT = vec3f(3.05, 2.02, 1.02);
+const SKYLIGHT = vec3f(0.56, 0.68, 0.94);
+const BOUNCE = vec3f(0.56, 0.45, 0.34);
+
+fn motionVector(pixel: vec2f, old: vec4f) -> vec2f {
+  let before = old.xy / max(old.w, 0.001) * vec2f(0.5, -0.5) + 0.5;
+  let now = (pixel + frame.display.zw) / frame.viewport.xy;
+  return select(vec2f(0.0), now - before, old.w > 0.0);
+}
+
+fn shadeIn(view: u32, p: vec3f, bias: f32) -> f32 {
+  let q = frame.sunViews[view] * vec4f(p, 1.0);
+  let uv = q.xy * vec2f(0.5, -0.5) + 0.5;
+  let texel = 1.0 / SHADE_SIZE;
+  var sum = 0.0;
+  for (var i = 0; i < 4; i++) {
+    let o = vec2f(f32(i & 1), f32(i >> 1)) - 0.5;
+    sum += textureSampleCompareLevel(shades, shadeSampler, uv + o * texel * 1.3, view, q.z - bias);
+  }
+  return sum * 0.25;
+}
+
+/** How much of the sun gets to a point, from 0 to 1. */
+fn sunAt(p: vec3f, n: vec3f) -> f32 {
+  let lifted = p + n * 0.03;
+  let near = abs((frame.sunViews[0] * vec4f(lifted, 1.0)).xy);
+  if (max(near.x, near.y) < 0.97) { return shadeIn(0u, lifted, 0.00012); }
+  let q = frame.sunViews[1] * vec4f(p + n * 0.12, 1.0);
+  let far = max(abs(q.x), abs(q.y));
+  return mix(shadeIn(1u, p + n * 0.12, 0.0006), 0.75, smoothstep(0.85, 0.98, far));
+}
+
+/**
+ * How much of the sky the child keeps off the ground, from 0 to 1, for them to stand on it where no
+ * sun gets through. It is darkest under each boot, and lets go as that lifts. The rest is a soft
+ * smear away from the bright side of the sky.
+ */
+fn underChild(p: vec3f) -> f32 {
+  let from_ = p.xz - frame.child.xz;
+  if (dot(from_, from_) > 6.0) { return 0.0; }
+  let run = -normalize(frame.sun.xz) * 1.15;
+  let t = saturate(dot(from_, run) / dot(run, run));
+  let wide = mix(0.20, 0.42, t);
+  let off = length(from_ - run * t) / wide;
+  var light = 1.0 - 0.72 * (1.0 - t) * exp(-off * off);
+  // The last two of the balls are the boots
+  for (var i = RAINED - 2u; i < RAINED; i++) {
+    let boot = frame.rained[i];
+    let lift = max(boot.y - boot.w - p.y, 0.0);
+    let close = length(p.xz - boot.xz) / (0.105 + lift * 0.8);
+    light *= 1.0 - 0.75 * exp(-close * close) / (1.0 + lift * 9.0);
+  }
+  return 1.0 - light;
+}
+
+/** Two steps of light where it turns away from the sun. Wander roughens the edge of each. */
+fn banded(light: f32, wander: f32) -> f32 {
+  let l = light + (wander - 0.5) * 0.16;
+  return 0.56 * smoothstep(0.03, 0.11, l) + 0.44 * smoothstep(0.40, 0.50, l);
+}
+
+struct Lit {
+  color: vec3f,
+  n: vec3f,
+  // How open it is to the sky, and how much sun reaches it
+  open: f32,
+  sun: f32,
+  // How much light comes through it from behind
+  thin: f32,
+  wander: f32,
+};
+
+fn lightUp(p: vec3f, it: Lit) -> vec3f {
+  return lightWith(p, it, mix(BOUNCE, SKYLIGHT, it.n.y * 0.5 + 0.5) * mix(0.36, 1.0, it.open));
+}
+
+/** What comes to the child from the world about them, on a surface that faces n. */
+fn bounced(n: vec3f) -> vec3f {
+  let share = n * n;
+  let ways = select(vec3i(0, 2, 4), vec3i(1, 3, 5), n < vec3f(0.0));
+  return textureLoad(bounces, vec2i(ways.x, 0), 0).rgb * share.x
+    + textureLoad(bounces, vec2i(ways.y, 0), 0).rgb * share.y
+    + textureLoad(bounces, vec2i(ways.z, 0), 0).rgb * share.z;
+}
+
+/** The light of the sun, and with it whatever comes from everywhere else. */
+fn lightWith(p: vec3f, it: Lit, sky: vec3f) -> vec3f {
+  let toSun = frame.sun.xyz;
+  let toEye = normalize(frame.camera.xyz - p);
+  let direct = banded(dot(it.n, toSun), it.wander) * it.sun;
+  // Leaves and blades of grass glow with the sun behind them
+  let against = saturate(dot(-toEye, toSun));
+  let through = it.thin * it.sun * (0.28 + 1.1 * against * against * against);
+  let glowing = mix(it.color, it.color * it.color * 1.7 + it.color * 0.25, 0.6);
+  return it.color * (sky + SUNLIGHT * direct) + glowing * SUNLIGHT * through;
+}
+
+/** The air between here and there: blue with rain, and gold towards the sun. */
+fn haze(color: vec3f, p: vec3f) -> vec3f {
+  let ray = p - frame.camera.xyz;
+  let away = length(ray);
+  let toward = saturate(dot(ray / max(away, 0.001), frame.sun.xyz));
+  let air = mix(vec3f(0.36, 0.44, 0.62), vec3f(1.75, 0.86, 0.40), pow(toward, 3.0));
+  let thick = 1.0 - exp(-away * mix(0.0036, 0.0088, toward * toward));
+  return mix(color, air, min(thick, 0.93));
+}
+
+// One of the sun's views, or the eye's, whichever this pipeline draws
+override VIEW: u32 = 0u;
+
+fn project(p: vec3f) -> vec4f {
+  if (VIEW == 1u) { return frame.sunViews[0] * vec4f(p, 1.0); }
+  if (VIEW == 2u) { return frame.sunViews[1] * vec4f(p, 1.0); }
+  return frame.viewProjection * vec4f(p, 1.0);
+}

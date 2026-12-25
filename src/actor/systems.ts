@@ -1,0 +1,82 @@
+import { Global, R, system } from 'koota';
+import { Activity, Guidance, LookInput, MoveInput } from '../input/traits.ts';
+import { Painting } from '../painting/traits.ts';
+import { Place } from '../place/traits.ts';
+import { IsPlayer, Look } from '../player/traits.ts';
+import { Transform } from '../spatial/traits.ts';
+import { Time } from '../time/traits.ts';
+import { REST } from '../walk/config.ts';
+import { Walk } from '../walk/traits.ts';
+import { FIRST_IDLE_DELAY, Idle, IDLE_DELAY } from './traits.ts';
+
+const WARMUP_SECONDS = 2.2;
+/** How much of the speed it could walk at it does. */
+const STROLL = 0.88;
+/** Metres ahead that the feet and the eyes aim for. */
+const STEP_AHEAD = 1.8;
+const LOOK_AHEAD = 5;
+/** How far down the view looks: at the footprints on the white paper, and then out at the picture. */
+const LOOK_DOWN = -0.34;
+const LOOK_OUT = -0.035;
+
+const wrap = (angle: number) => angle - Math.PI * 2 * Math.round(angle / (Math.PI * 2));
+
+/** Eases the view into a turn as well as out of it. Rates are in radians per second. */
+function turn(rate: number, error: number, limit: number, dt: number) {
+  const want = limit * Math.tanh((1.3 * error) / limit);
+  return rate + (want - rate) * (1 - Math.exp(-dt * 3));
+}
+
+/** Reads real input before the player uses it up. Any of it takes the walk over. */
+export const watchControls = system((world) => {
+  world
+    .query(Global(Idle, Activity), R(Global(MoveInput, LookInput, Time)))
+    .each((idle, activity, move, look, time) => {
+      const touched =
+        activity.changed || activity.held || move.x || move.y || look.dx || look.dy || look.turnRate;
+      if (!touched) {
+        if (idle.lastInput < 0) idle.lastInput = time.current;
+        return;
+      }
+      activity.changed = false;
+      idle.first = false;
+      idle.lastInput = time.current;
+      idle.warmup = idle.yawRate = idle.pitchRate = 0;
+      if (world.has(Guidance)) world.remove(Guidance);
+    });
+});
+
+/** Strolls along the walk when nobody else is, lets the view drift round, and stops at the end. */
+export const stroll = system((world) => {
+  const { current } = world.get(Time)!;
+  const { lastInput, first } = world.get(Idle)!;
+  if (current - lastInput < (first ? FIRST_IDLE_DELAY : IDLE_DELAY)) return;
+  if (!world.has(Guidance)) world.add(Guidance);
+  world
+    .query(Global(Idle, Guidance), R(Transform, Look, Global(Time, Place, Walk, Painting)), IsPlayer)
+    .each((idle, guidance, transform, look, { delta, elapsed }, place, { along }, { color }) => {
+      const { $0: x, $2: z } = transform.position;
+      idle.warmup = Math.min(1, idle.warmup + delta / WARMUP_SECONDS);
+      const pace = idle.warmup * idle.warmup * (3 - 2 * idle.warmup);
+      const left = Math.max(0, place.length - REST - along);
+
+      // Nobody keeps to the exact middle of a path
+      const [nx, nz] = place.pointAt(along + STEP_AHEAD);
+      const facing = place.yawAt(along + STEP_AHEAD);
+      const weave = 0.22 * Math.sin(elapsed * 0.23);
+      const dx = nx + Math.cos(facing) * weave - x;
+      const dz = nz - Math.sin(facing) * weave - z;
+      const stride = (pace * STROLL * Math.min(1, left / 1.5)) / Math.max(0.01, Math.hypot(dx, dz));
+      guidance.x = dx * stride;
+      guidance.z = dz * stride;
+
+      const drift = 0.2 * Math.sin(elapsed * 0.085) * color;
+      const yaw = place.yawAt(along + LOOK_AHEAD, 4) + drift;
+      const pitch =
+        LOOK_DOWN + (LOOK_OUT - LOOK_DOWN) * color + 0.025 * Math.sin(elapsed * 0.11) * color;
+      idle.yawRate = turn(idle.yawRate, wrap(yaw - look.yaw), 0.6, delta);
+      idle.pitchRate = turn(idle.pitchRate, pitch - look.pitch, 0.3, delta);
+      guidance.yaw = idle.yawRate * delta * pace;
+      guidance.pitch = idle.pitchRate * delta * pace;
+    });
+});

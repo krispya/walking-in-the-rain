@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>Walking in the Rain</title>
+    <link rel="icon" href="data:," />
+    <!-- What the first picture is made of, asked for before there is any code to ask for it -->
+    <link rel="preload" as="fetch" crossorigin href="./assets/place/place.json" />
+    <link rel="preload" as="fetch" fetchpriority="low" crossorigin href="./assets/place/ground.bin" />
+    <link rel="preload" as="fetch" fetchpriority="low" crossorigin href="./assets/place/cover.bin" />
+    <link rel="preload" as="fetch" fetchpriority="low" crossorigin href="./assets/place/houses.bin" />
+    <link
+      rel="preload"
+      as="fetch"
+      fetchpriority="low"
+      crossorigin
+      href="./assets/child/child-light.bin"
+      media="(pointer: coarse) and (hover: none)"
+    />
+    <link
+      rel="preload"
+      as="fetch"
+      fetchpriority="low"
+      crossorigin
+      href="./assets/child/child.bin"
+      media="not all and (pointer: coarse) and (hover: none)"
+    />
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="./src/frontends/webgpu/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,152 @@
+:root {
+  color-scheme: light;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  /* The part of a phone's screen that its toolbars leave free */
+  height: 100dvh;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  background: #f9f8f6;
+  color: #4a5568;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  /* Fingers walk and turn. They never scroll, zoom, select or call up a menu. */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* A spinner and a percentage until the first frame is ready */
+.loading {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  place-items: center;
+  gap: 14px;
+  font:
+    13px/1 ui-monospace,
+    monospace;
+  font-variant-numeric: tabular-nums;
+  color: #4a556899;
+}
+
+.loading i {
+  width: 26px;
+  aspect-ratio: 1;
+  box-sizing: border-box;
+  border: 2px solid #4a556826;
+  border-top-color: #4a5568b3;
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+/* Only shown in place of the view, when there is nothing to draw with */
+#app > p {
+  margin: 0;
+  padding: 2rem;
+}
+
+/* The stick follows screen coordinates and leaves all touches to the canvas. */
+.touch-pad {
+  position: fixed;
+  top: 0;
+  left: 0;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  aspect-ratio: 1;
+  border: 1px solid #4a556880;
+  border-radius: 50%;
+  background: #f9f8f64d;
+}
+
+.touch-pad span {
+  width: 22px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #4a5568b3;
+  box-shadow: 0 1px 4px #0003;
+}
+
+.touch-sprint {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 40px;
+  height: 40px;
+  transform: scale(0.2);
+  color: transparent;
+  background: #4a5568ad;
+  border: 1px solid #4a55688c;
+  border-radius: 50%;
+  box-shadow: 0 2px 8px #0004;
+  transition:
+    transform 110ms ease-out,
+    background-color 100ms,
+    color 100ms;
+}
+
+.touch-pad.near-sprint .touch-sprint {
+  transform: scale(1);
+  color: #f9f8f6ed;
+  background: #4a5568b3;
+}
+
+.touch-sprint svg {
+  width: 23px;
+  height: 23px;
+}
+
+.touch-pad.running {
+  border-color: #d69a1fcc;
+}
+
+.touch-pad.running .touch-sprint {
+  background: #efb52fed;
+  border-color: #efb52f;
+}
+
+.touch-pad.running.near-sprint .touch-sprint {
+  color: #261d0a;
+}
+
+.touch-pad.running span {
+  background: #efb52fe6;
+}
+
+/* Frame times, shown only when the address asks for them with ?stats */
+.stats {
+  position: fixed;
+  top: env(safe-area-inset-top);
+  left: env(safe-area-inset-left);
+  padding: 2px 6px;
+  pointer-events: none;
+  background: #000a;
+  color: #fff;
+  font:
+    11px/1.4 ui-monospace,
+    monospace;
+}

@@ -1,0 +1,13 @@
+{
+  "skills": {
+    "koota": {
+      "commit": "b6d5d2c40c7c09f8735c7c8152fb22f32f34ca5f",
+      "computedHash": "78411c6346a8266ba482567f11e036047192f8dd1f2d6126a57031f0cde5e4c0",
+      "ref": "canary",
+      "skillPath": "skills/koota/SKILL.md",
+      "source": "pmndrs/koota",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

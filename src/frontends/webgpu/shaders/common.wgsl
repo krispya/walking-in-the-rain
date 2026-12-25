@@ -1,0 +1,180 @@
+// The frame uniform, the map of the place and the noise every pass shares. The constants from
+// index.ts are put in ahead of this.
+
+const TAU = 6.28318530718;
+
+struct Frame {
+  // Drawn with. Shifted by a fraction of a pixel where the frame is upscaled.
+  viewProjection: mat4x4f,
+  // Without that shift: from the screen back to the world, last frame's, and this one's.
+  inverseViewProjection: mat4x4f,
+  previousViewProjection: mat4x4f,
+  steadyViewProjection: mat4x4f,
+  // The eye, and the time in seconds in w
+  camera: vec4f,
+  // The size the scene is drawn at, then the near and far planes
+  viewport: vec4f,
+  // The size of the canvas, then the shift in pixels
+  display: vec4f,
+  // Where the child stands, and how tall
+  child: vec4f,
+  // How far along the lines, the color and the child are, from 0 to 1, then metres walked
+  painting: vec4f,
+  // The way to the sun, and how hard the wind blows
+  sun: vec4f,
+  // How many times further off things are taken to be when choosing how much of each to draw, and
+  // how far off less begins to be drawn, in metres
+  detail: vec4f,
+  // From the world to each of the sun's two shadow maps: close round the child, and further off
+  sunViews: array<mat4x4f, 2>,
+  // Balls that stand for the child where the rain hits: hood, shoulders, hands, toes
+  rained: array<vec4f, RAINED>,
+  parts: array<mat4x4f, PARTS>,
+  previousParts: array<mat4x4f, PARTS>,
+};
+
+@group(0) @binding(0) var<uniform> frame: Frame;
+// The height of the ground at every whole metre
+@group(0) @binding(1) var heights: texture_2d<f32>;
+// How far inside the edge of the trail, the asphalt, the concrete and the creek bed each point is
+@group(0) @binding(2) var covers: texture_2d<f32>;
+// How green the ground is, and how deep in the shade of trees
+@group(0) @binding(3) var damps: texture_2d<f32>;
+// The color of the ground from the air
+@group(0) @binding(4) var tones: texture_2d<f32>;
+@group(0) @binding(5) var smoothly: sampler;
+
+/** A color as it is picked on screen, in linear light. */
+fn srgb(r: f32, g: f32, b: f32) -> vec3f {
+  return pow(vec3f(r, g, b), vec3f(2.2));
+}
+
+fn luminance(c: vec3f) -> f32 {
+  return dot(c, vec3f(0.2126, 0.7152, 0.0722));
+}
+
+fn mixBits(v: u32) -> u32 {
+  var h = v;
+  h = (h ^ (h >> 16u)) * 0x7feb352du;
+  h = (h ^ (h >> 15u)) * 0x846ca68bu;
+  return h ^ (h >> 16u);
+}
+
+fn hashCell(x: i32, y: i32) -> f32 {
+  return f32(mixBits((bitcast<u32>(x) * 0x9e3779b1u) ^ mixBits(bitcast<u32>(y))) >> 8u) / 16777216.0;
+}
+
+fn hash1(n: u32) -> f32 {
+  return f32(mixBits(n) >> 8u) / 16777216.0;
+}
+
+fn blend4(a: f32, b: f32, c: f32, d: f32, f: vec2f) -> f32 {
+  let s = f * f * (3.0 - 2.0 * f);
+  return mix(mix(a, b, s.x), mix(c, d, s.x), s.y);
+}
+
+/** Smooth noise from 0 to 1, on a grid of whole numbers. */
+fn noise(p: vec2f) -> f32 {
+  let i = vec2i(floor(p));
+  return blend4(
+    hashCell(i.x, i.y), hashCell(i.x + 1, i.y),
+    hashCell(i.x, i.y + 1), hashCell(i.x + 1, i.y + 1), fract(p));
+}
+
+/** The same in three dimensions, for what goes all the way round the sky. */
+fn noise3(p: vec3f) -> f32 {
+  let layer = floor(p.z);
+  let f = p.z - layer;
+  let low = noise(p.xy + layer * vec2f(37.0, 17.0));
+  let high = noise(p.xy + (layer + 1.0) * vec2f(37.0, 17.0));
+  return mix(low, high, f * f * (3.0 - 2.0 * f));
+}
+
+/** Three octaves of it. */
+fn cloudy(p: vec2f) -> f32 {
+  return noise(p) * 0.57 + noise(p * 2.13 + 17.0) * 0.29 + noise(p * 4.37 + 41.0) * 0.14;
+}
+
+/** Where a point of the ground is on the maps of the place. */
+fn mapUv(p: vec2f) -> vec2f {
+  return (p - AREA.xy) / AREA.zw;
+}
+
+fn groundAt(p: vec2f) -> f32 {
+  let q = clamp(p - AREA.xy, vec2f(0.0), AREA.zw - 1.001);
+  let i = vec2i(floor(q));
+  let f = fract(q);
+  let top = mix(textureLoad(heights, i, 0).r, textureLoad(heights, i + vec2i(1, 0), 0).r, f.x);
+  let below = mix(textureLoad(heights, i + vec2i(0, 1), 0).r, textureLoad(heights, i + vec2i(1, 1), 0).r, f.x);
+  return mix(top, below, f.y);
+}
+
+/** The height of what the rain lands on, which is the bridge where there is one. */
+fn floorAt(p: vec2f) -> f32 {
+  let run = DECK_B.xz - DECK_A.xz;
+  let t = dot(p - DECK_A.xz, run) / dot(run, run);
+  if (t > 0.0 && t < 1.0 && distance(p, DECK_A.xz + run * t) < DECK_HALF) {
+    return mix(DECK_A.y, DECK_B.y, t);
+  }
+  return groundAt(p);
+}
+
+/** The maps keep distances from an edge as a byte. This gives them back in metres. */
+fn fromEdge(v: vec4f) -> vec4f {
+  return (v - 0.5) * 8.0;
+}
+
+/** Turns a point round the y axis. */
+fn spun(p: vec3f, angle: f32) -> vec3f {
+  let s = sin(angle);
+  let c = cos(angle);
+  return vec3f(c * p.x + s * p.z, p.y, c * p.z - s * p.x);
+}
+
+/** How the air pushes at a point: long gusts that travel, and a quick flutter. */
+fn windAt(p: vec3f) -> vec3f {
+  let time = frame.camera.w;
+  let gust = noise(p.xz * 0.055 - vec2f(time * 0.55, time * 0.2)) - 0.35;
+  let flutter = sin(time * 5.1 + p.x * 2.3 + p.y * 3.1) + sin(time * 3.7 + p.z * 2.9 - p.y * 1.7);
+  return vec3f(gust * 1.3 + 0.10 * flutter, 0.05 * flutter, gust * 0.5 + 0.07 * flutter) * frame.sun.w;
+}
+
+/** The sky with no clouds: warm low down toward the sun, and deep blue where the storm still is. */
+fn clearSky(dir: vec3f) -> vec3f {
+  let near = saturate(dot(dir, frame.sun.xyz));
+  let low = mix(srgb(0.62, 0.68, 0.80), vec3f(1.45, 0.78, 0.40), pow(near, 2.2));
+  let high = mix(srgb(0.26, 0.35, 0.54), srgb(0.78, 0.62, 0.68), pow(near, 3.0));
+  return mix(low, high, smoothstep(0.02, 0.65, dir.y))
+    + vec3f(2.3, 1.25, 0.5) * (pow(near, 26.0) * 0.55 + pow(near, 260.0) * 2.0);
+}
+
+/** How much of a pixel is the child, by its number. Everything else has one under 45. */
+fn childCover(id: f32) -> f32 {
+  return smoothstep(0.25, 0.75, (id - 45.0) / 55.0);
+}
+
+struct ScreenOut {
+  @builtin(position) clip: vec4f,
+  @location(0) uv: vec2f,
+};
+
+/** A triangle that covers the screen, for the passes that work on the whole picture. */
+fn cornerOfScreen(vertex: u32) -> ScreenOut {
+  var out: ScreenOut;
+  let corner = vec2f(f32((vertex << 1u) & 2u), f32(vertex & 2u));
+  out.clip = vec4f(corner * 2.0 - 1.0, 0.0, 1.0);
+  out.uv = vec2f(corner.x, 1.0 - corner.y);
+  return out;
+}
+
+/** The way the eye looks through a point of the screen. */
+fn lookThrough(uv: vec2f) -> vec3f {
+  let ndc = vec2f(uv.x, 1.0 - uv.y) * 2.0 - 1.0;
+  let far = frame.inverseViewProjection * vec4f(ndc, 1.0, 1.0);
+  return normalize(far.xyz / far.w - frame.camera.xyz);
+}
+
+/** The way the eye faces, which is the fourth row of its view. */
+fn facing() -> vec3f {
+  return vec3f(frame.steadyViewProjection[0].w, frame.steadyViewProjection[1].w, frame.steadyViewProjection[2].w);
+}

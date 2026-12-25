@@ -1,0 +1,358 @@
+import { VERTEX_LAYOUT, type Gpu } from './gpu.ts';
+import { CHILD_LAYOUT } from './meshes/child.ts';
+import { FROND_LAYOUT, LEAF_LAYOUT, LIMB_LAYOUT, TILE_LAYOUT } from './meshes/plants.ts';
+import type { Quality } from './quality.ts';
+import type { Shaders } from './shaders/index.ts';
+import { SHADES } from './sun.ts';
+
+export const HDR_FORMAT: GPUTextureFormat = 'rgba16float';
+export const VELOCITY_FORMAT: GPUTextureFormat = 'rg16float';
+export const GLOSS_FORMAT: GPUTextureFormat = 'rg8unorm';
+/**
+ * The finished colors are what a screen shows, so eight bits of each are enough where there is not
+ * much memory to spare.
+ */
+export const getPictureFormat = (isLight: boolean): GPUTextureFormat =>
+  isLight ? 'rgba8unorm-srgb' : HDR_FORMAT;
+export const DEPTH_FORMAT: GPUTextureFormat = 'depth24plus';
+
+/** x, y, z and yaw of a footprint, then its age and side, and two to spare. */
+export const PRINT_FLOATS = 8;
+/** Squares of ground to a side in which drops are seen to burst. */
+export const BURST_SIDE = 92;
+
+/** Tufts of grass along each side of the squares they are drawn in. */
+export const TILE = 8;
+
+/** Grass, coarser further out: metres to a tuft, and how near and how far from the eye it goes. */
+export const LAWNS = [
+  { cell: 0.17, inner: 0, reach: 8.8 },
+  { cell: 0.36, inner: 8.2, reach: 23.5 },
+  { cell: 1, inner: 22.5, reach: 75 },
+];
+
+/** Whatever has the same shape in the picture and in the sun's shadow maps. */
+export const SOLIDS = ['child', 'land', 'leaf', 'limb', 'frond'] as const;
+export type Solid = (typeof SOLIDS)[number];
+
+const LAYOUTS: Record<Solid, GPUVertexBufferLayout> = {
+  child: CHILD_LAYOUT,
+  land: VERTEX_LAYOUT,
+  leaf: LEAF_LAYOUT,
+  limb: LIMB_LAYOUT,
+  frond: FROND_LAYOUT,
+};
+
+export type Layouts = ReturnType<typeof createLayouts>;
+
+export function createLayouts(device: GPUDevice) {
+  const { VERTEX, FRAGMENT } = GPUShaderStage;
+  const map = (binding: number, sampleType: GPUTextureSampleType = 'float') => ({
+    binding,
+    visibility: VERTEX | FRAGMENT,
+    texture: { sampleType },
+  });
+  const pictures = (count: number): GPUBindGroupLayoutEntry[] =>
+    Array.from({ length: count }, (_, binding) => ({ binding, visibility: FRAGMENT, texture: {} }));
+  return {
+    /** The frame uniform and the maps of the place, which every pass reads. */
+    frame: device.createBindGroupLayout({
+      entries: [
+        { binding: 0, visibility: VERTEX | FRAGMENT, buffer: { type: 'uniform' } },
+        map(1, 'unfilterable-float'),
+        map(2),
+        map(3),
+        map(4),
+        { binding: 5, visibility: VERTEX | FRAGMENT, sampler: {} },
+      ],
+    }),
+    shades: device.createBindGroupLayout({
+      entries: [
+        {
+          binding: 0,
+          visibility: FRAGMENT,
+          texture: { sampleType: 'depth', viewDimension: '2d-array' },
+        },
+        { binding: 1, visibility: FRAGMENT, sampler: { type: 'comparison' } },
+        { binding: 2, visibility: FRAGMENT, texture: {} },
+        { binding: 3, visibility: FRAGMENT, texture: { viewDimension: '2d-array' } },
+      ],
+    }),
+    /** What the child sees on every side. */
+    sides: device.createBindGroupLayout({
+      entries: [{ binding: 0, visibility: FRAGMENT, texture: { viewDimension: '2d-array' } }],
+    }),
+    /** Pictures and a way to read between their pixels, for the mirror and the paint. */
+    mirror: device.createBindGroupLayout({
+      entries: [...pictures(3), { binding: 3, visibility: FRAGMENT, sampler: {} }],
+    }),
+    paint: device.createBindGroupLayout({
+      entries: [...pictures(4), { binding: 4, visibility: FRAGMENT, sampler: {} }],
+    }),
+    rain: device.createBindGroupLayout({ entries: pictures(2) }),
+    glow: device.createBindGroupLayout({
+      entries: [...pictures(1), { binding: 1, visibility: FRAGMENT, sampler: {} }],
+    }),
+  };
+}
+
+export type Pipelines = Awaited<ReturnType<typeof createPipelines>>;
+
+export async function createPipelines(
+  { device, format }: Gpu,
+  layouts: Layouts,
+  { samples, upscaling, steps }: Quality,
+  shaders: Shaders
+) {
+  const isLight = steps.length > 0;
+  const compile = (label: string, code: string) => device.createShaderModule({ label, code });
+  const sceneModule = compile('Scene', shaders.scene);
+  const mirrorModule = compile('Mirror', shaders.mirror);
+  const glowModule = compile('Glow', shaders.glow);
+  const beamsModule = compile('Beams', shaders.beams);
+  const paintModule = compile('Paint', shaders.paint);
+  const rainModule = compile('Rain', shaders.rain);
+  const postModule = compile('Post', shaders.post);
+  const bounceModule = compile('Bounce', shaders.bounce);
+  const layout = (...bindGroupLayouts: GPUBindGroupLayout[]) =>
+    device.createPipelineLayout({ bindGroupLayouts });
+
+  // Only the temporal upscaler asks how far each pixel moved
+  const movement = steps.length && upscaling === 'temporal' ? { format: VELOCITY_FORMAT } : null;
+  const sceneLayout = layout(layouts.frame, layouts.shades);
+  const drawScene = (
+    name: string,
+    buffers: GPUVertexBufferLayout[],
+    options: {
+      fragment?: string;
+      constants?: Record<string, number>;
+      targets?: (GPUColorTargetState | null)[];
+      depth?: Partial<GPUDepthStencilState>;
+      topology?: GPUPrimitiveTopology;
+    } = {}
+  ) =>
+    device.createRenderPipelineAsync({
+      label: name,
+      layout: sceneLayout,
+      vertex: {
+        module: sceneModule,
+        entryPoint: `${name}Vertex`,
+        buffers,
+        constants: options.constants,
+      },
+      fragment: {
+        module: sceneModule,
+        entryPoint: `${options.fragment ?? name}Fragment`,
+        targets: options.targets ?? [
+          { format: HDR_FORMAT },
+          { format: HDR_FORMAT },
+          movement,
+          { format: GLOSS_FORMAT },
+        ],
+      },
+      primitive: { topology: options.topology ?? 'triangle-list' },
+      depthStencil: {
+        format: DEPTH_FORMAT,
+        depthWriteEnabled: true,
+        depthCompare: 'less',
+        ...options.depth,
+      },
+      multisample: { count: samples },
+    });
+
+  const drawShade = (name: Solid, view: number) =>
+    device.createRenderPipelineAsync({
+      label: `${name} shade ${view}`,
+      layout: layout(layouts.frame),
+      vertex: {
+        module: sceneModule,
+        entryPoint: `${name}Vertex`,
+        buffers: [LAYOUTS[name]],
+        constants: { VIEW: view + 1 },
+      },
+      // The rest are as solid as their triangles. Leaves near the child are cut out of theirs.
+      fragment:
+        name === 'leaf' && view === 0
+          ? { module: sceneModule, entryPoint: 'leafShadeFragment', targets: [] }
+          : undefined,
+      depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: true, depthCompare: 'less' },
+    });
+
+  const add: GPUBlendComponent = { srcFactor: 'one', dstFactor: 'one', operation: 'add' };
+  const drawPrints = drawScene(
+    'print',
+    [
+      {
+        arrayStride: PRINT_FLOATS * 4,
+        stepMode: 'instance',
+        attributes: [
+          { shaderLocation: 0, offset: 0, format: 'float32x4' },
+          { shaderLocation: 1, offset: 16, format: 'float32x2' },
+        ],
+      },
+    ],
+    {
+      // A print only wets what is there. The ground keeps its color and its place.
+      targets: [
+        { format: HDR_FORMAT, blend: { color: add, alpha: add }, writeMask: GPUColorWrite.ALPHA },
+        { format: HDR_FORMAT, writeMask: 0 },
+        movement && { ...movement, writeMask: 0 },
+        { format: GLOSS_FORMAT, writeMask: 0 },
+      ],
+      depth: { depthWriteEnabled: false, depthBias: -40, depthBiasSlopeScale: -2 },
+      topology: 'triangle-strip',
+    }
+  );
+
+  const drawScreen = (
+    label: string,
+    module: GPUShaderModule,
+    [vertex, fragment]: [string, string],
+    pipelineLayout: GPUPipelineLayout | 'auto',
+    targets: GPUColorTargetState | GPUColorTargetState[],
+    constants?: Record<string, number>
+  ) =>
+    device.createRenderPipelineAsync({
+      label,
+      layout: pipelineLayout,
+      vertex: { module, entryPoint: vertex },
+      fragment: { module, entryPoint: fragment, targets: [targets].flat(), constants },
+    });
+
+  const over: GPUBlendComponent = {
+    srcFactor: 'src-alpha',
+    dstFactor: 'one-minus-src-alpha',
+    operation: 'add',
+  };
+  const drawBounce = (share: number) =>
+    drawScreen(
+      'Bounce',
+      bounceModule,
+      ['bounceVertex', 'bounceFragment'],
+      layout(layouts.sides),
+      { format: HDR_FORMAT, blend: { color: over, alpha: over } },
+      { SHARE: share }
+    );
+  const drawRain = (name: string) =>
+    device.createRenderPipelineAsync({
+      label: name,
+      layout: layout(layouts.frame, layouts.rain),
+      vertex: { module: rainModule, entryPoint: `${name}Vertex` },
+      fragment: {
+        module: rainModule,
+        entryPoint: 'dropFragment',
+        targets: [{ format, blend: { color: over, alpha: over } }],
+      },
+      primitive: { topology: 'triangle-strip' },
+    });
+
+  const [
+    solids,
+    shades,
+    grass,
+    ground,
+    dab,
+    sky,
+    print,
+    mirror,
+    brighten,
+    shrink,
+    grow,
+    beams,
+    paint,
+    rain,
+    present,
+    bounce,
+    press,
+  ] = await Promise.all([
+    Promise.all(
+      SOLIDS.map((name) =>
+        drawScene(name, [LAYOUTS[name]], {
+          fragment: name === 'limb' || name === 'frond' ? 'plant' : name,
+        })
+      )
+    ),
+    Promise.all(SHADES.map((_, view) => Promise.all(SOLIDS.map((name) => drawShade(name, view))))),
+    Promise.all(
+      LAWNS.map(({ cell, inner, reach }) =>
+        drawScene('grass', [TILE_LAYOUT], {
+          fragment: 'plant',
+          constants: { CELL: cell, INNER: inner, REACH: reach },
+        })
+      )
+    ),
+    drawScene('ground', [], { fragment: 'land' }),
+    drawScene('leaf', [LEAF_LAYOUT], { fragment: 'dab', constants: { DAB: 1 } }),
+    drawScene('sky', [], { depth: { depthWriteEnabled: false, depthCompare: 'less-equal' } }),
+    drawPrints,
+    drawScreen(
+      'Mirror',
+      mirrorModule,
+      ['mirrorVertex', 'mirrorFragment'],
+      layout(layouts.frame, layouts.mirror),
+      [{ format: HDR_FORMAT }, { format: getPictureFormat(isLight) }]
+    ),
+    drawScreen(
+      'Brighten',
+      glowModule,
+      ['glowVertex', 'shrinkFragment'],
+      layout(layouts.glow),
+      { format: HDR_FORMAT },
+      { FIRST: 1 }
+    ),
+    drawScreen('Shrink', glowModule, ['glowVertex', 'shrinkFragment'], layout(layouts.glow), {
+      format: HDR_FORMAT,
+    }),
+    drawScreen('Grow', glowModule, ['glowVertex', 'growFragment'], layout(layouts.glow), {
+      format: HDR_FORMAT,
+      blend: { color: add, alpha: add },
+    }),
+    drawScreen(
+      'Beams',
+      beamsModule,
+      ['beamsVertex', 'beamsFragment'],
+      layout(layouts.frame, layouts.glow),
+      { format: HDR_FORMAT, blend: { color: add, alpha: add } }
+    ),
+    drawScreen(
+      'Paint',
+      paintModule,
+      ['paintVertex', 'paintFragment'],
+      layout(layouts.frame, layouts.paint),
+      { format: HDR_FORMAT }
+    ),
+    Promise.all(['burst', 'spray', 'fall'].map(drawRain)),
+    drawScreen('Present', postModule, ['vs', 'fsPresent'], 'auto', { format }),
+    Promise.all([drawBounce(1), drawBounce(0.35)]),
+    device.createComputePipelineAsync({
+      label: 'Press',
+      layout: 'auto',
+      compute: { module: compile('Press', shaders.press), entryPoint: 'press' },
+    }),
+  ]);
+
+  const byName = (list: GPURenderPipeline[]) =>
+    Object.fromEntries(SOLIDS.map((name, i) => [name, list[i]!])) as Record<Solid, GPURenderPipeline>;
+  const [burst, spray, fall] = rain as [GPURenderPipeline, GPURenderPipeline, GPURenderPipeline];
+  return {
+    solids: byName(solids),
+    shades: shades.map(byName),
+    grass,
+    ground,
+    dab,
+    sky,
+    print,
+    mirror,
+    brighten,
+    shrink,
+    grow,
+    beams,
+    paint,
+    burst,
+    spray,
+    fall,
+    present,
+    bounce: { whole: bounce[0], eased: bounce[1] },
+    press,
+  };
+}

@@ -1,0 +1,104 @@
+/// <reference types="node" />
+import { strict as assert } from 'node:assert';
+import { statSync } from 'node:fs';
+import { test } from 'node:test';
+import { cloudy, createGround, noise } from '../src/frontends/audio/ground.ts';
+import { mixRain } from '../src/frontends/audio/mix.ts';
+import {
+  chooseTake,
+  LOOPS,
+  SLOT,
+  SURFACES,
+  takeOffset,
+  TAKES,
+} from '../src/frontends/audio/samples.ts';
+import { bubble, emptiness, tap } from '../src/frontends/audio/synth.ts';
+import { PLACES } from '../src/walk/config.ts';
+import { readPlace } from './place.ts';
+
+const place = await readPlace();
+
+/** A picture that is the same all over. */
+const plain = (...color: [number, number, number]) => ({
+  width: 4,
+  height: 4,
+  channels: 4,
+  data: Uint8Array.from(Array.from({ length: 16 }, () => [...color, 0]).flat()),
+});
+const inside = 200;
+const outside = 0;
+
+const loudness = (samples: Float32Array) =>
+  Math.sqrt(samples.reduce((sum, x) => sum + x * x, 0) / samples.length);
+
+/** How many times a sound crosses zero in its first few milliseconds, as a stand-in for its pitch. */
+const crossings = (samples: Float32Array) =>
+  samples.subarray(0, 240).reduce((n, x, i, all) => n + (i > 0 && x * all[i - 1]! < 0 ? 1 : 0), 0);
+
+await test('no step is heard twice in a row, and every other take can follow', () => {
+  for (let previous = -1; previous < TAKES; previous++) {
+    const others = Array.from({ length: TAKES }, (_, i) => i).filter((take) => take !== previous);
+    const picks = others.map((_, i) => chooseTake(previous, (i + 0.5) / others.length));
+    assert.deepEqual(picks, others);
+  }
+  assert.equal(takeOffset(3, TAKES * SLOT), 3 * SLOT);
+});
+
+await test('puddles are heard where the shader draws them', () => {
+  // Read back from noise and cloudy in common.wgsl, run on a GPU
+  assert.ok(Math.abs(noise(12.3, -45.6) - 0.68336) < 1e-4);
+  assert.ok(Math.abs(cloudy(-301.25, 88.5) - 0.52461) < 1e-4);
+});
+
+await test('each step knows what it lands on', () => {
+  const [x, z] = place.pointAt(100);
+  const on = (...cover: [number, number, number]) =>
+    createGround({ ...place, cover: plain(...cover) });
+  assert.equal(on(inside, outside, outside).surfaceAt(x, z), 'path');
+  assert.equal(on(outside, inside, outside).surfaceAt(x, z), 'paving');
+  assert.equal(on(outside, outside, inside).surfaceAt(x, z), 'paving');
+  assert.equal(on(outside, outside, outside).surfaceAt(x, z), 'grass');
+
+  const [bx, bz] = place.pointAt(PLACES.bridge);
+  const bridge = on(inside, outside, outside);
+  assert.equal(bridge.surfaceAt(bx, bz), 'bridge');
+  assert.equal(bridge.puddleAt(bx, bz), 0);
+});
+
+await test('the rain grows with the picture and moves into the leaves under a tree', () => {
+  const at = (lines: number, color: number, child: number, canopy = 0) =>
+    mixRain({ lines, color, child, canopy, swell: 1 });
+  const stages = [at(0, 0, 0), at(1, 0, 0), at(1, 1, 0), at(1, 1, 1)];
+  for (const [i, mix] of stages.slice(1).entries()) {
+    const before = stages[i]!;
+    assert.ok(mix.pavement >= before.pavement && mix.cutoff >= before.cutoff);
+    assert.ok(mix.hall <= before.hall && mix.hood >= before.hood);
+  }
+  // On white paper it is on the child and hardly anywhere else
+  assert.ok(stages[0]!.raincoat > 10 * stages[0]!.pavement);
+  const open = at(1, 1, 1, 0);
+  const under = at(1, 1, 1, 1);
+  assert.ok(under.leaves > open.leaves && under.pavement < open.pavement);
+});
+
+await test('drops sing higher the smaller they are, and all of them die away', () => {
+  assert.ok(crossings(bubble(48000, 0.0012, 0.1)) > 2 * crossings(bubble(48000, 0.0045, 0.1)));
+  let seed = 1;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (const sound of [
+    bubble(48000, 0.003, 0.1),
+    tap(48000, 500, 0.8, random),
+    tap(48000, 300, 0.2, random),
+    emptiness(48000, 2, random),
+  ]) {
+    assert.ok(sound.every((x) => Number.isFinite(x) && Math.abs(x) <= 1.6));
+    assert.ok(loudness(sound.subarray(-200)) < 0.05 * loudness(sound));
+  }
+});
+
+await test('every recording is there, and small enough to fetch while walking', () => {
+  for (const name of [...LOOPS, ...SURFACES, 'splash', 'car']) {
+    const { size } = statSync(new URL(`../public/assets/sound/${name}.mp3`, import.meta.url));
+    assert.ok(size > 20 * 1024 && size < 380 * 1024, `${name} is ${size} bytes`);
+  }
+});
