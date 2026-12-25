@@ -1,3 +1,5 @@
+import { openBuffer } from './gpu.ts';
+
 type Kept = GPUTexture | GPUBuffer;
 
 export type Pool = ReturnType<typeof createPool>;
@@ -35,7 +37,7 @@ export function createPool(device: GPUDevice) {
       const usage = descriptor.usage | GPUBufferUsage.COPY_DST;
       const { kept, isUsed } = take(JSON.stringify(descriptor), () => {
         const buffer = device.createBuffer({ ...descriptor, usage, mappedAtCreation: true });
-        new Uint32Array(buffer.getMappedRange()).fill(fill);
+        new Uint32Array(openBuffer(buffer)).fill(fill);
         buffer.unmap();
         return buffer;
       });

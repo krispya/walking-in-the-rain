@@ -11,6 +11,7 @@ import {
   leafletCount,
   limbSides,
 } from './detail.ts';
+import { openBuffer } from './gpu.ts';
 import type { Mesh } from './meshes/builder.ts';
 import { buildBeyond, indexGround } from './meshes/ground.ts';
 import {
@@ -64,7 +65,7 @@ export function createUploads(device: GPUDevice) {
   };
   const upload = (label: string, data: ArrayBufferView, usage: GPUBufferUsageFlags) => {
     const buffer = open(label, data.byteLength, usage);
-    new Uint8Array(buffer.getMappedRange()).set(
+    new Uint8Array(openBuffer(buffer)).set(
       new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
     );
     buffer.unmap();
@@ -146,7 +147,7 @@ async function growLeaves(
     breathe
   )) as [Column, ...Column[]] & Record<number, Column>;
   const buffer = open('Leaves', x.length * LEAF_WORDS * 2, GPUBufferUsage.VERTEX);
-  const words = new Uint16Array(buffer.getMappedRange());
+  const words = new Uint16Array(openBuffer(buffer));
   const facing = (level: number) => Math.round((level * 254) / 31 - 127) & 255;
   const share = (level: number) => Math.round((level * 255) / 31);
   const state = mulberry32.create(5);
@@ -192,7 +193,7 @@ async function growLimbs(
   ] &
     Record<number, Column>;
   const buffer = open('Limbs', ax.length * LIMB_WORDS * 2, GPUBufferUsage.VERTEX);
-  const words = new Uint16Array(buffer.getMappedRange());
+  const words = new Uint16Array(openBuffer(buffer));
   const girths = new Uint16Array(ax.length);
   const ranges: Range[] = [];
   for (const [, first, count] of blocks) {
