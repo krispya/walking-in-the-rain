@@ -7,7 +7,15 @@
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
     <title>Walking in the Rain</title>
-    <link rel="icon" href="data:," />
+    <link rel="icon" type="image/png" href="./favicon.png" />
+    <!-- Kept on the home screen of a phone, it opens with no browser round it and fills the screen -->
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="In the Rain" />
+    <meta name="theme-color" content="#f9f8f6" />
     <!-- What the first picture is made of, asked for before there is any code to ask for it -->
     <link rel="preload" as="fetch" crossorigin href="./assets/place/place.json" />
     <link rel="preload" as="fetch" fetchpriority="low" crossorigin href="./assets/place/ground.bin" />

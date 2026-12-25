@@ -54,7 +54,7 @@ async function update(live: Live) {
     if (createRenderer !== previous.createRenderer) await replaceRenderer(live);
     if (attachControls !== previous.attachControls) {
       app.detachControls(true);
-      app.detachControls = attachControls(app.world, app.renderer.gpu.canvas, app.sound.engage);
+      app.detachControls = attachControls(app.world, app.renderer.gpu.canvas, app.engage);
     }
     live.code = code;
     app.halted = false;

@@ -12,6 +12,8 @@ On a computer, click to take control. Move with WASD or the arrow keys, look wit
 
 On a phone, touch anywhere and drag to walk. Swipe with a second finger to look around. To run, push up to the runner above the stick and hold there until it turns gold. The sound starts after your first touch.
 
+The screen stays on while the walk is open, once you have touched it. To play with no browser round the picture, add the page to your home screen: in Safari, Share and then Add to Home Screen.
+
 Add `?stage=3` to the address to start further into the painting, `?at=535` to start so many metres along the walk, and `?stats` to see the frame rate.
 
 ## Running it

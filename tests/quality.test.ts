@@ -1,6 +1,7 @@
 /// <reference types="node" />
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
+import { leafDabs } from '../src/frontends/webgpu/detail.ts';
 import { createGovernor } from '../src/frontends/webgpu/governor.ts';
 import {
   FULL,
@@ -38,6 +39,14 @@ await test('a laptop keeps its 1440p buffer and a phone stops at twice its CSS s
   assert.equal(Math.round(1024 * getPixelRatio(MOBILE, 1366, 1024, 2)), 1080);
   assert.deepEqual(getRenderSize(1704, 786, 1.5), [1136, 524]);
   assert.deepEqual(getRenderSize(1, 1, 2), [1, 1]);
+});
+
+await test('a phone draws fewer dabs of leaf than a desk does, as far off', () => {
+  assert.equal(FULL.coarse, 1);
+  for (const away of [5, 15, 40, 120]) {
+    assert.ok(leafDabs(MOBILE.leaves, away * MOBILE.coarse) < leafDabs(FULL.leaves, away));
+    assert.ok(leafDabs(MOBILE.leaves, away * MOBILE.coarse) >= 3);
+  }
 });
 
 await test('each step of the mobile ladder is less work than the one before', () => {
@@ -186,4 +195,32 @@ await test('a step that fails where the view is heavy is found again where it is
   assert.ok(governor.step >= 2);
   walk(governor, LADDER, 18000, () => 12);
   assert.equal(governor.step, 0);
+});
+
+await test('nothing is judged while the scenery is on its way in', () => {
+  const governor = createGovernor(LADDER, 2, Infinity);
+  governor.frame(0);
+  // Ten seconds of trees arriving: the GPU is a hundred milliseconds behind and more.
+  let { changes } = walk(governor, LADDER, 600, () => 60);
+  assert.equal(changes, 0);
+  assert.ok(governor.isResting);
+  // They are all here. Two seconds for the queue to empty, and the phone is found to be a good one.
+  governor.rest(120);
+  ({ changes } = walk(governor, LADDER, 110, (frame) => (frame < 20 ? 60 : 10)));
+  assert.equal(changes, 0);
+  walk(governor, LADDER, 3600, () => 10);
+  assert.equal(governor.step, 0);
+});
+
+await test('a step that has to be left does not take the next one down with it', () => {
+  const governor = createGovernor(LADDER, 1);
+  governor.frame(0);
+  // A phone that holds the second step with a millisecond to spare, so its queue empties slowly.
+  let coarsest = 0;
+  const { finest } = walk(governor, LADDER, 18000, () => {
+    coarsest = Math.max(coarsest, governor.step);
+    return 19.8;
+  });
+  assert.equal(finest, 0, 'the first step was tried');
+  assert.equal(coarsest, 1, 'and only the second was fallen back to');
 });

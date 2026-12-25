@@ -7,6 +7,8 @@ import { FramePacer, ResolutionGovernor, WebGPURenderer } from './traits.ts';
 
 /** How long a new size has to hold still, in milliseconds, before everything is made again to fit it. */
 const SETTLE = 160;
+/** Frames after that which the governor does not judge. Making it all again is not the frame rate. */
+const REMADE = 45;
 
 /**
  * Keeps the drawing buffer at the size of the canvas on screen, and tells the camera. While a window is
@@ -32,6 +34,8 @@ export const resizeViewport = system((world, now: number) => {
   if (targets && now - sizing.since < SETTLE) return;
   canvas.width = wide;
   canvas.height = high;
+  const governor = world.get(ResolutionGovernor);
+  if (governor && !governor.isResting) governor.rest(REMADE);
 });
 
 /** Draws fewer pixels when frames run late, on a tier that upscales. Takes the frame's time. */

@@ -1,0 +1,14 @@
+{
+  "name": "Walking in the Rain",
+  "short_name": "In the Rain",
+  "description": "A child walks down a path in the rain, and the picture is painted as they go.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "background_color": "#f9f8f6",
+  "theme_color": "#f9f8f6",
+  "icons": [
+    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

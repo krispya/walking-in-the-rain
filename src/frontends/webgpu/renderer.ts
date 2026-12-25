@@ -305,6 +305,7 @@ export function drawFrame(renderer: RendererContext, world: World) {
     height,
     shadeSize: quality.shadeSize,
     sparse: quality.sparse,
+    coarse: quality.coarse,
     isShadeDue(index, isCut) {
       if (!isLit) return false;
       const isDue = isCut || (index ? tick % FAR_SHADE_EVERY === 3 : tick % quality.shadePace === 0);
@@ -342,6 +343,7 @@ export function drawFrame(renderer: RendererContext, world: World) {
     drawScenery(shade, pipelines, scenery, sight, view.position, {
       shade: i,
       sparse: quality.sparse,
+      coarse: quality.coarse,
     });
     shade.end();
   }

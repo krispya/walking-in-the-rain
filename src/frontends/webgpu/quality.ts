@@ -38,6 +38,13 @@ export type Quality = {
   blades: number;
   /** Metres past which plants and ground are drawn with less and less. See detail.ts. */
   sparse: number;
+  /**
+   * How many times further off everything is taken to be when it comes to how much of it to draw.
+   * A phone draws a fifth as many pixels across as a desk does, so a leaf ten metres off is no
+   * larger on it than one at twenty is there. Fewer, larger dabs also keep the phone cooler: in the
+   * thick of the trees the leaves were half of all it drew.
+   */
+  coarse: number;
   /** Drops in the air round the camera at any one time. */
   drops: number;
   /** The file the child is in. A phone has one with a fifth of the triangles. */
@@ -65,6 +72,7 @@ export const FULL: Quality = {
   leaves: 26,
   blades: 8,
   sparse: Infinity,
+  coarse: 1,
   drops: 9000,
   child: 'child.bin',
   shadePace: 1,
@@ -78,13 +86,14 @@ export const MOBILE: Quality = {
   upscaling: 'temporal',
   displayPasses: 'render',
   samples: 1,
-  steps: [1.5, 2, 2.5, 3],
-  step: 1,
+  steps: [1.5, 1.75, 2, 2.5, 3],
+  step: 2,
   shadeSize: 1024,
   sprigSize: 128,
   leaves: 14,
   blades: 4,
   sparse: 40,
+  coarse: 2.2,
   drops: 4000,
   child: 'child-light.bin',
   shadePace: 2,

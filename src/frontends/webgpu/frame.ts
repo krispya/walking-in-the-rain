@@ -50,8 +50,9 @@ export type FrameSize = {
   height: number;
   /** Pixels along a side of each of the sun's shadow maps. */
   shadeSize: number;
-  /** How far off less begins to be drawn, in metres. */
+  /** How far off less begins to be drawn, in metres, and how many times further off it all counts as. */
   sparse: number;
+  coarse: number;
   /** Which of the shadow maps are drawn again this frame. The others stay where they are. */
   isShadeDue: (index: number, isCut: boolean) => boolean;
   /** The upscaler's shift for this frame, in pixels of the scene. */
@@ -103,7 +104,7 @@ export function writeFrame(frame: Float32Array, world: World, size: FrameSize) {
   frame.set([...position, BODY_HEIGHT * player.get(Stature)!.scale], CHILD);
   frame.set([lines, color, child, walked], PAINTING);
   frame.set([...TO_SUN, WIND], SUN);
-  frame.set([1, Math.min(size.sparse, 1e9)], DETAIL);
+  frame.set([size.coarse, Math.min(size.sparse, 1e9)], DETAIL);
   // The last row of a perspective view is the way the camera faces
   const [aheadX, aheadZ] = [view.viewProjection[3]!, view.viewProjection[11]!];
   for (const [i, { radius, ahead }] of SHADES.entries()) {

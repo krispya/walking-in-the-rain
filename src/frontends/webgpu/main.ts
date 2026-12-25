@@ -5,9 +5,11 @@ import { loadPlace, loadSurvey } from '../../place/load.ts';
 import { walkActions } from '../../walk/actions.ts';
 import { createWorld } from '../../world.ts';
 import { attachSound } from '../audio/attach.ts';
+import { keepAwake } from '../awake.ts';
 import { attachControls } from '../controls.ts';
 import { showLoading } from '../loading.ts';
 import { createPacer } from '../pace.ts';
+import { fillScreen } from '../screen.ts';
 import { attachStages } from '../stages.ts';
 import '../styles.css';
 import { createGovernor } from './governor.ts';
@@ -24,6 +26,8 @@ const app = document.getElementById('app')!;
 async function start() {
   const canvas = document.createElement('canvas');
   app.replaceChildren(canvas);
+  // Before anything is sized by the canvas
+  const leaveScreen = fillScreen();
   const loading = showLoading(app, 3);
   const { track } = loading;
   const surveyed = loadSurvey(readPlaceFile);
@@ -48,17 +52,29 @@ async function start() {
 
   world.add(WebGPURenderer(renderer), FramePacer(createPacer()));
   const { steps, step } = renderer.quality;
-  if (steps.length > 1)
-    world.add(ResolutionGovernor(createGovernor(steps.map(getStepCost), step, 120)));
+  if (steps.length > 1) {
+    // Trees on their way in keep the GPU busy with what is not the picture. On a first visit that
+    // is for longer than any count of frames, so nothing is judged until they are all here.
+    const governor = createGovernor(steps.map(getStepCost), step, Infinity);
+    world.add(ResolutionGovernor(governor));
+    void renderer.grown.then(() => governor.rest(120));
+  }
 
   const sound = attachSound(world);
+  const awake = keepAwake();
+  /** What a first tap starts: both are only allowed to begin inside one. */
+  const engage = () => {
+    sound.engage();
+    awake.renew();
+  };
   const live = {
     world,
     renderer,
     sound,
+    engage,
     /** Set when a frame throws during development, until the next save. */
     halted: false,
-    detachControls: attachControls(world, canvas, sound.engage),
+    detachControls: attachControls(world, canvas, engage),
     detachStages: attachStages(world),
   };
 
@@ -85,6 +101,8 @@ async function start() {
     live.detachControls();
     live.detachStages();
     live.sound.detach();
+    awake.release();
+    leaveScreen();
     destroyRenderer(renderer);
     world.destroy();
     showError(new Error('The graphics device was lost. Reload to try again.'));

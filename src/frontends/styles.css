@@ -16,6 +16,22 @@ body {
   overflow: hidden;
   background: #f9f8f6;
   color: #4a5568;
+  /* A long press is a thumb resting on the stick, and selects nothing */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* On an iPhone the page is as tall as the screen and scrolled under Safari's bars. See screen.ts. */
+html.fills-screen,
+html.fills-screen body {
+  height: auto;
+  overflow: visible;
+}
+
+html.fills-screen #app {
+  height: var(--screen);
 }
 
 canvas {

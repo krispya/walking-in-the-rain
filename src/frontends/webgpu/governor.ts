@@ -32,8 +32,13 @@ const PATIENCE = 5;
  * shows here and nowhere else: as a picture that trails the hand by a tenth of a second.
  */
 const BEHIND = 3 * REFRESH;
-/** Frames after a change of step whose queue was filled at the old size. */
-const SETTLING = 30;
+/**
+ * The most frames after a change of step that are given to the queue to empty of work sent at
+ * the old size. A phone near its limit at the new one takes a second or more over it.
+ */
+const SETTLING = 120;
+/** This many frames in a row come back promptly, and the queue has emptied. */
+const EMPTIED = 12;
 /** The longest a failed step is left alone, as a multiple of the usual wait. */
 const LONGEST = 16;
 /** A step that holds for this many windows is trusted a little more. About two minutes. */
@@ -49,8 +54,11 @@ const PROVEN = 120;
  * otherwise, because a GPU that slows its clock under a light load reports longer times
  * than it needs. The wait is longest when the times say the GPU has nothing left. A step
  * that had to be left is tried again after twice as long each time, and after half as long
- * once it has held for a couple of minutes. The first `warmup` frames are not judged:
- * pipelines are still compiling and images still arriving.
+ * once it has held for a couple of minutes. After a change it judges nothing by the queue
+ * until the queue has emptied of the old size, or the step it fell to would take the blame
+ * for the one it left. The first `warmup` frames are not judged at all, and neither are
+ * those it is told to `rest` for: pipelines are compiling, scenery is on its way in or the
+ * picture has a new size, and the GPU is busy with what is not the picture.
  */
 export function createGovernor(costs: readonly number[], start = 0, warmup = 0) {
   const steps = costs.length;
@@ -62,6 +70,7 @@ export function createGovernor(costs: readonly number[], start = 0, warmup = 0) 
   let good = 0;
   let held = 0;
   let settling = 0;
+  let prompt = 0;
   let work = 0;
   let works = 0;
   let behind = 0;
@@ -76,7 +85,19 @@ export function createGovernor(costs: readonly number[], start = 0, warmup = 0) 
     held = 0;
     lagging = 0;
     settling = SETTLING;
+    prompt = 0;
     // Times measured at the old size say nothing about the new one.
+    work = 0;
+    works = 0;
+    behind = 0;
+  }
+
+  /** Begins the window again, so that nothing from before is held against what comes. */
+  function forget() {
+    frames = 0;
+    late = 0;
+    lagging = 0;
+    span = 0;
     work = 0;
     works = 0;
     behind = 0;
@@ -85,6 +106,15 @@ export function createGovernor(costs: readonly number[], start = 0, warmup = 0) 
   return {
     get step() {
       return step;
+    },
+    /** Whether it is leaving frames unjudged. */
+    get isResting() {
+      return warmup > 0;
+    },
+    /** Leaves the next so many frames unjudged, and forgets how the last ones went. */
+    rest(count: number) {
+      warmup = count;
+      forget();
     },
     /**
      * The last full window: share of late frames, mean GPU milliseconds or zero, frames a
@@ -100,7 +130,10 @@ export function createGovernor(costs: readonly number[], start = 0, warmup = 0) 
       work += ms;
       works++;
       behind += after;
-      if (after > BEHIND && after < STALL && settling === 0 && warmup <= 0) lagging++;
+      if (settling > 0) {
+        prompt = after < BEHIND ? prompt + 1 : 0;
+        if (prompt >= EMPTIED) settling = 0;
+      } else if (after > BEHIND && after < STALL && warmup <= 0) lagging++;
     },
     /** Takes the time of each frame in milliseconds and returns the step to draw it at. */
     frame(now: number) {

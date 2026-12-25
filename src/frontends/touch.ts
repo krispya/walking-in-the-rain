@@ -107,6 +107,8 @@ export function attachTouch(
   function land(event: PointerEvent) {
     if (event.pointerType !== 'touch') return;
     event.preventDefault();
+    // Where a browser lets sound begin as a finger lands, a thumb held on the stick is not kept waiting
+    onEngage?.();
     const { pointerId: id, clientX: x, clientY: y } = event;
     if (origin) {
       if (!look) look = { id, x, y };
@@ -178,6 +180,8 @@ export function attachTouch(
   window.addEventListener('pointermove', drag, options);
   window.addEventListener('pointerup', lift, options);
   window.addEventListener('pointercancel', lift, options);
+  // The one event that every phone has always taken for a gesture
+  target.addEventListener('touchend', () => onEngage?.(), options);
   window.addEventListener('blur', reset, options);
   document.addEventListener('visibilitychange', reset, options);
   signal.addEventListener('abort', reset);
