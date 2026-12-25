@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { leafDabs } from '../src/frontends/webgpu/detail.ts';
+import { LEAST_LEAF_DABS, leafDabs } from '../src/frontends/webgpu/detail.ts';
 import { createGovernor } from '../src/frontends/webgpu/governor.ts';
 import {
   FULL,
@@ -45,7 +45,7 @@ await test('a phone draws fewer dabs of leaf than a desk does, as far off', () =
   assert.equal(FULL.coarse, 1);
   for (const away of [5, 15, 40, 120]) {
     assert.ok(leafDabs(MOBILE.leaves, away * MOBILE.coarse) < leafDabs(FULL.leaves, away));
-    assert.ok(leafDabs(MOBILE.leaves, away * MOBILE.coarse) >= 3);
+    assert.ok(leafDabs(MOBILE.leaves, away * MOBILE.coarse) >= LEAST_LEAF_DABS);
   }
 });
 

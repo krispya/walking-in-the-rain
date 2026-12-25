@@ -1,7 +1,13 @@
 /// <reference types="node" />
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { mat4 } from 'math';
+import { mat4, vec3 } from 'math';
+import {
+  faceAround,
+  gatherMasses,
+  LEAST_MASS_DABS,
+  MASS_DABS,
+} from '../src/frontends/webgpu/crowns.ts';
 import {
   clumpShare,
   groundLevel,
@@ -9,6 +15,7 @@ import {
   leafDabs,
   leafletCount,
   limbSides,
+  massDabs,
   spreadOrder,
 } from '../src/frontends/webgpu/detail.ts';
 import { indexGround } from '../src/frontends/webgpu/meshes/ground.ts';
@@ -23,6 +30,7 @@ await test('less is drawn the further off it is, and all of it without a limit',
   const falls = (amount: (away: number) => number) =>
     near.every((away, i) => i === 0 || amount(away) <= amount(near[i - 1]!));
   assert.ok(falls((away) => leafDabs(14, away)));
+  assert.ok(falls(massDabs));
   assert.ok(falls((away) => clumpShare(away, 40)));
   assert.ok(falls((away) => leafletCount(34, away, 40)));
   assert.ok(falls((away) => limbSides(away, 40)));
@@ -34,6 +42,54 @@ await test('less is drawn the further off it is, and all of it without a limit',
     assert.equal(groundLevel(away, Infinity), 0);
     assert.equal(isDab(away, Infinity), false);
   }
+});
+
+await test('the dabs of a mass face every way, and so do the first few by themselves', () => {
+  const ways = faceAround();
+  assert.equal(ways.length, MASS_DABS);
+  // From wherever it is seen, one end of some line comes close to facing the eye
+  const furthest = (some: typeof ways) => {
+    let worst = 1;
+    for (let i = 0; i < 500; i++) {
+      const y = 1 - (2 * i + 1) / 500;
+      const turn = i * 2.39996;
+      const flat = Math.sqrt(1 - y * y);
+      const eye = [flat * Math.cos(turn), y, flat * Math.sin(turn)] as const;
+      worst = Math.min(worst, Math.max(...some.map((way) => Math.abs(vec3.dot(way, eye)))));
+    }
+    return worst;
+  };
+  assert.ok(furthest(ways) > Math.cos(0.45));
+  assert.ok(furthest(ways.slice(0, LEAST_MASS_DABS)) > Math.cos(0.7));
+});
+
+await test('clumps of one tree that are close together have a mass inside them, and loose ones none', () => {
+  // Metres from the corner of the area, then the tree
+  const clumps = [
+    [2.1, 2.1, 2.1, 1],
+    [3.3, 2.1, 2.1, 1],
+    [2.1, 3.3, 3.3, 1],
+    // Another tree in the same place, with too few to hide anything
+    [2.2, 2.2, 2.2, 2],
+    [3.2, 3.2, 3.2, 2],
+    // and a twig far from the rest
+    [40, 9, 40, 1],
+  ] as const;
+  const words = new Uint16Array(clumps.length * 8);
+  for (const [i, [x, y, z, tree]] of clumps.entries()) {
+    words.set([x * 64, y * 256, z * 64, 3 | (50 << 8), 0, 0, tree, 0], i * 8);
+  }
+  const masses = gatherMasses(words, 0, clumps.length);
+  assert.equal(masses.length, 8);
+  assert.deepEqual(
+    [masses[0]! / 64, masses[1]! / 256, masses[2]! / 64].map((v) => Math.round(v * 10) / 10),
+    [2.5, 2.5, 2.5]
+  );
+  // Its kind and its tree are theirs, and it is no larger than they reach
+  assert.equal(masses[3]! & 255, 3);
+  assert.equal(masses[6]! & 255, 1);
+  const radius = (masses[3]! >> 8) * 0.02;
+  assert.ok(radius > 0.3 && radius < 1.2, `${radius}`);
 });
 
 await test('any number of things from the first is spread over all of them', () => {

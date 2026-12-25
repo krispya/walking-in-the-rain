@@ -42,8 +42,8 @@ import { createTargets, type Targets } from './targets.ts';
 
 /** Drops thrown off the child at any one time. */
 const SPRAY = 420;
-/** The shadows far off are drawn again once in this many frames. */
-const FAR_SHADE_EVERY = 4;
+/** The shadows far off are drawn again at least once in this many frames while a car drives by. */
+const PASSING_PACE = 4;
 /** Less of the picture than this does not show. */
 const NOTHING = 0.002;
 /** How much of it is drawn in lines when the light is worked out, a little before there is any color. */
@@ -301,6 +301,7 @@ export function drawFrame(renderer: RendererContext, world: World) {
   const isBlank = Math.max(lines, color, child) < NOTHING;
   const isLit = lines > LIT || Math.max(color, child) > NOTHING;
   const dueShades: number[] = [];
+  const farPace = Math.min(quality.farShadePace, cars.isAnyPassing ? PASSING_PACE : Infinity);
   const isCut = writeFrame(frameData, world, {
     renderWidth,
     renderHeight,
@@ -311,7 +312,7 @@ export function drawFrame(renderer: RendererContext, world: World) {
     coarse: quality.coarse,
     isShadeDue(index, isCut) {
       if (!isLit) return false;
-      const isDue = isCut || (index ? tick % FAR_SHADE_EVERY === 3 : tick % quality.shadePace === 0);
+      const isDue = isCut || (index ? tick % farPace === 3 : tick % quality.shadePace === 0);
       if (isDue) dueShades.push(index);
       return isDue;
     },
@@ -342,7 +343,8 @@ export function drawFrame(renderer: RendererContext, world: World) {
     });
     const at = SUN_VIEWS + i * 16;
     shade.setBindGroup(0, frameGroup);
-    drawChild(shade, pipelines.shades[i]!.child);
+    // Their own shadow is never far from them
+    if (!i) drawChild(shade, pipelines.shades[i]!.child);
     drawCars(shade, pipelines.shades[i]!.car, cars);
     const sight = createSight(frameData.subarray(at, at + 16));
     drawScenery(shade, pipelines, scenery, sight, view.position, {
@@ -414,6 +416,10 @@ export function drawFrame(renderer: RendererContext, world: World) {
     pass.end();
   };
   const { glowViews, glowGroups } = targets;
+  // There is no shade on white paper
+  if (color > NOTHING) {
+    drawScreen('Nooks', targets.nooks, pipelines.nooks, [frameGroup, targets.nooksGroup]);
+  }
   drawScreen('Mirror', targets.lit, pipelines.mirror, [frameGroup, targets.mirrorGroup]);
   if (color > SETTLING) {
     for (const [i, target] of glowViews.entries()) {

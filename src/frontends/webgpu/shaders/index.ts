@@ -2,6 +2,8 @@ import { PARTS } from '../../../body/traits.ts';
 import type { Survey } from '../../../place/load.ts';
 import { CAR_LENGTH, CAR_WIDTH } from '../../../traffic/config.ts';
 import { RAINED, STANDING } from '../frame.ts';
+import { faceAround, LEAST_MASS_DABS, MASS_DABS } from '../crowns.ts';
+import { FAR_SHADE_SHARE, LEAST_LEAF_DABS } from '../detail.ts';
 import { kindConstants } from '../meshes/builder.ts';
 import { LEAFLET_ORDER, LIMB_SIDES, PINNAE } from '../meshes/plants.ts';
 import { BURST_SIDE, TILE } from '../pipelines.ts';
@@ -16,6 +18,7 @@ import glow from './glow.wgsl?raw';
 import land from './land.wgsl?raw';
 import light from './light.wgsl?raw';
 import mirrorPass from './mirror.wgsl?raw';
+import nooksPass from './nooks.wgsl?raw';
 import paintPass from './paint.wgsl?raw';
 import plants from './plants.wgsl?raw';
 import post from './post.wgsl?raw';
@@ -29,7 +32,7 @@ export type Shaders = ReturnType<typeof writeShaders>;
 /** Tells the shaders all that is known about the place and the tier before they are compiled. */
 export function writeShaders(
   { area, decks }: Survey,
-  { samples, shadeSize, leaves, blades, steps }: Quality,
+  { samples, shadeSize, leaves, shadeLeaves, blades, steps }: Quality,
   /** The radius of a limb too thin to leave a mark on each of the shadow maps. */
   twigs: readonly number[]
 ) {
@@ -66,6 +69,12 @@ export function writeShaders(
     `const LEAFLET_RANK = array<u32, ${PINNAE}>(${LEAFLET_ORDER.map((_, pair) => `${LEAFLET_ORDER.indexOf(pair)}u`).join(', ')});`,
     `const PINNAE: u32 = ${PINNAE}u;`,
     `const LIMB_SIDES: u32 = ${LIMB_SIDES}u;`,
+    `const SHADE_LEAVES: u32 = ${shadeLeaves}u;`,
+    `const LEAST_LEAF_DABS: f32 = ${LEAST_LEAF_DABS}.0;`,
+    `const FAR_SHADE_SHARE: f32 = ${FAR_SHADE_SHARE};`,
+    `const MASS_DABS: u32 = ${MASS_DABS}u;`,
+    `const LEAST_MASS_DABS: u32 = ${LEAST_MASS_DABS}u;`,
+    `const DAB_WAYS = array<vec3f, MASS_DABS>(${faceAround().map(vector).join(', ')});`,
   ].join('\n');
   const sprigFacts = [`const WIDTHS = ${WIDTHS}u;`, `const SPRIGS = ${SPRIGS}u;`].join('\n');
   return {
@@ -88,6 +97,7 @@ export function writeShaders(
       `const STRIDE = ${isLight ? 1.42 : 1.23};`,
       mirrorPass,
     ].join('\n'),
+    nooks: [shared, nooksPass].join('\n'),
     glow,
     press: [shared, sprigFacts, sprig, pressPass].join('\n'),
     beams: [shared, beams].join('\n'),

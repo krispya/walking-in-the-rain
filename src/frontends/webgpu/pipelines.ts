@@ -15,6 +15,11 @@ export const GLOSS_FORMAT: GPUTextureFormat = 'rg8unorm';
  */
 export const getPictureFormat = (isLight: boolean): GPUTextureFormat =>
   isLight ? 'rgba8unorm-srgb' : HDR_FORMAT;
+/** The same once they are painted, with a little to spare for the upscaler to work from. */
+export const getPaintedFormat = (isLight: boolean): GPUTextureFormat =>
+  isLight ? 'rgb10a2unorm' : HDR_FORMAT;
+/** How dark it is in the nooks. */
+export const NOOKS_FORMAT: GPUTextureFormat = 'r8unorm';
 export const DEPTH_FORMAT: GPUTextureFormat = 'depth24plus';
 
 /** x, y, z and yaw of a footprint, then its age and side, and two to spare. */
@@ -33,13 +38,17 @@ export const LAWNS = [
 ];
 
 /** Whatever has the same shape in the picture and in the sun's shadow maps. */
-export const SOLIDS = ['child', 'land', 'leaf', 'limb', 'frond', 'car'] as const;
+export const SOLIDS = ['child', 'land', 'leaf', 'mass', 'limb', 'frond', 'car'] as const;
 export type Solid = (typeof SOLIDS)[number];
+
+/** What paints each of them, where it is not one of its own. */
+const FRAGMENTS: Partial<Record<Solid, string>> = { mass: 'leaf', limb: 'plant', frond: 'plant' };
 
 const LAYOUTS: Record<Solid, GPUVertexBufferLayout[]> = {
   child: [CHILD_LAYOUT],
   land: [VERTEX_LAYOUT],
   leaf: [LEAF_LAYOUT],
+  mass: [LEAF_LAYOUT],
   limb: [LIMB_LAYOUT],
   frond: [FROND_LAYOUT],
   car: [VERTEX_LAYOUT, CAR_LAYOUT],
@@ -84,9 +93,10 @@ export function createLayouts(device: GPUDevice) {
     sides: device.createBindGroupLayout({
       entries: [{ binding: 0, visibility: FRAGMENT, texture: { viewDimension: '2d-array' } }],
     }),
+    nooks: device.createBindGroupLayout({ entries: pictures(1) }),
     /** Pictures and a way to read between their pixels, for the mirror and the paint. */
     mirror: device.createBindGroupLayout({
-      entries: [...pictures(3), { binding: 3, visibility: FRAGMENT, sampler: {} }],
+      entries: [...pictures(4), { binding: 4, visibility: FRAGMENT, sampler: {} }],
     }),
     paint: device.createBindGroupLayout({
       entries: [...pictures(4), { binding: 4, visibility: FRAGMENT, sampler: {} }],
@@ -110,6 +120,7 @@ export async function createPipelines(
   const compile = (label: string, code: string) => device.createShaderModule({ label, code });
   const sceneModule = compile('Scene', shaders.scene);
   const mirrorModule = compile('Mirror', shaders.mirror);
+  const nooksModule = compile('Nooks', shaders.nooks);
   const glowModule = compile('Glow', shaders.glow);
   const beamsModule = compile('Beams', shaders.beams);
   const paintModule = compile('Paint', shaders.paint);
@@ -253,9 +264,11 @@ export async function createPipelines(
     shades,
     grass,
     ground,
-    dab,
+    leafDab,
+    massDab,
     sky,
     print,
+    nooks,
     mirror,
     brighten,
     shrink,
@@ -270,7 +283,7 @@ export async function createPipelines(
     Promise.all(
       SOLIDS.map((name) =>
         drawScene(name, LAYOUTS[name], {
-          fragment: name === 'limb' || name === 'frond' ? 'plant' : name,
+          fragment: FRAGMENTS[name],
         })
       )
     ),
@@ -285,8 +298,16 @@ export async function createPipelines(
     ),
     drawScene('ground', [], { fragment: 'land' }),
     drawScene('leaf', [LEAF_LAYOUT], { fragment: 'dab', constants: { DAB: 1 } }),
+    drawScene('mass', [LEAF_LAYOUT], { fragment: 'dab', constants: { DAB: 1 } }),
     drawScene('sky', [], { depth: { depthWriteEnabled: false, depthCompare: 'less-equal' } }),
     drawPrints,
+    drawScreen(
+      'Nooks',
+      nooksModule,
+      ['nooksVertex', 'nooksFragment'],
+      layout(layouts.frame, layouts.nooks),
+      { format: NOOKS_FORMAT }
+    ),
     drawScreen(
       'Mirror',
       mirrorModule,
@@ -321,7 +342,7 @@ export async function createPipelines(
       paintModule,
       ['paintVertex', 'paintFragment'],
       layout(layouts.frame, layouts.paint),
-      { format: HDR_FORMAT }
+      { format: getPaintedFormat(isLight) }
     ),
     Promise.all(['burst', 'spray', 'fall'].map(drawRain)),
     drawScreen('Present', postModule, ['vs', 'fsPresent'], 'auto', { format }),
@@ -341,9 +362,10 @@ export async function createPipelines(
     shades: shades.map(byName),
     grass,
     ground,
-    dab,
+    dabs: { leaf: leafDab, mass: massDab },
     sky,
     print,
+    nooks,
     mirror,
     brighten,
     shrink,

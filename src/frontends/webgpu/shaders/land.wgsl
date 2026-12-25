@@ -408,7 +408,10 @@ fn landFragment(in: LandOut) -> SceneOut {
       if (stuff == 3u) { it.color = mix(srgb(0.33, 0.18, 0.13), srgb(0.66, 0.42, 0.35), faded); }
       // Rust runs out of the seams
       it.color = mix(it.color, srgb(0.34, 0.19, 0.13), 0.6 * smoothstep(0.55, 0.2, open) * f32(stuff != 2u));
-      it.open = open * open;
+      // Most of what light there is in the shade comes from where the sun is, and none out of a seam
+      let bright = 0.5 + 0.5 * dot(it.n, normalize(vec3f(frame.sun.x, 0.8, frame.sun.z)));
+      it.open = open * open * mix(0.1, 1.0, bright);
+      it.color *= mix(0.42, 1.0, smoothstep(0.15, 0.85, open)) * mix(0.66, 1.06, bright);
       gloss = 0.4 * mix(0.5, 1.0, runs);
       id += f32(stuff) * 0.7;
     }

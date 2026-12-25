@@ -1,9 +1,11 @@
 import type { UpscalerCore } from '../../../vendor/upscaler/index.ts';
 import {
   DEPTH_FORMAT,
+  getPaintedFormat,
   getPictureFormat,
   GLOSS_FORMAT,
   HDR_FORMAT,
+  NOOKS_FORMAT,
   VELOCITY_FORMAT,
 } from './pipelines.ts';
 import { getRenderSize } from './quality.ts';
@@ -38,8 +40,9 @@ export function createTargets(renderer: RendererContext, width: number, height: 
   const velocity = isTemporal ? texture('Velocity', VELOCITY_FORMAT) : undefined;
   const gloss = texture('Gloss', GLOSS_FORMAT);
   const lit = texture('Lit', HDR_FORMAT);
-  const picture = texture('Picture', getPictureFormat(quality.steps.length > 0));
-  const painted = texture('Painted', HDR_FORMAT);
+  const isLight = quality.steps.length > 0;
+  const picture = texture('Picture', getPictureFormat(isLight));
+  const painted = texture('Painted', getPaintedFormat(isLight));
   const depth = texture('Depth', DEPTH_FORMAT, samples);
   const scene = [color, surface, velocity, gloss].map(
     (target): GPURenderPassColorAttachment | null => {
@@ -65,6 +68,15 @@ export function createTargets(renderer: RendererContext, width: number, height: 
   const glowViews = Array.from({ length: glow.mipLevelCount }, (_, baseMipLevel) =>
     glow.createView({ baseMipLevel, mipLevelCount: 1 })
   );
+
+  const nooks = pool.texture({
+    label: 'Nooks',
+    size: [Math.max(1, renderWidth >> 1), Math.max(1, renderHeight >> 1)],
+    format: NOOKS_FORMAT,
+    usage: attachment | GPUTextureUsage.TEXTURE_BINDING,
+  });
+  textures.push(nooks);
+  const nooksView = nooks.createView();
 
   const group = (layout: GPUBindGroupLayout, resources: GPUBindingResource[]) =>
     device.createBindGroup({
@@ -135,7 +147,15 @@ export function createTargets(renderer: RendererContext, width: number, height: 
     lit: [litView, pictureView],
     painted: paintedView,
     glowViews,
-    mirrorGroup: group(layouts.mirror, [colorView, surfaceView, gloss.createView(), linear]),
+    nooks: nooksView,
+    nooksGroup: group(layouts.nooks, [surfaceView]),
+    mirrorGroup: group(layouts.mirror, [
+      colorView,
+      surfaceView,
+      gloss.createView(),
+      nooksView,
+      linear,
+    ]),
     /** Reads the finished light, and then each step of the glow. */
     glowGroups: [litView, ...glowViews].map((view) => group(layouts.glow, [view, linear])),
     paintGroup: group(layouts.paint, [

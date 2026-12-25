@@ -35,6 +35,8 @@ export type Quality = {
   sprigSize: 128 | 256;
   /** The most dabs of leaf round a point the lidar struck, and blades of grass in a tuft. */
   leaves: number;
+  /** The same in the shadow map near the child. */
+  shadeLeaves: number;
   blades: number;
   /** Metres past which plants and ground are drawn with less and less. See detail.ts. */
   sparse: number;
@@ -56,6 +58,11 @@ export type Quality = {
    */
   shadePace: number;
   sidePace: number;
+  /**
+   * The same for the shadows further off. Those of trees hardly stir from there, but cars that drive
+   * by have theirs drawn every four frames all the same.
+   */
+  farShadePace: number;
 };
 
 export const FULL: Quality = {
@@ -70,6 +77,7 @@ export const FULL: Quality = {
   shadeSize: 2048,
   sprigSize: 256,
   leaves: 26,
+  shadeLeaves: 13,
   blades: 8,
   sparse: Infinity,
   coarse: 1,
@@ -77,6 +85,7 @@ export const FULL: Quality = {
   child: 'child.bin',
   shadePace: 1,
   sidePace: 1,
+  farShadePace: 4,
 };
 
 export const MOBILE: Quality = {
@@ -90,7 +99,8 @@ export const MOBILE: Quality = {
   step: 2,
   shadeSize: 1024,
   sprigSize: 128,
-  leaves: 14,
+  leaves: 9,
+  shadeLeaves: 3,
   blades: 4,
   sparse: 40,
   coarse: 2.2,
@@ -98,6 +108,7 @@ export const MOBILE: Quality = {
   child: 'child-light.bin',
   shadePace: 2,
   sidePace: 4,
+  farShadePace: 16,
 };
 
 const TIERS: Record<string, Quality> = { full: FULL, mobile: MOBILE };

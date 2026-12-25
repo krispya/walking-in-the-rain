@@ -16,7 +16,7 @@ import { createSight } from './sight.ts';
 /** Pixels along each side of what the child sees. */
 const SIZE = 16;
 /** Everything is taken to be this many times further off when choosing how much of it to draw. */
-const COARSE = 6;
+const COARSE = 12;
 const SPARSE = 40;
 /** Metres past which it is only the color of the sky and the haze. */
 const REACH = 130;
@@ -146,6 +146,7 @@ export function createBounce({ device }: Gpu, layouts: Layouts, quality: Quality
           sparse: SPARSE,
           coarse: COARSE,
           reach: REACH,
+          isRough: true,
         });
         pass.setPipeline(pipelines.sky);
         drawFullscreen(pass);

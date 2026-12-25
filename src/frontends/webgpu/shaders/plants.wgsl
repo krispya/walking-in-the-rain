@@ -88,6 +88,20 @@ fn clearOfView(p: vec3f) -> f32 {
   return smoothstep(0.55, 1.25, distance(p, frame.camera.xyz + run * t)) * smoothstep(1.2, 2.8, distance(p, frame.camera.xyz));
 }
 
+/** The same for something round, all of which has to be out of the way. */
+fn clearOfMass(p: vec3f, radius: f32) -> f32 {
+  if (VIEW > 0u) { return 1.0; }
+  let eye = frame.camera.xyz;
+  let run = frame.child.xyz + vec3f(0.0, 0.8, 0.0) - eye;
+  let t = saturate(dot(p - eye, run) / dot(run, run));
+  return smoothstep(0.5, 1.4, distance(p, eye + run * t) - radius) * smoothstep(2.4, 5.0, distance(p, eye) - radius);
+}
+
+/** Leaves have numbers under nothing, for them to be told from what has a flat side. See nooks.wgsl. */
+fn leafyId(kind: u32, own: f32) -> f32 {
+  return -0.6 - f32(kind) * 0.65 - own * 3.0;
+}
+
 fn hidden() -> PlantOut {
   var out: PlantOut;
   out.clip = vec4f(2.0, 2.0, 2.0, 1.0);
@@ -148,12 +162,13 @@ fn leafVertex(
   // Fewer, larger dabs further off. The last of them shrinks away rather than going out.
   let away = awayFrom(middle);
   // Whole clumps go too in the end, from the last in the block, and the rest grow to cover for them
-  let share = clumpShare(away);
+  let share = clumpShare(away) * select(1.0, FAR_SHADE_SHARE, VIEW > 1u);
   let stays = saturate((1.2 * share - f32(more >> 16u) / 65535.0) / (0.2 * share));
   if (stays <= 0.0) { return hidden(); }
-  // A shadow needs only half of them, if each is larger
-  let most = f32(LEAVES) * select(1.0, 0.5, VIEW > 0u);
-  let count = clamp(most * pow(15.0 / max(away, 15.0), 0.92), 3.0, most);
+  // A shadow needs only a few of them, if each is larger. In the far one what is inside the crowns
+  // throws most of it.
+  let most = f32(array<u32, 3>(LEAVES, SHADE_LEAVES, u32(LEAST_LEAF_DABS))[VIEW]);
+  let count = clamp(most * pow(15.0 / max(away, 15.0), 0.92), LEAST_LEAF_DABS, most);
   let kept = saturate(count - f32(leaf));
   let seed = hash1(instance * 61u + leaf * 7919u + 11u);
   if (kept <= 0.0 || seed < looks.bare) { return hidden(); }
@@ -189,9 +204,68 @@ fn leafVertex(
   var color = mix(looks.one, looks.two, saturate(0.15 + 0.7 * own + (s.y) * 0.6 + 0.25 * (state.y - 0.5)));
   color *= mix(0.80, 1.22, s.z + 0.5) * mix(0.9, 1.1, hash1(tree * 131u + 8u));
   out.color = vec4f(color, select(select(0.62, 0.36, kind == 17u), 0.22, kind == 7u || kind == 8u || kind == 0u || kind == 16u));
-  out.id = 8.0 + f32(kind) * 1.3 + own * 3.0;
+  out.id = leafyId(kind, own);
   out.sprig = vec2f(square.x, square.y * 0.9);
   out.leaf = vec2f(looks.wide, seed);
+  return out;
+}
+
+/** The dark inside of a crown: a round heap of large dabs, close under its leaves. See crowns.ts. */
+@vertex
+fn massVertex(
+  @location(0) packed: vec4u,
+  @location(1) facing: u32,
+  @location(2) more: u32,
+  @builtin(vertex_index) index: u32,
+  @builtin(instance_index) instance: u32
+) -> PlantOut {
+  let middle = vec3f(AREA.x + f32(packed.x) / 64.0, f32(packed.y) / 256.0 - 10.0, AREA.y + f32(packed.z) / 64.0);
+  let kind = packed.w & 255u;
+  let around = unpack4x8snorm(facing).xyz;
+  let state = unpack4x8unorm(more);
+  let tree = u32(state.x * 255.0 + 0.5);
+  let looks = foliage(kind);
+  let away = awayFrom(middle);
+  let share = clumpShare(away);
+  let stays = saturate((1.2 * share - f32(more >> 16u) / 65535.0) / (0.2 * share));
+  // Where a tree has lost its leaves there is sky
+  if (stays <= 0.0 || hash1(instance * 53u + 5u) < looks.bare * 1.3) { return hidden(); }
+  let whole = f32(packed.w >> 8u) * 0.02 * inverseSqrt(min(1.0, 1.1 * share));
+  let radius = whole * stays * clearOfMass(middle, whole);
+  let dab = index >> 2u;
+  let count = select(max(f32(LEAST_MASS_DABS), f32(MASS_DABS) * pow(15.0 / max(away, 15.0), 0.92)), f32(LEAST_MASS_DABS), VIEW > 0u);
+  // The back of it is never seen, so each goes to whichever end of its line is in front. It is too
+  // small to see while it changes over.
+  let front = dot(DAB_WAYS[dab], normalize(select(frame.camera.xyz - middle, frame.sun.xyz, VIEW > 0u)));
+  let toward = DAB_WAYS[dab] * select(-1.0, 1.0, front > 0.0);
+  let kept = saturate(count - f32(dab)) * smoothstep(0.0, 0.12, abs(front));
+  if (radius * kept <= 0.0) { return hidden(); }
+
+  let salt = instance * 61u + (dab + select(MASS_DABS, 0u, front > 0.0)) * 7919u;
+  let s = vec3f(hash1(salt + 3u), hash1(salt + 4u), hash1(salt + 5u)) - 0.5;
+  let normal = normalize(toward + s * 0.9);
+  let axis = normalize(cross(normal, vec3f(s.y, s.z, s.x)) + vec3f(0.0, -looks.droop, 0.0));
+  let side = normalize(cross(axis, normal));
+  let square = vec2f(f32(index & 1u), f32((index >> 1u) & 1u) - 0.5);
+  let corner = select(square, leafCorner(index & 3u), VIEW > 1u || DAB);
+  // Close by, its leaves are as large as those outside it. Further off it has only to be solid.
+  let fine = mix(min(1.0, looks.long * 1.4 / whole), 1.0, smoothstep(20.0, 80.0, away));
+  let long = radius * 1.5 * fine * sqrt(f32(MASS_DABS) / count) * kept * mix(0.8, 1.2, s.x + 0.5);
+  let heart = middle - around * 0.15 + toward * vec3f(1.0, mix(1.0, 0.6, looks.level), 1.0) * radius * mix(0.7, 1.0, s.y + 0.5);
+  let p = heart + (axis * (corner.x - 0.5) + side * corner.y * 0.9) * long + windAt(middle) * 0.15;
+
+  var out: PlantOut;
+  out.world = p;
+  out.clip = project(p);
+  out.previous = frame.previousViewProjection * vec4f(p, 1.0);
+  out.normal = vec4f(normalize(around + toward * 0.6 + normal * 0.4), mix(0.15, 0.75, unpack4x8unorm(facing).w));
+  let own = hash1(tree * 131u + 7u);
+  let color = mix(looks.one, looks.two, saturate(0.1 + 0.7 * own + s.z * 0.6)) * mix(0.9, 1.1, hash1(tree * 131u + 8u));
+  // Deeper in color as well as in shade
+  out.color = vec4f(pow(color, vec3f(1.15)) * mix(0.6, 1.05, s.x + 0.5), 0.5);
+  out.id = leafyId(kind, own);
+  out.sprig = vec2f(square.x, square.y * 0.9);
+  out.leaf = vec2f(looks.wide, s.y + 0.5);
   return out;
 }
 
@@ -220,7 +294,7 @@ fn plantFragment(in: PlantOut) -> SceneOut {
     it.wander = ridges;
     it.color *= select(mix(0.72, 1.18, ridges), mix(1.08, 0.55, patches), in.leaf.x == 2.0);
   }
-  it.sun = sunAt(in.world, it.n);
+  it.sun = sunOnLeaf(in.world);
   var out: SceneOut;
   out.color = vec4f(haze(lightUp(in.world, it), in.world), 0.0);
   out.surface = vec4f(it.n.xz, in.id, 1.0 / in.clip.w);
@@ -274,7 +348,7 @@ fn leafFragment(in: PlantOut) -> LeafOut {
   it.open = in.normal.w;
   it.thin = in.color.a;
   it.wander = sprig.pick;
-  it.sun = sunAt(in.world, it.n);
+  it.sun = sunOnLeaf(in.world);
   out.color = vec4f(haze(lightUp(in.world, it), in.world), 0.0);
   out.surface = vec4f(it.n.xz, in.id, 1.0 / in.clip.w);
   out.velocity = motionVector(in.clip.xy, in.previous);
@@ -291,7 +365,7 @@ fn dabFragment(in: PlantOut) -> SceneOut {
   it.open = in.normal.w;
   it.thin = in.color.a;
   it.wander = 0.5;
-  it.sun = sunAt(in.world, it.n);
+  it.sun = sunOnLeaf(in.world);
   var out: SceneOut;
   out.color = vec4f(haze(lightUp(in.world, it), in.world), 0.0);
   out.surface = vec4f(it.n.xz, in.id, 1.0 / in.clip.w);
@@ -386,7 +460,7 @@ fn frondVertex(
   var color = mix(srgb(0.25, 0.36, 0.17), srgb(0.45, 0.52, 0.24), 0.35 + 0.4 * t + 0.25 * frond.z);
   color = mix(color, srgb(0.55, 0.40, 0.22), frond.w);
   out.color = vec4f(color, 0.42);
-  out.id = 33.0;
+  out.id = leafyId(9u, 0.5);
   return out;
 }
 

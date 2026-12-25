@@ -1,12 +1,24 @@
+import { LEAST_MASS_DABS, MASS_DABS } from './crowns.ts';
+
 /**
  * How much of each thing is drawn at a distance. `sparse` is where a tier begins to draw less than
  * all of it, in metres. The shaders do the same sums, so that what is left out here has already
  * shrunk to nothing there: see clumpShare, leafletCount and finest in plants.wgsl.
  */
 
+/** The fewest dabs round a point. What is inside the crowns shows between them. See crowns.ts. */
+export const LEAST_LEAF_DABS = 2;
+
 /** Dabs of leaf round each point the lidar struck. */
 export const leafDabs = (most: number, away: number) =>
-  Math.min(most, Math.max(3, most * (15 / Math.max(away, 15)) ** 0.92));
+  Math.min(most, Math.max(LEAST_LEAF_DABS, most * (15 / Math.max(away, 15)) ** 0.92));
+
+/** How many of the clumps are in the far shadow map, where the crowns throw most of the shadow. */
+export const FAR_SHADE_SHARE = 0.5;
+
+/** Dabs of dark in the middle of a crown. */
+export const massDabs = (away: number) =>
+  Math.max(LEAST_MASS_DABS, MASS_DABS * (15 / Math.max(away, 15)) ** 0.92);
 
 /** How many of the clumps in a block, once each has as few dabs as it can. */
 export const clumpShare = (away: number, sparse: number) =>

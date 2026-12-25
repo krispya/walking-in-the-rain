@@ -2,14 +2,18 @@ import type { Vec3 } from 'math';
 import { mulberry32 } from 'math/random';
 import { readColumns, type Column } from '../../place/columns.ts';
 import { unpack, type Growth, type PlaceMap } from '../../place/load.ts';
+import { gatherMasses, LEAST_MASS_DABS, MASS_DABS } from './crowns.ts';
 import {
   clumpShare,
+  FAR_SHADE_SHARE,
   finestLimb,
   groundLevel,
   isDab,
+  LEAST_LEAF_DABS,
   leafDabs,
   leafletCount,
   limbSides,
+  massDabs,
 } from './detail.ts';
 import { openBuffer } from './gpu.ts';
 import type { Mesh } from './meshes/builder.ts';
@@ -152,6 +156,9 @@ async function growLeaves(
   const share = (level: number) => Math.round((level * 255) / 31);
   const state = mulberry32.create(5);
   const ranges: Range[] = [];
+  const masses: Range[] = [];
+  const heaps: Uint16Array[] = [];
+  let heaped = 0;
   for (const [, first, count] of blocks) {
     const measure = createMeasure(area, LEAF_ROOM);
     // The file has neighbors next to each other. They are shuffled here, so that any number of them
@@ -173,11 +180,26 @@ async function growLeaves(
       words[at + 7] = ((i + 0.5) / count) * 65535;
       measure.note(x[from]! * 4, y![from]! * 16, z![from]! * 4);
     }
-    ranges.push({ box: measure.box(), first, count });
+    const box = measure.box();
+    ranges.push({ box, first, count });
+    await breathe();
+    const heap = gatherMasses(words, first, count);
+    // A block of thin brush has none
+    if (heap.length) masses.push({ box, first: heaped, count: heap.length / LEAF_WORDS });
+    heaps.push(heap);
+    heaped += heap.length / LEAF_WORDS;
     await breathe();
   }
   buffer.unmap();
-  return { leaves: ranges, leafBuffer: buffer };
+  const massBuffer = open('Masses', heaped * LEAF_WORDS * 2, GPUBufferUsage.VERTEX);
+  const all = new Uint16Array(openBuffer(massBuffer));
+  let filled = 0;
+  for (const heap of heaps) {
+    all.set(heap, filled);
+    filled += heap.length;
+  }
+  massBuffer.unmap();
+  return { leaves: ranges, leafBuffer: buffer, masses, massBuffer };
 }
 
 /** Lays out the wood as LIMB_LAYOUT has it. In step with scripts/pack.ts. */
@@ -268,13 +290,13 @@ export function createScenery(uploads: Uploads, place: PlaceMap, quality: Qualit
     fronds: upload('Fronds', growFronds(place), VERTEX),
     trees: undefined as
       (Awaited<ReturnType<typeof growLeaves>> & Awaited<ReturnType<typeof growLimbs>>) | undefined,
-    quads: upload('Quads', indexQuads(quality.leaves), INDEX),
+    quads: upload('Quads', indexQuads(Math.max(quality.leaves, MASS_DABS)), INDEX),
     leaflets: upload('Leaflets', indexFrond(), INDEX),
     limb: { indices: upload('Limb', limb.indices, INDEX), ranges: limb.ranges },
     blades: upload('Blades', indexBlades(TILE * TILE * quality.blades), INDEX),
     /** Where the tiles of grass in sight are, for each of the lawns one after another. */
     tiles: upload('Tiles', new Int16Array(MOST_TILES * 2), VERTEX | COPY_DST),
-    mostLeaves: quality.leaves,
+    mostLeaves: [quality.leaves, quality.shadeLeaves],
     mostBlades: quality.blades,
     twigs: measureTwigs(quality),
     /** Grows the trees, a little at a time, for somebody may be walking already. */
@@ -296,6 +318,8 @@ export type Extent = {
   coarse?: number;
   /** Metres past which plants are left out. */
   reach?: number;
+  /** Whether only the insides of the crowns are wanted, for so small a picture that no leaf shows. */
+  isRough?: boolean;
 };
 
 /**
@@ -308,7 +332,7 @@ export function drawScenery(
   scenery: Scenery,
   sight: Sight,
   eye: ArrayLike<number>,
-  { shade, sparse, coarse = 1, reach = LEAF_SIGHT }: Extent
+  { shade, sparse, coarse = 1, reach = LEAF_SIGHT, isRough = false }: Extent
 ) {
   const { structures, trees, palms, mostLeaves } = scenery;
   const isShade = shade !== undefined;
@@ -332,15 +356,31 @@ export function drawScenery(
       if (thick) pass.drawIndexed(indices, thick, from, 0, first);
     }
 
+    // Near the child the sun comes through between the leaves
+    if (shade !== 0) {
+      let pipeline: GPURenderPipeline | undefined;
+      pass.setVertexBuffer(0, trees.massBuffer);
+      pass.setIndexBuffer(scenery.quads, 'uint16');
+      for (const { away, first, count } of inSight(trees.masses)) {
+        const next = !isShade && isDab(away, sparse) ? pipelines.dabs.mass : solids.mass;
+        if (next !== pipeline) pass.setPipeline((pipeline = next));
+        const masses = Math.ceil(count * clumpShare(away, sparse));
+        const dabs = isShade ? LEAST_MASS_DABS : Math.ceil(massDabs(away));
+        pass.drawIndexed(6 * dabs, masses, 0, 0, first);
+      }
+    }
+
     pass.setVertexBuffer(0, trees.leafBuffer);
     pass.setIndexBuffer(scenery.quads, 'uint16');
-    const most = isShade ? mostLeaves / 2 : mostLeaves;
+    const most = [...mostLeaves, LEAST_LEAF_DABS][isShade ? shade + 1 : 0]!;
+    const share = shade ? FAR_SHADE_SHARE : 1;
     let pipeline: GPURenderPipeline | undefined;
-    for (const { away, first, count } of inSight(trees.leaves)) {
-      const next = !isShade && isDab(away, sparse) ? pipelines.dab : solids.leaf;
+    for (const { away, first, count } of isRough ? [] : inSight(trees.leaves)) {
+      const next = !isShade && isDab(away, sparse) ? pipelines.dabs.leaf : solids.leaf;
       if (next !== pipeline) pass.setPipeline((pipeline = next));
-      const clumps = Math.ceil(count * clumpShare(away, sparse));
-      pass.drawIndexed(6 * Math.ceil(leafDabs(most, away)), clumps, 0, 0, first);
+      const clumps = Math.ceil(count * clumpShare(away, sparse) * share);
+      const dabs = Math.ceil(leafDabs(most, away));
+      pass.drawIndexed(6 * dabs, clumps, 0, 0, first);
     }
   }
 

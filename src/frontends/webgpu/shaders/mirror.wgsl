@@ -4,7 +4,8 @@
 @group(1) @binding(0) var colors: texture_2d<f32>;
 @group(1) @binding(1) var surfaces: texture_2d<f32>;
 @group(1) @binding(2) var glosses: texture_2d<f32>;
-@group(1) @binding(3) var bilinear: sampler;
+@group(1) @binding(3) var nooks: texture_2d<f32>;
+@group(1) @binding(4) var bilinear: sampler;
 
 @vertex
 fn mirrorVertex(@builtin(vertex_index) vertex: u32) -> ScreenOut {
@@ -40,15 +41,47 @@ fn mirrorFragment(in: ScreenOut) -> MirrorOut {
   let surface = textureLoad(surfaces, pixel, 0);
   // On white paper there is no color for the wet to pick up
   if (frame.painting.y > 0.0) {
+    light = vec4f(shaded(light.rgb, surface, in.uv), light.a);
     let gloss = textureLoad(glosses, pixel, 0).rg;
     if (gloss.r >= 0.02) { light = vec4f(reflected(light.rgb, gloss, surface, in.uv, pixel), light.a); }
   }
   return MirrorOut(light, vec4f(develop(light.rgb), childCover(surface.z)));
 }
 
+/** The light with the nooks in shade: a deeper, bluer color of the same. The sun still gets into some. */
+fn shaded(color: vec3f, surface: vec4f, uv: vec2f) -> vec3f {
+  // From the nearest corner of its pixels each of these is the mean of four, so together they take in
+  // all sixteen ways that were looked, and no pattern is left of them
+  let size = vec2f(textureDimensions(nooks));
+  let corner = round(uv * size);
+  var dark = 0.0;
+  for (var i = 0; i < 4; i++) {
+    let o = vec2f(f32(i & 1), f32(i >> 1)) * 2.0 - 1.0;
+    dark += textureSampleLevel(nooks, bilinear, (corner + o) / size, 0.0).r;
+  }
+  if (dark <= 0.0) { return color; }
+  // The air in front of it is as bright as ever
+  let dir = lookThrough(uv);
+  let own = max(color - airTo(frame.camera.xyz + dir * surface.w / dot(dir, facing())).rgb, vec3f(0.0));
+  let much = dark * 0.25 * mix(1.0, 0.6, smoothstep(0.4, 1.6, luminance(own)))
+    * mix(1.0, 0.45, childCover(surface.z));
+  let hue = own / max(max(own.r, max(own.g, own.b)), 0.001);
+  return color - own * (1.0 - mix(vec3f(0.10, 0.11, 0.18), hue, 0.22)) * much;
+}
+
+/** How much of the light a wet surface throws back, by how squarely it is looked at. */
+fn fresnelOf(square: f32) -> f32 {
+  return 0.05 + 0.95 * pow(1.0 - square, 4.0);
+}
+
 fn reflected(color: vec3f, gloss: vec2f, surface: vec4f, uv: vec2f, pixel: vec2i) -> vec3f {
   let dir = lookThrough(uv);
   let p = frame.camera.xyz + dir * surface.w / max(dot(dir, facing()), 0.01);
+
+  // Looked down on, what is only damp shows so little that nobody could tell what it is
+  let up = sqrt(max(1.0 - dot(surface.xy, surface.xy), 0.0));
+  let faint = gloss.r * fresnelOf(saturate(-dot(dir, vec3f(surface.x, up, surface.y))));
+  if (faint < 0.022) { return color; }
 
   // A wall only has the sky to show. Anything flat looks for what stands behind it.
   let level = gloss.g > 0.5;
@@ -97,8 +130,6 @@ fn reflected(color: vec3f, gloss: vec2f, surface: vec4f, uv: vec2f, pixel: vec2i
       t *= STRIDE;
     }
   }
-  let square = saturate(-dot(dir, n));
-  let fresnel = 0.05 + 0.95 * pow(1.0 - square, 4.0);
-  let share = gloss.r * fresnel;
+  let share = gloss.r * fresnelOf(saturate(-dot(dir, n))) * smoothstep(0.022, 0.045, faint);
   return color * (1.0 - share * 0.8) + min(shown, vec3f(8.0)) * share;
 }

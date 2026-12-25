@@ -150,7 +150,20 @@ fn clearSky(dir: vec3f) -> vec3f {
     + vec3f(2.3, 1.25, 0.5) * (pow(near, 26.0) * 0.55 + pow(near, 260.0) * 2.0);
 }
 
-/** How much of a pixel is the child, by its number. Everything else has one under 45. */
+/**
+ * The light of the air between here and there, blue with rain and gold towards the sun, and how much
+ * it hides of what is behind it.
+ */
+fn airTo(p: vec3f) -> vec4f {
+  let ray = p - frame.camera.xyz;
+  let away = length(ray);
+  let toward = saturate(dot(ray / max(away, 0.001), frame.sun.xyz));
+  let air = mix(vec3f(0.36, 0.44, 0.62), vec3f(1.75, 0.86, 0.40), pow(toward, 3.0));
+  let thick = min(1.0 - exp(-away * mix(0.0036, 0.0088, toward * toward)), 0.93);
+  return vec4f(air * thick, thick);
+}
+
+/** How much of a pixel is the child, by its number. Everything else has one under 55, and leaves have one under nothing. */
 fn childCover(id: f32) -> f32 {
   return smoothstep(0.25, 0.75, (id - 45.0) / 55.0);
 }

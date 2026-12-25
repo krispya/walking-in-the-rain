@@ -33,26 +33,39 @@ fn motionVector(pixel: vec2f, old: vec4f) -> vec2f {
   return select(vec2f(0.0), now - before, old.w > 0.0);
 }
 
-fn shadeIn(view: u32, p: vec3f, bias: f32) -> f32 {
+fn shadeIn(view: u32, p: vec3f, bias: f32, reads: i32) -> f32 {
   let q = frame.sunViews[view] * vec4f(p, 1.0);
   let uv = q.xy * vec2f(0.5, -0.5) + 0.5;
   let texel = 1.0 / SHADE_SIZE;
   var sum = 0.0;
-  for (var i = 0; i < 4; i++) {
-    let o = vec2f(f32(i & 1), f32(i >> 1)) - 0.5;
+  for (var i = 0; i < reads; i++) {
+    let o = select(vec2f(0.0), vec2f(f32(i & 1), f32(i >> 1)) - 0.5, reads > 1);
     sum += textureSampleCompareLevel(shades, shadeSampler, uv + o * texel * 1.3, view, q.z - bias);
   }
-  return sum * 0.25;
+  return sum / f32(reads);
 }
 
 /** How much of the sun gets to a point, from 0 to 1. */
 fn sunAt(p: vec3f, n: vec3f) -> f32 {
-  let lifted = p + n * 0.03;
-  let near = abs((frame.sunViews[0] * vec4f(lifted, 1.0)).xy);
-  if (max(near.x, near.y) < 0.97) { return shadeIn(0u, lifted, 0.00012); }
-  let q = frame.sunViews[1] * vec4f(p + n * 0.12, 1.0);
+  return sunRead(p + n * 0.03, p + n * 0.12, 4);
+}
+
+/**
+ * The same on a leaf. It is lit by the way its crown faces, not its own, so it can only get clear of
+ * its own shadow towards the sun. Too little of one shows on a phone for the edge of a shadow to be
+ * soft on it.
+ */
+fn sunOnLeaf(p: vec3f) -> f32 {
+  return sunRead(p + frame.sun.xyz * 0.07, p + frame.sun.xyz * 0.30, select(4, 1, SAMPLES == 1u));
+}
+
+/** From a point a little off the surface, and one further off it for the wider and coarser view. */
+fn sunRead(p: vec3f, wide: vec3f, reads: i32) -> f32 {
+  let near = abs((frame.sunViews[0] * vec4f(p, 1.0)).xy);
+  if (max(near.x, near.y) < 0.97) { return shadeIn(0u, p, 0.00012, reads); }
+  let q = frame.sunViews[1] * vec4f(wide, 1.0);
   let far = max(abs(q.x), abs(q.y));
-  return mix(shadeIn(1u, p + n * 0.12, 0.0006), 0.75, smoothstep(0.85, 0.98, far));
+  return mix(shadeIn(1u, wide, 0.0006, reads), 0.75, smoothstep(0.85, 0.98, far));
 }
 
 /**
@@ -134,14 +147,9 @@ fn lightWith(p: vec3f, it: Lit, sky: vec3f) -> vec3f {
   return it.color * (sky + SUNLIGHT * direct) + glowing * SUNLIGHT * through;
 }
 
-/** The air between here and there: blue with rain, and gold towards the sun. */
 fn haze(color: vec3f, p: vec3f) -> vec3f {
-  let ray = p - frame.camera.xyz;
-  let away = length(ray);
-  let toward = saturate(dot(ray / max(away, 0.001), frame.sun.xyz));
-  let air = mix(vec3f(0.36, 0.44, 0.62), vec3f(1.75, 0.86, 0.40), pow(toward, 3.0));
-  let thick = 1.0 - exp(-away * mix(0.0036, 0.0088, toward * toward));
-  return mix(color, air, min(thick, 0.93));
+  let air = airTo(p);
+  return color * (1.0 - air.a) + air.rgb;
 }
 
 // One of the sun's views, or the eye's, whichever this pipeline draws
