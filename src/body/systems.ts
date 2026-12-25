@@ -5,8 +5,11 @@ import { strideLength } from '../player/config.ts';
 import { Gait, IsPlayer, Stature, Velocity } from '../player/traits.ts';
 import { Transform } from '../spatial/traits.ts';
 import { Time } from '../time/traits.ts';
+import { REACH, turnArm, turnForearm } from './bind.ts';
 import {
   ANKLE,
+  ELBOW_SWING,
+  HAND_SWING,
   HIP_HEIGHT,
   HIP_WIDTH,
   LIFT,
@@ -24,6 +27,7 @@ const TAU = Math.PI * 2;
 
 const _yaw = quat.create();
 const _turn = quat.create();
+const _rest = quat.create();
 const _local = mat4.create();
 const _trunk = mat4.create();
 const _matrix = mat4.create();
@@ -61,6 +65,14 @@ function boneMatrix(out: Mat4, top: Vec3, bottom: Vec3, forward: Vec3) {
   out[15] = 1;
 }
 
+/** Comes now and then: 1 for `long` seconds out of every `every`, eased in and out, and 0 between. */
+function nowAndThen(time: number, every: number, long: number) {
+  const t = (time % every) / long;
+  if (t >= 1) return 0;
+  const edge = Math.min(1, Math.min(t, 1 - t) * 4);
+  return edge * edge * (3 - 2 * edge);
+}
+
 /**
  * Stands the body on its feet. A foot that is down stays where it landed while the hips pass over
  * it, so the steps, the footprints and the ground covered all agree.
@@ -83,22 +95,41 @@ export const poseBody = system((world) => {
       const speed = Math.hypot(velocity.value.$0, velocity.value.$2);
       const stride = strideLength(speed, stature.scale);
       const walk = Math.min(1, gait.amount * 1.6);
+      const stand = 1 - walk;
+      const run = walk * Math.min(1, Math.max(0, (speed - 1.1) / 0.7));
       const { phase } = gait;
+      const { elapsed } = time;
+      // One round of these is one step, and one of the next two is a step of each foot. What is
+      // further from the ground is given a later angle, so that a step runs up through the body.
       const step = phase * TAU;
+      const twist = Math.cos(phase * Math.PI);
       const swing = Math.sin(phase * Math.PI);
-      const breath = Math.sin(time.elapsed * 1.7);
+      const breath = Math.sin(elapsed * 1.7);
+
+      // Small things he does. He puts his face up to the rain, pulls his shoulders up against it,
+      // and has to shift from one leg to the other when he stands about.
+      const skyward = nowAndThen(elapsed + 7, 17, 3.2);
+      const shrug = nowAndThen(elapsed, 11, 1.3);
+      const shift = stand * Math.tanh(2.4 * Math.sin(elapsed * 0.62));
+      const shiver = stand * shrug * Math.sin(elapsed * 31);
 
       const put = (part: Part, matrix: Mat4) => {
         if (!isHeld) matrices.set(matrix, partIndex(part) * 16);
       };
 
-      // The hips are lowest with both feet down, and swing over the leg that carries them
-      const drop = walk * (0.018 + 0.011 * Math.cos(step));
-      const sway = walk * 0.011 * swing;
-      const lean = -0.035 * walk - 0.012 * breath * (1 - walk);
-      quat.rotateY(_turn, _yaw, 0.09 * walk * Math.cos(phase * Math.PI));
+      // The hips sink as each foot takes the weight, and go over to that side
+      const drop =
+        walk * (0.03 + 0.02 * Math.cos(step - 0.5)) * (1 + 0.35 * run) + 0.01 * Math.abs(shift);
+      const sway = 0.034 * shift - walk * 0.017 * swing;
+      const lean =
+        -0.075 * walk -
+        0.1 * run -
+        0.022 * walk * Math.cos(step - 0.3) -
+        0.014 * breath * stand +
+        0.05 * skyward;
+      quat.rotateY(_turn, _yaw, 0.16 * walk * twist + 0.07 * shift + 0.025 * shiver);
       quat.rotateX(_turn, _turn, lean);
-      quat.rotateZ(_turn, _turn, -0.028 * walk * swing);
+      quat.rotateZ(_turn, _turn, 0.045 * walk * swing - 0.06 * shift);
       mat4.fromRotationTranslation(_trunk, _turn, [
         px + cos * sway,
         py + HIP_HEIGHT - drop + 0.003 * breath,
@@ -106,12 +137,25 @@ export const poseBody = system((world) => {
       ]);
       put('trunk', _trunk);
 
-      // It looks about as it goes, and up into the rain when it stands
-      const glance = 0.34 * Math.sin(time.elapsed * 0.43) * Math.sin(time.elapsed * 0.19 + 1);
-      quat.setAxisAngle(_turn, [0, 1, 0], glance - 0.07 * walk * Math.cos(phase * Math.PI));
-      quat.rotateX(_turn, _turn, 0.3 * (1 - walk) + 0.03 * walk * Math.sin(step));
-      quat.rotateZ(_turn, _turn, 0.05 * walk * swing);
-      mat4.fromRotationTranslation(_local, _turn, [0, NECK, 0]);
+      // The head stays on the way ahead while the shoulders turn under it, and nods a little late.
+      // It looks about as it goes, and up when it stands
+      const glance = 0.42 * Math.sin(elapsed * 0.43) * Math.sin(elapsed * 0.19 + 1);
+      quat.setAxisAngle(
+        _turn,
+        [0, 1, 0],
+        glance * (1 - 0.6 * skyward) - 0.15 * walk * Math.cos(phase * Math.PI - 0.25) - 0.05 * shift
+      );
+      quat.rotateX(
+        _turn,
+        _turn,
+        0.2 * stand +
+          0.38 * skyward -
+          0.2 * shrug -
+          0.6 * lean -
+          walk * (0.07 + 0.055 * Math.cos(step - 1.4))
+      );
+      quat.rotateZ(_turn, _turn, 0.12 * shift - 0.05 * walk * Math.sin(phase * Math.PI - 0.5));
+      mat4.fromRotationTranslation(_local, _turn, [0, NECK - 0.006 * shrug, 0]);
       put('head', mat4.multiply(_matrix, _trunk, _local));
 
       for (const side of [0, 1] as const) {
@@ -122,7 +166,7 @@ export const poseBody = system((world) => {
         const s = down ? u : u - 1;
         const eased = s * s * (3 - 2 * s);
         const ahead = walk * stride * (down ? 0.5 - s : eased - 0.5);
-        const lift = walk * (down ? 0 : LIFT * Math.sin(Math.PI * s));
+        const lift = walk * (down ? 0 : (LIFT + 0.03 * run) * Math.sin(Math.PI * s));
 
         const footX = px + cos * out * HIP_WIDTH - sin * ahead;
         const footZ = pz - sin * out * HIP_WIDTH - cos * ahead;
@@ -161,15 +205,24 @@ export const poseBody = system((world) => {
         mat4.fromRotationTranslation(_matrix, _turn, _ankle);
         put(side === 0 ? 'leftBoot' : 'rightBoot', _matrix);
 
-        // Each arm goes with the other leg, held out by the jacket, and bends as it comes forward
-        const swing = 0.4 * walk * Math.cos(phase * Math.PI + side * Math.PI) * -1;
-        quat.setAxisAngle(_turn, [0, 0, 1], out * (0.25 + 0.015 * breath));
-        quat.rotateX(_turn, _turn, swing - 0.04);
-        mat4.fromRotationTranslation(_local, _turn, [out * SHOULDER_OUT, SHOULDER_UP, 0]);
+        // His hands are in his pockets, so an arm mostly turns about the line from its shoulder to
+        // its wrist. The elbow comes back as the leg on its side goes forward, and swings the hand
+        // a little, which takes the pocket with it. With every step the shoulders and the elbows
+        // are left up in the air for a moment as the body drops.
+        const back = walk * Math.cos(phase * Math.PI + side * Math.PI - 0.35);
+        const flap = walk * (1 + run) * Math.cos(step - 1.2);
+        const raise = 0.009 * flap + 0.024 * shrug + 0.004 * breath * stand - 0.006 * shift * out;
+        const swung =
+          ELBOW_SWING * (1 + 0.3 * run) * back + stand * (0.06 * breath + 0.1 * shift * out);
+        quat.setAxisAngle(_turn, REACH[side]!, out * swung);
+        quat.multiply(_turn, _turn, turnArm(_rest, out));
+        quat.multiply(_turn, quat.setAxisAngle(_rest, [1, 0, 0], -HAND_SWING * back), _turn);
+        const flare = out * (0.045 * flap + 0.04 * run - 0.09 * shrug);
+        quat.multiply(_turn, quat.setAxisAngle(_rest, [0, 0, 1], flare), _turn);
+        mat4.fromRotationTranslation(_local, _turn, [out * SHOULDER_OUT, SHOULDER_UP + raise, 0]);
         mat4.multiply(_arm, _trunk, _local);
         put(side === 0 ? 'leftArm' : 'rightArm', _arm);
-        quat.setAxisAngle(_turn, [1, 0, 0], 0.26 + 0.12 * walk + 0.55 * Math.max(0, swing));
-        mat4.fromRotationTranslation(_local, _turn, [0, -UPPER_ARM, 0]);
+        mat4.fromRotationTranslation(_local, turnForearm(_rest, out), [0, -UPPER_ARM, 0]);
         put(side === 0 ? 'leftForearm' : 'rightForearm', mat4.multiply(_matrix, _arm, _local));
       }
     });

@@ -27,7 +27,7 @@ struct Frame {
   detail: vec4f,
   // From the world to each of the sun's two shadow maps: close round the child, and further off
   sunViews: array<mat4x4f, 2>,
-  // Balls that stand for the child where the rain hits: hood, shoulders, hands, toes
+  // Balls that stand for the child where the rain hits: hood, shoulders, forearms, toes
   rained: array<vec4f, RAINED>,
   parts: array<mat4x4f, PARTS>,
   previousParts: array<mat4x4f, PARTS>,

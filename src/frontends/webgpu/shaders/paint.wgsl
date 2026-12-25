@@ -244,7 +244,7 @@ fn paintFragment(in: PaintOut) -> @location(0) vec4f {
 
     let wetLine = rain * (1.0 - outlined) * mix(0.75, 1.0, nearness);
     picture *= mix(vec3f(1.0), WET * 1.15, wetLine);
-    let penLine = saturate(edges.outline * 0.92 + edges.folds * 0.66) * outlined * (0.62 + 0.38 * pressure) * (1.0 - 0.78 * dried);
+    let penLine = saturate(edges.outline * 0.92 + edges.folds * 0.66) * outlined * (0.62 + 0.38 * pressure) * (1.0 - 0.52 * dried);
     picture *= mix(vec3f(1.0), PENCIL + 0.05, penLine * 0.88);
   }
 

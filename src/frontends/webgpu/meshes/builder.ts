@@ -23,10 +23,10 @@ export type Kind = (typeof KINDS)[number];
 /** What the child is made of, in the same way. In step with CLOTHES in scripts/child.py. */
 export const CLOTHES = [
   'jacket',
-  'lining',
+  'fleece',
   'seam',
-  'snap',
-  'strip',
+  'zip',
+  'label',
   'jeans',
   'boot',
   'sole',
@@ -37,6 +37,7 @@ export const CLOTHES = [
   'eye',
   'gleam',
   'thread',
+  'knit',
 ] as const;
 
 /** The same names as constants, to put in front of a shader. */

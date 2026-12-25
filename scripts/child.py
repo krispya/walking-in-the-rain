@@ -1,10 +1,11 @@
-"""Models the child: a boy or a girl of six in a green rain jacket, old jeans and worn
-leather boots.
+"""Models the child: a boy of six in a teal jacket, old jeans and worn leather boots, with his
+hands in his pockets.
 
-The jacket is the classic kind for school: a smooth waterproof shell to below the hips, a hood in
-three pieces, a zip under a storm flap with snaps, flap pockets and gathered cuffs. The jacket and
+The jacket is a Squall from the nineties, lined with fleece: a teal shell that blouses over a
+knitted band at the hips, knitted cuffs, raglan sleeves, a hood that zips off with its lining turned
+out round the face, and a zip up the front and on each pocket, all of them navy but the shell. It and
 the jeans are cut a little large and left to hang by a cloth simulation, which is where their folds
-come from. The head and the hands are from scripts/anatomy.obj.
+come from. The head is from scripts/anatomy.obj.
 
 Usage: /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P scripts/child.py [-- preview.png]
 Writes scripts/raw/child/child.bin. After it run scripts/child-light.ts, which makes the one for phones,
@@ -23,6 +24,7 @@ import bmesh
 import bpy
 from mathutils import Matrix, Vector, noise
 from mathutils.bvhtree import BVHTree
+from mathutils.kdtree import KDTree
 
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG = {
@@ -33,11 +35,11 @@ HIP, HIP_WIDTH, ANKLE = CONFIG["HIP_HEIGHT"], CONFIG["HIP_WIDTH"], CONFIG["ANKLE
 KNEE = HIP - CONFIG["THIGH"]
 NECK = HIP + CONFIG["NECK"]
 SHOULDER = Vector((CONFIG["SHOULDER_OUT"], 0, HIP + CONFIG["SHOULDER_UP"]))
-UPPER_ARM, FOREARM, ARM_OUT, ELBOW = (CONFIG[n] for n in ("UPPER_ARM", "FOREARM", "ARM_OUT", "ELBOW"))
+UPPER_ARM, FOREARM, ARM_OUT, ARM_BACK, ELBOW, ELBOW_IN = (CONFIG[n] for n in ("UPPER_ARM", "FOREARM", "ARM_OUT", "ARM_BACK", "ELBOW", "ELBOW_IN"))
 
 # In step with PARTS in src/body/traits.ts and CLOTHES in meshes/builder.ts
 PARTS = ["trunk", "head", "leftArm", "rightArm", "leftForearm", "rightForearm", "leftThigh", "rightThigh", "leftShin", "rightShin", "leftBoot", "rightBoot"]
-CLOTHES = ["jacket", "lining", "trim", "snap", "strip", "jeans", "boot", "sole", "skin", "hair", "white", "iris", "eye", "gleam", "thread"]
+CLOTHES = ["jacket", "fleece", "seam", "zip", "label", "jeans", "boot", "sole", "skin", "hair", "white", "iris", "eye", "gleam", "thread", "knit"]
 
 X, Y, Z = Vector((1, 0, 0)), Vector((0, 1, 0)), Vector((0, 0, 1))
 TAU = 2 * math.pi
@@ -206,6 +208,45 @@ def hang(obj, over, grow, pins, frames=70, stiff=18.0, bend=2.0, puff=0.0):
     bpy.context.scene.frame_set(1)
 
 
+def thin(obj, keep):
+    """Leaves out most of the triangles of a skin, but keeps the shading it had with all of them."""
+    mesh = obj.data
+    mesh.shade_smooth()
+    near = KDTree(len(mesh.vertices))
+    for v in mesh.vertices:
+        near.insert(v.co, v.index)
+    near.balance()
+    normals = [v.normal.copy() for v in mesh.vertices]
+    apply(obj, "DECIMATE", ratio=keep)
+    shade = lambda p: normals[near.find(p)[1]]
+    # A few slivers come out facing the wrong way, and are closed up
+    for _ in range(12):
+        bm = bmesh.new()
+        bm.from_mesh(obj.data)
+        bmesh.ops.triangulate(bm, faces=bm.faces)
+        bm.normal_update()
+        wrong = [f for f in bm.faces if f.calc_area() < 1e-9 or f.normal.dot(shade(f.calc_center_median())) < 0.1]
+        taken, short = set(), []
+        for f in wrong:
+            edge = min(f.edges, key=lambda e: e.calc_length())
+            if not taken & set(edge.verts):
+                taken |= {v for e in edge.verts for g in e.link_faces for v in g.verts}
+                short.append(edge)
+        if short:
+            bmesh.ops.collapse(bm, edges=short)
+        bm.to_mesh(obj.data)
+        bm.free()
+        if not short:
+            break
+    print(f"CHILD {obj.name}: {len(wrong)} faces still turned over")
+    # Two sides of a tight fold are close together, so only what faces the same way is asked
+    obj.data.shade_smooth()
+    shades[obj.name] = [
+        next((normals[i].copy() for _, i, _ in near.find_n(v.co, 12) if normals[i].dot(v.normal) > 0.5), v.normal.copy())
+        for v in obj.data.vertices]
+    obj.data.normals_split_custom_set_from_vertices(shades[obj.name])
+
+
 def rims(obj):
     """The open edges of a skin, each as a loop of points."""
     bm = bmesh.new()
@@ -247,6 +288,7 @@ def even(loop, n, rounds=3):
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.context.scene.gravity = (0, 0, -9.81)
+shades = {}  # normals for the skins that have been thinned
 pieces = []  # (object, cloth, weights, tint): weights gives (part, part, share of the first)
 
 
@@ -261,15 +303,31 @@ sided = lambda name, side: ("left" if side < 0 else "right") + name
 # ---- What the clothes hang on: a plain dummy with a jumper on, never drawn
 
 
+def to_blender(v):
+    """From the game's axes, as src/body/bind.ts has them, to Blender's."""
+    return Vector((v.x, -v.z, v.y))
+
+
+def arm_ways(side):
+    """The way the upper arm runs and the way the forearm does, with the hand in a pocket."""
+    upper = Matrix.Rotation(side * ARM_OUT, 3, "Z") @ Matrix.Rotation(-ARM_BACK, 3, "X")
+    lower = upper @ Matrix.Rotation(side * ELBOW_IN, 3, "Y") @ Matrix.Rotation(ELBOW, 3, "X")
+    down = Vector((0, -1, 0))
+    return to_blender(upper @ down), to_blender(lower @ down)
+
+
 def arm_at(side, s):
-    """A point down the middle of an arm, a little bent, and the way the arm runs there."""
-    upper = Vector((side * math.sin(ARM_OUT), 0, -math.cos(ARM_OUT)))
-    lower = Vector((side * math.sin(ARM_OUT) * math.cos(ELBOW), math.sin(ELBOW), -math.cos(ARM_OUT) * math.cos(ELBOW)))
-    top = Vector((side * SHOULDER.x, 0, SHOULDER.z))
-    round = 0.03
-    t = smooth(UPPER_ARM - round, UPPER_ARM + round, s)
-    p = top + upper * min(s, UPPER_ARM) + lower * max(0, s - UPPER_ARM)
-    return p, upper.lerp(lower, t).normalized()
+    """A point down the middle of an arm, and the way the arm runs there. The elbow is rounded."""
+    upper, lower = arm_ways(side)
+    elbow = Vector((side * SHOULDER.x, 0, SHOULDER.z)) + upper * UPPER_ARM
+    round = 0.034
+    if abs(s - UPPER_ARM) < round:
+        t = (s - UPPER_ARM + round) / (2 * round)
+        a, b = elbow - upper * round, elbow + lower * round
+        return a * (1 - t) ** 2 + elbow * 2 * t * (1 - t) + b * t * t, upper.lerp(lower, t).normalized()
+    if s < UPPER_ARM:
+        return elbow + upper * (s - UPPER_ARM), upper
+    return elbow + lower * (s - UPPER_ARM), lower
 
 
 def sleeve(name, side, keys, start, end, count, sides=28, wide=1.0):
@@ -277,23 +335,34 @@ def sleeve(name, side, keys, start, end, count, sides=28, wide=1.0):
     return tube(name, points, lambda t: along(keys, start + (end - start) * t), sides, side=lambda t: Y, flat=wide)
 
 
+def fist_at(side):
+    """Where a hand is, pushed down into its pocket past the wrist."""
+    wrist, run = arm_at(side, UPPER_ARM + FOREARM)
+    return wrist + run * 0.040 - Y * 0.016 - X * side * 0.006
+
+
 TORSO = [
     (0.44, (0.132, 0.094)), (0.565, (0.131, 0.097)), (0.65, (0.108, 0.084)), (0.75, (0.100, 0.079)),
-    (0.83, (0.106, 0.078)), (0.875, (0.096, 0.066)), (0.905, (0.070, 0.054)), (0.935, (0.044, 0.044)), (0.98, (0.040, 0.040))]
+    (0.83, (0.106, 0.078)), (0.875, (0.096, 0.066)), (0.905, (0.074, 0.058)), (0.935, (0.054, 0.052)), (0.98, (0.050, 0.050))]
 dummy = [lathe("chest", [oval(*along(TORSO, z), z, y=0.008) for z in spread(0.44, 0.98, 28)], 40)]
 for side in (-1, 1):
-    dummy.append(ball(f"joint{side}", (side * SHOULDER.x * 0.96, 0, SHOULDER.z), (0.044, 0.046, 0.042)))
-    dummy.append(sleeve(f"arm{side}", side, [(0, 0.041), (UPPER_ARM, 0.034), (0.30, 0.027), (0.36, 0.024)], 0, 0.36, 24))
+    dummy.append(ball(f"joint{side}", (side * SHOULDER.x * 0.90, 0, SHOULDER.z), (0.040, 0.044, 0.038)))
 dummy.append(ball("skull", (0, 0.032, 1.084), (0.091, 0.107, 0.105), 40))
 dummy = fuse("dummy", dummy, 0.007, 3)
+bones = {side: fuse(f"bones{side}", [
+    ball(f"cap{side}", (side * SHOULDER.x * 0.96, 0, SHOULDER.z), (0.044, 0.046, 0.042)),
+    sleeve(f"arm{side}", side, [(0, 0.041), (UPPER_ARM, 0.036), (0.29, 0.027), (0.36, 0.024)], 0, 0.36, 30)], 0.007, 3) for side in (-1, 1)}
 
-# ---- The jacket, as it is cut
+# ---- The jacket, as it is cut: a shell to the hips that blouses over a knitted band
 
-HEM = 0.470
+HEM = 0.512
+BAND = 0.034
+# Where the hood zips on
+NECKLINE = 0.940
 CUFF = UPPER_ARM + FOREARM - 0.006
 CUT = [
-    (HEM - 0.02, (0.146, 0.120)), (0.56, (0.140, 0.115)), (0.68, (0.130, 0.106)), (0.79, (0.128, 0.102)),
-    (0.855, (0.120, 0.090)), (0.895, (0.096, 0.080)), (0.93, (0.078, 0.076)), (0.98, (0.078, 0.082))]
+    (HEM - 0.02, (0.122, 0.100)), (HEM + 0.003, (0.122, 0.100)), (HEM + 0.017, (0.139, 0.117)), (0.575, (0.143, 0.121)), (0.68, (0.126, 0.107)), (0.79, (0.121, 0.100)),
+    (0.855, (0.117, 0.090)), (0.895, (0.097, 0.080)), (0.93, (0.078, 0.076)), (0.98, (0.078, 0.082))]
 
 
 def boxy(rx, ry, z, y=0.0, corner=2.35):
@@ -306,9 +375,6 @@ def boxy(rx, ry, z, y=0.0, corner=2.35):
 
 
 cut = [lathe("shell", [boxy(*along(CUT, z), z, 0.010) for z in spread(HEM - 0.02, 0.98, 40)], 72)]
-for side in (-1, 1):
-    cut.append(sleeve(f"sleeve{side}", side, [(-0.02, 0.054), (0.05, 0.062), (UPPER_ARM, 0.056), (CUFF - 0.02, 0.047), (CUFF + 0.03, 0.036)], -0.02, CUFF + 0.03, 34, 40))
-    cut.append(ball(f"cap{side}", (side * 0.112, 0.004, SHOULDER.z + 0.002), (0.060, 0.064, 0.050)))
 # Three pieces: two flat sides, and a panel between them from the brow over to the nape
 HOOD = Vector((0, 0.022, 1.078))
 hood_rings = []
@@ -322,13 +388,14 @@ for k in range(1, 30):
         return HOOD + Vector((0.106 * square * level * c, 0.132 * back * square * level * s, 0.126 * square * high))
     hood_rings.append(ring)
 cut.append(lathe("hood", hood_rings, 64))
-jacket = fuse("jacket", cut, 0.0066, 4)
+jacket = fuse("jacket", cut, 0.0056, 4)
 
 
 def on_arm(p):
     """How far down which arm a point is, and how far from its middle."""
     side = -1 if p.x < 0 else 1
-    elbow, _ = arm_at(side, UPPER_ARM)
+    elbow, _ = arm_at(side, UPPER_ARM + 0.034)
+    elbow -= arm_ways(side)[1] * 0.034
     top, wrist = arm_at(side, 0)[0], arm_at(side, UPPER_ARM + FOREARM)[0]
     best = None
     for a, b, start in ((top, elbow, 0), (elbow, wrist, UPPER_ARM)):
@@ -341,94 +408,178 @@ def on_arm(p):
     return best
 
 
-def in_face(p):
+def round_face(p):
+    """How far out from the middle of the face a point is. The hood opens where this is 1."""
     z = p.z - 1.066
-    return p.y > 0.03 and (p.x / 0.078) ** 2 + (z / (0.100 if z > 0 else 0.106)) ** 2 < 1
+    return math.sqrt((p.x / 0.078) ** 2 + (z / (0.100 if z > 0 else 0.106)) ** 2)
 
 
-def not_jacket(p):
-    side, s, away = on_arm(p)
-    return p.z < HEM or in_face(p) or (s > CUFF and away < 0.06)
+cut_away(jacket, lambda p: p.z < HEM or (p.y > 0.03 and round_face(p) < 1))
 
 
-cut_away(jacket, not_jacket)
+PATCH = Vector((-0.062, 0, 0.792))
 
 
 def held(p):
-    """Elastic holds the cuffs and the edge of the hood, and the shoulders carry the weight."""
-    side, s, away = on_arm(p)
-    if away < 0.06 and s > CUFF - 0.014:
-        return 1.0
-    z = p.z - 1.066
-    edge = math.sqrt((p.x / 0.078) ** 2 + (z / (0.100 if z > 0 else 0.106)) ** 2)
-    if p.y > 0.03 and p.z > 0.94 and edge < 1.14:
-        return 0.5
-    return 0.0
+    """The band holds the hem in, and a cord the edge of the hood. The zip and the patch are stiff, and
+    the cloth they are sewn to stays flat."""
+    if p.y > 0.03 and p.z < 0.955:
+        stiff = max(1 - smooth(0.008, 0.020, abs(p.x)), 1 - smooth(0.018, 0.034, max(abs(p.x - PATCH.x), abs(p.z - PATCH.z) * 1.5)))
+        if stiff > 0 and p.z > HEM + 0.010:
+            return 0.8 * stiff
+    if p.y > 0.03 and p.z > 0.94 and round_face(p) < 1.14:
+        return 0.8
+    # It blouses over the band, and is stiff where the hood and the sleeves are sewn to it
+    return max(1 - smooth(HEM + 0.010, HEM + 0.075, p.z), 0.6 * smooth(0.84, 0.87, p.z) * (1 - smooth(0.94, 0.97, p.z)))
 
 
-hang(jacket, [dummy], 0.055, held, 80, 20, 3.0)
-apply(jacket, "SMOOTH", factor=0.5, iterations=2)
+hang(jacket, [dummy], 0.040, held, 80, 20, 8.0)
+# The jeans are hung after this, and are not to rest on it
+dummy.modifiers.clear()
+# He is painted in flat planes, so it is the large folds that count
+apply(jacket, "SMOOTH", factor=0.5, iterations=8)
 edges = rims(jacket)
 apply(jacket, "SUBSURF", levels=1)
 fine = jacket.data.copy()
-apply(jacket, "DECIMATE", ratio=0.20)
+thin(jacket, 0.10)
 skin_of = BVHTree.FromObject(link("fine", fine), bpy.context.evaluated_depsgraph_get())
 
 
+def in_shell(p):
+    """Below 1 inside the body of the jacket as it was cut, and above it outside."""
+    rx, ry = along(CUT, p.z)
+    return (abs(p.x / rx) ** 2.35 + abs((p.y - 0.010) / ry) ** 2.35) ** (1 / 2.35)
+
+
 def jacket_weights(p):
-    if p.z > 0.90 and abs(p.x) < 0.135:
+    """The body and the hood. A pocket goes with the hand in it, and takes the cloth round it along."""
+    if p.z > 0.90:
         return ("head", "trunk", smooth(0.915, 1.01, p.z))
-    side, s, away = on_arm(p)
-    if s > UPPER_ARM - 0.05 and away < 0.075 and abs(p.x) > 0.14:
-        return (sided("Forearm", side), sided("Arm", side), smooth(UPPER_ARM - 0.045, UPPER_ARM + 0.045, s))
+    side = -1 if p.x < 0 else 1
     if p.z < HIP + 0.01:
-        # The hem gives a little to the leg that swings against it
-        share = 0.42 * smooth(HIP + 0.01, HEM, p.z) if p.z > HEM else 0.42
-        return (sided("Thigh", side), "trunk", 0.42 * (1 - smooth(HEM, HIP + 0.01, p.z)) * smooth(0.0, 0.07, abs(p.x)))
-    wide = along(CUT, p.z)[0]
-    return (sided("Arm", side), "trunk", smooth(-0.02, 0.075, s) * smooth(-0.022, 0.026, abs(p.x) - wide))
+        # The band gives a little to the leg that swings against it
+        return (sided("Thigh", side), "trunk", 0.42 * (1 - smooth(HEM - 0.02, HIP + 0.01, p.z)) * smooth(0.0, 0.07, abs(p.x)))
+    near = 1 - smooth(0.030, 0.095, (p - fist_at(side)).length)
+    return (sided("Forearm", side), "trunk", near * smooth(HIP + 0.01, HIP + 0.04, p.z) * smooth(0.02, 0.06, p.y))
+
+
+def sleeve_weights(p):
+    side, s, _ = on_arm(p)
+    if s < UPPER_ARM - 0.045:
+        return (sided("Arm", side), "trunk", smooth(-0.045, 0.030, s))
+    return (sided("Forearm", side), sided("Arm", side), smooth(UPPER_ARM - 0.045, UPPER_ARM + 0.045, s))
 
 
 add(jacket, "jacket", jacket_weights)
+front = jacket_weights
+
+# Each sleeve is its own piece, so that there is a crease where it meets the body and daylight below
+sleeves = {}
+for side in (-1, 1):
+    cloth = fuse(f"sleeve{side}", [
+        sleeve(f"cut{side}", side, [(-0.01, 0.050), (0.05, 0.056), (UPPER_ARM, 0.051), (CUFF - 0.058, 0.046), (CUFF - 0.036, 0.034), (CUFF - 0.006, 0.030)], -0.01, CUFF - 0.006, 40, 40),
+        # It runs up over the shoulder to the neck
+        tube(f"top{side}", [Vector((side * x, 0.006, z)) for x, z in ((0.040, 0.898), (0.066, 0.892), (0.092, 0.884), (0.116, 0.872), (0.130, 0.856))],
+             lambda t: along([(0, 0.034), (0.5, 0.045), (0.8, 0.050), (1, 0.050)], t), 28, side=Y, flat=0.86)], 0.0050, 6)
+    # Sewn to the body at one end and gathered into the cuff at the other
+    def sewn_in(p):
+        _, s, _ = on_arm(p)
+        return max(1 - smooth(0.90, 1.04, in_shell(p)), smooth(CUFF - 0.052, CUFF - 0.038, s))
+    hang(cloth, [bones[side]], 0.050, sewn_in, 80, 18, 6.0)
+    bones[side].modifiers.clear()
+    apply(cloth, "SMOOTH", factor=0.5, iterations=8)
+    # What is well inside the body is never seen
+    cut_away(cloth, lambda p: in_shell(p) < 0.74 and p.z < 0.90)
+    apply(cloth, "SUBSURF", levels=1)
+    thin(cloth, 0.10)
+    # The mark tells the shader to draw a line between it and the body
+    sleeves[side] = add(cloth, "jacket", sleeve_weights, lambda p: 1.0)
 
 
-def tuck(obj, middle, gap):
-    """Pulls whatever would show through the jacket back inside it, toward a middle."""
-    for v in obj.data.vertices:
-        m = middle(v.co)
-        way = v.co - m
-        hit, _, _, away = skin_of.ray_cast(m, way.normalized())
-        if hit is not None and away < way.length + gap:
-            v.co = m + way.normalized() * max(0.01, away - gap)
+def ribbed(name, ring, rows, ribs, deep=0.0013):
+    """A knitted band: rows of a ring, each a function of the angle, with ribs standing out of it."""
+    verts, faces, sides = [], [], ribs * 2
+    for r, row in enumerate(rows):
+        high = deep * math.sin(math.pi * r / (len(rows) - 1)) ** 0.5
+        for i in range(sides):
+            p, out = ring(row, TAU * i / sides)
+            verts.append(p + out * (high if i % 2 else -high * 0.6))
+    for r in range(len(rows) - 1):
+        for i in range(sides):
+            j = (i + 1) % sides
+            faces.append((r * sides + i, r * sides + j, (r + 1) * sides + j, (r + 1) * sides + i))
+    return make(name, verts, faces)
 
 
-# Elastic is bound round every edge
-for loop in edges:
-    middle = sum(loop, Vector()) / len(loop)
-    n = 110 if middle.z > 0.9 or middle.z < 0.55 else 44
-    ring = even(loop, n)
-    face, hem = middle.z > 0.9, middle.z < 0.55 and abs(middle.x) < 0.05
-    thick = 0.0062 if face else 0.0045 if hem else 0.0075
-    gather = 0.0 if hem else 0.12
-    # It gathers the cloth in small folds, no two alike
-    folds = lambda t: 0.5 * math.sin(t * TAU * 23) + 0.3 * math.sin(t * TAU * 37 + 1.0) + 0.3 * math.sin(t * TAU * 11 + 2.0)
-    band = tube("band", ring, lambda t, r=thick, g=gather: r * (1 + g * folds(t)), 10, True)
-    add(band, "jacket", jacket_weights)
+GIRTH = (0.129, 0.107)
+
+
+def band_ring(t, a):
+    """The band at the hem, from its top at 0 to its bottom at 1. It is fullest in the middle."""
+    rx, ry = GIRTH
+    # Its top edge turns in under the shell
+    grow, t = (-0.014, 0) if t < 0 else (0.0028 + 0.0030 * math.sin(math.pi * t), t)
+    p = Vector(boxy(rx + grow, ry + grow, HEM + 0.010 - (BAND + 0.010) * t, 0.010)(a))
+    return p, Vector((p.x, p.y - 0.010, 0)).normalized()
+
+
+band = add(ribbed("band", band_ring, [-1, *spread(0, 1, 7)], 64), "knit", jacket_weights)
+
+
+
+def pocket(side):
+    """The zip of a pocket: its middle, the way up it, and the way in from it, seen from the front."""
+    up = Vector((-side * 0.42, 0, 1)).normalized()
+    return arm_at(side, CUFF + 0.002)[0], up, Vector((-side * up.z, 0, side * up.x))
+
+
+cuffs = {}
+for side in (-1, 1):
+    # Knitted, so it takes the shape of the wrist and has none of the folds of the sleeve. It goes
+    # as far as the zip of the pocket, and just in
+    def cuff_ring(t, q, side=side):
+        start = CUFF - 0.042
+        middle, run = arm_at(side, start)
+        a = (Y - run * run.dot(Y)).normalized()
+        out = a * math.cos(q) + run.cross(a) * math.sin(q)
+        mouth, _, inner = pocket(side)
+        p = middle + out * (0.0350 + 0.0020 * math.sin(math.pi * t))
+        far = ((mouth - p).dot(inner) + 0.004) / run.dot(inner)
+        return p + run * max(0.014, min(0.095, far)) * t, out
+    cuffs[side] = add(ribbed(f"cuff{side}", cuff_ring, spread(0, 1, 9), 24, 0.0011), "knit", sleeve_weights)
 
 # ---- What is sewn onto it, laid where a ray from outside meets the cloth
 
 
-def laid(name, path, wide, up, toward, lift=0.003, columns=7, ends=True):
-    """A strip of cloth with some thickness, whose edges are down against the jacket."""
-    verts, faces = [], []
-    for r, p in enumerate(path):
+def bridged(depths, rounds):
+    """Evens out how far off a line of points is, without sinking any of them into what is under it."""
+    n = len(depths)
+    out = [min(depths[max(0, i - 2):i + 3]) for i in range(n)] if rounds else depths
+    for _ in range(rounds):
+        out = [(out[max(0, i - 1)] + out[i] * 2 + out[min(n - 1, i + 1)]) / 4 for i in range(n)]
+    return out
+
+
+def laid(name, path, wide, up, toward, lift=0.003, columns=7, ends=True, on=None, stiff=0):
+    """A strip of cloth with some thickness, whose edges are down against the jacket. A stiff one lies
+    straight over the folds."""
+    faces, starts, depths = [], [], []
+    for c in range(columns):
+        line = [p + up * (wide(r / (len(path) - 1)) if callable(wide) else wide) * (c / (columns - 1) - 0.5) - toward * 0.5 for r, p in enumerate(path)]
+        hits = [(on or skin_of).ray_cast(start, toward) for start in line]
+        if any(hit is None for hit, *_ in hits):
+            raise RuntimeError(f"{name} misses the jacket")
+        starts.append(line)
+        depths.append(bridged([away for *_, away in hits], stiff))
+    if stiff:
+        # and level from side to side
+        level = [min(row) for row in zip(*depths)]
+        depths = [level] * columns
+    verts = []
+    for r in range(len(path)):
         for c in range(columns):
-            start = p + up * wide * (c / (columns - 1) - 0.5) - toward * 0.5
-            hit, _, _, _ = skin_of.ray_cast(start, toward)
-            if hit is None:
-                raise RuntimeError(f"{name} misses the jacket at {start}")
             edge = c in (0, columns - 1) or ends and r in (0, len(path) - 1)
-            verts.append(hit - toward * (-0.001 if edge else lift))
+            verts.append(starts[c][r] + toward * (depths[c][r] + (0.0025 if edge else -lift)))
     for r in range(len(path) - 1):
         for c in range(columns - 1):
             a = r * columns + c
@@ -439,45 +590,137 @@ def laid(name, path, wide, up, toward, lift=0.003, columns=7, ends=True):
     return obj
 
 
-def seam(name, starts, toward, thick=0.0016):
-    """A line of stitching or piping, from rays that start outside."""
-    points = []
+def seam(name, starts, toward, thick=0.0016, lift=0.0, on=None, stiff=0):
+    """A line of stitching or of zip, from rays that start outside."""
+    met = []
     for p in starts:
         way = toward(p) if callable(toward) else toward
-        hit, normal, _, _ = skin_of.ray_cast(p - way * 0.5, way)
+        hit, _, _, away = (on or skin_of).ray_cast(p - way * 0.5, way)
         if hit is not None:
-            points.append(hit - way * thick * 0.2)
+            met.append((p - way * 0.5, way, away))
+    # It ends where it would have to jump from one fold to another
+    runs = [[]]
+    for one in met:
+        if runs[-1] and (one[0] + one[1] * one[2] - runs[-1][-1][0] - runs[-1][-1][1] * runs[-1][-1][2]).length > 0.011:
+            runs.append([])
+        runs[-1].append(one)
+    met = max(runs, key=len)
+    depths = bridged([away for *_, away in met], stiff)
+    points = [start + way * (away - thick * 0.2 - lift) for (start, way, _), away in zip(met, depths)]
     return tube(name, points, thick, 6)
 
 
-def snap(p, toward, part):
-    hit, normal, _, _ = skin_of.ray_cast(p - toward * 0.5, toward)
-    turn = (-toward).to_track_quat("Z", "Y").to_matrix()
-    add(ball("snap", hit - toward * 0.0062, (0.0058, 0.0058, 0.0024), 12, turn), "snap", part)
+def both(*objects):
+    """One thing to send rays at, out of several."""
+    verts, faces = [], []
+    for obj in objects:
+        first = len(verts)
+        verts += [v.co.copy() for v in obj.data.vertices]
+        faces += [[first + i for i in p.vertices] for p in obj.data.polygons]
+    return BVHTree.FromPolygons(verts, faces)
 
 
-front = jacket_weights
-flap = [Vector((0.008, 0, z)) for z in spread(HEM + 0.004, 0.925, 70)]
-add(laid("flap", flap, 0.040, X, -Y, 0.0048), "jacket", front)
-for z in spread(HEM + 0.030, 0.905, 6):
-    snap(Vector((0.013, 0, z)), -Y, front)
+# The zip runs from the bottom of the band to the chin, with nothing over it
+outside_of = both(bpy.data.objects["fine"], band)
+
+
+def tuck(obj, middle, gap):
+    """Pulls whatever would show through the jacket back inside it, toward a middle."""
+    for v in obj.data.vertices:
+        m = middle(v.co)
+        way = v.co - m
+        hit, _, _, away = outside_of.ray_cast(m, way.normalized())
+        if hit is not None and away < way.length + gap:
+            v.co = m + way.normalized() * max(0.01, away - gap)
+
+
+zip_line = [Vector((0, 0, z)) for z in spread(HEM - BAND + 0.002, NECKLINE + 0.006, 80)]
+add(laid("tape", zip_line, 0.017, X, -Y, 0.0022, 5, on=outside_of, stiff=12), "zip", front)
+add(seam("teeth", zip_line, -Y, 0.0024, 0.0028, on=outside_of, stiff=12), "zip", front)
+pull = outside_of.ray_cast(Vector((0, 0.5, NECKLINE - 0.004)), -Y)[0]
+add(ball("slider", pull + Y * 0.004, (0.0050, 0.0034, 0.0066), 10), "zip", front)
+add(ball("pull", pull + Y * 0.0058 - Z * 0.012, (0.0030, 0.0016, 0.0090), 10), "zip", front)
 for side in (-1, 1):
-    middle = Vector((side * 0.079, 0, 0.600))
-    slope = Vector((1, 0, -side * 0.10)).normalized()
-    pocket = [middle + slope * t for t in spread(-0.036, 0.036, 24)]
-    add(laid(f"pocketflap{side}", [p for p in pocket], 0.034, Z, -Y, 0.0052, 6), "jacket", front)
-    snap(middle - Z * 0.006, -Y, front)
-    bag = [middle + slope * t for t in spread(-0.034, 0.034, 24)]
-    add(laid(f"bag{side}", [p - Z * 0.040 for p in bag], 0.070, Z, -Y, 0.0018, 8), "jacket", front)
-# A yoke across the back with piping that catches the light, and the seams of the hood
-add(seam("yoke", [Vector((x, 0, 0.800 + 0.35 * x * x)) for x in spread(-0.100, 0.100, 60)], Y, 0.0030), "strip", front)
+    # A pocket each side, its zip undone and a hand in it: the cloth of it goes over the wrist from
+    # the edge of the zip, and down to the jacket beyond the hand
+    mouth, up, inner = pocket(side)
+    HALF, DEEP, rows, columns = 0.056, 0.068, 37, 14
+    over = both(bpy.data.objects["fine"], cuffs[side])
+    front_of = lambda solid, p: (solid.ray_cast(Vector((p.x, 0.5, p.z)), -Y)[0] or p).y
+    along_zip = [mouth + up * h for h in spread(HALF, -HALF, rows)]
+    base = [front_of(skin_of, p) for p in along_zip]
+    lip = [b + 0.0010 + (max(front_of(over, p - inner * 0.0015) + 0.0030, b) - b if 1 < r < rows - 2 else 0) for r, (p, b) in enumerate(zip(along_zip, base))]
+    # Drawn tight, it goes straight from wherever it touches to the next
+    lip = [max(lip[i] + (lip[j] - lip[i]) * (r - i) / max(1, j - i) for i in range(r + 1) for j in range(r, rows)) for r in range(rows)]
+    for _ in range(3):
+        lip = [(lip[max(0, r - 1)] + lip[r] * 2 + lip[min(rows - 1, r + 1)]) / 4 for r in range(rows)]
+    # How far the cloth is held off the jacket: by the wrist at the zip, and by the hand beyond it
+    proud = [y - b for y, b in zip(lip, base)]
+    verts, faces = [None] * (rows * columns), []
+    for k in range(columns):
+        t = k / (columns - 1)
+        for r, p in enumerate(along_zip):
+            at = p + inner * DEEP * t * (0.6 + 0.4 * math.sin(math.pi * r / (rows - 1)))
+            under = front_of(skin_of, at)
+            sunk = k == columns - 1 or k and r in (0, rows - 1)
+            y = under - 0.0015 if sunk else under + proud[r] * (1 - smooth(0.10, 1, t)) + 0.0014
+            verts[r * columns + k] = Vector((at.x, y, at.z))
+        # The further in, the rounder
+        for _ in range(4):
+            proud = [0.0 if r in (0, rows - 1) else (proud[r - 1] + proud[r] * 2 + proud[r + 1]) / 4 for r in range(rows)]
+    for r in range(rows - 1):
+        for k in range(columns - 1):
+            i = r * columns + k
+            faces.append((i, i + 1, i + columns + 1, i + columns))
+    bag = make(f"bag{side}", verts, faces, False)
+    if sum(f.normal.y for f in bag.data.polygons) < 0:
+        bag.data.flip_normals()
+    add(bag, "jacket", front)
+    edge = [Vector((p.x, y + 0.0012, p.z)) for p, y in zip(along_zip, lip)]
+    add(tube(f"innertape{side}", [p + inner * 0.0030 for p in edge], 0.0048, 8, flat=0.32, side=inner), "zip", front)
+    add(tube(f"innerteeth{side}", [p + Y * 0.0008 for p in edge], 0.0018, 6), "zip", front)
+    # The other edge lies behind the wrist, and between them is the lining
+    behind = [p - inner * 0.011 * math.sin(math.pi * r / (rows - 1)) ** 0.7 for r, p in enumerate(along_zip)]
+    add(laid(f"lining{side}", [p.lerp(q, 0.5) for p, q in zip(along_zip, behind)],
+             lambda t: 0.001 + 0.012 * max(0.0, math.sin(math.pi * t)) ** 0.7, inner, -Y, 0.0010, 5), "fleece", front)
+    add(laid(f"outertape{side}", behind, 0.0075, inner, -Y, 0.0024, 5, stiff=2), "zip", front)
+    low = edge[-1]
+    add(ball(f"slider{side}", low + Y * 0.0020, (0.0040, 0.0030, 0.0052), 10), "zip", front)
+    add(ball(f"pull{side}", low + Y * 0.0030 - Z * 0.010, (0.0025, 0.0015, 0.0078), 10), "zip", front)
+# The maker's patch on the left of the chest: dark, with a pale edge and a pale word
+hits = [skin_of.ray_cast(PATCH + X * x + Z * z + Y * 0.5, -Y)[0] for x in spread(-0.019, 0.019, 7) for z in spread(-0.009, 0.009, 5)]
+centre = sum(hits, Vector()) / len(hits)
+across = lambda k: sum((h.y - centre.y) * (h[k] - centre[k]) for h in hits) / sum((h[k] - centre[k]) ** 2 for h in hits)
+right, up = Vector((1, across(0), 0)).normalized(), Vector((0, across(2), 1)).normalized()
+off = up.cross(right) * (1 if up.cross(right).y > 0 else -1)
+proud = sorted((h - centre).dot(off) for h in hits)[-4]
+
+
+def sewn(name, low, high, tall, lift, cloth):
+    """A piece of the patch, flat, with its sides going down into the jacket."""
+    corners = [centre + right * x + up * z for x, z in ((low, -tall / 2), (high, -tall / 2), (high, tall / 2), (low, tall / 2))]
+    verts = [c + off * (proud + lift) for c in corners] + [c + off * (proud + lift) for c in corners] + [c - off * 0.004 for c in corners]
+    add(make(name, verts, [(0, 1, 2, 3)] + [(4 + i, 4 + (i + 1) % 4, 8 + (i + 1) % 4, 8 + i) for i in range(4)]), cloth, front)
+
+
+sewn("edge", -0.0205, 0.0205, 0.0205, 0.0008, "label")
+sewn("patch", -0.0190, 0.0190, 0.0175, 0.0014, "zip")
+# Two words. The wearer's left is the reader's right
+for low, high in ((-0.0025, 0.0155), (-0.0155, -0.0055)):
+    sewn("word", low, high, 0.0062, 0.0019, "label")
+
+# The hood is in three pieces, from the brow over the crown and down to the neck
 for side in (-1, 1):
-    # From the brow over the crown and down to the neck
-    arc = [HOOD + Vector((side * 0.048, 0.2 * math.cos(q), 0.2 * math.sin(q))) for q in spread(1.2, 4.05, 86)]
+    arc = [HOOD + Vector((side * 0.048, 0.2 * math.cos(q), 0.2 * math.sin(q))) for q in spread(1.2, 4.22, 90)]
     inward = lambda p, x=side * 0.048: (HOOD + Vector((x, 0, 0)) - p).normalized()
-    add(seam(f"hoodseam{side}", arc, inward, 0.0015), "trim", front)
-add(seam("neckseam", [HOOD * 0 + Vector((0.2 * math.cos(q), 0.01 + 0.2 * math.sin(q), 0.945)) for q in spread(math.pi * 0.98, math.pi * 2.02, 60)],
-         lambda p: (Vector((0, 0.01, 0.945)) - p).normalized(), 0.0016), "trim", front)
+    add(seam(f"hoodseam{side}", arc, inward, 0.0016, stiff=1), "seam", front)
+# It comes off by a zip that goes round the back of the neck
+nape = [Vector((0.2 * math.cos(q), 0.01 + 0.2 * math.sin(q), NECKLINE)) for q in spread(math.pi * 1.0, math.pi * 2.0, 70)]
+add(seam("hoodzip", nape, lambda p: (Vector((0, 0.01, NECKLINE)) - p).normalized(), 0.0026, stiff=8), "zip", front)
+# Its lining is turned out round the face, thick and soft, no two folds of it alike
+rim = even(max(edges, key=lambda loop: sum(p.z for p in loop) / len(loop)), 110)
+folds = lambda t: 0.5 * math.sin(t * TAU * 23) + 0.3 * math.sin(t * TAU * 37 + 1.0) + 0.3 * math.sin(t * TAU * 11 + 2.0)
+add(tube("fleece", rim, lambda t: 0.0120 * (1 + 0.05 * folds(t)), 14, True, 0.55, Y), "fleece", front)
 
 # ---- The boots: worn leather, laced up the front, on a lugged sole
 
@@ -571,15 +814,15 @@ for side in (-1, 1):
         lift = 1 - smooth(JEANS_HEM, 0.20, z)
         return lambda a: (x * k + r * math.cos(a), 0.004 + r * 1.06 * math.sin(a) + 0.006 * lift, z + 0.042 * lift * smooth(-0.35, 1.0, math.sin(a)))
     cloth = lathe(f"jeans{side}", [leg_ring(z) for z in spread(JEANS_HEM, 0.60, 92)], 64, False)
-    hang(cloth, [leg, under], 0.080, lambda p: 1.0 if p.z > 0.575 else 0.0, 70, 15, 1.6)
-    apply(cloth, "SMOOTH", factor=0.5, iterations=2)
+    hang(cloth, [leg, under], 0.080, lambda p: smooth(0.450, 0.505, p.z), 70, 15, 4.0)
+    apply(cloth, "SMOOTH", factor=0.5, iterations=6)
     # The jacket covers the rest, and there is nothing up there to show through it
     cut_away(cloth, lambda p: p.z > HEM + 0.052)
     apply(cloth, "SUBSURF", levels=1)
     denim_of = BVHTree.FromObject(cloth, bpy.context.evaluated_depsgraph_get())
     hem = even(min(rims(cloth), key=lambda loop: sum(p.z for p in loop) / len(loop)), 72)
-    apply(cloth, "DECIMATE", ratio=0.16)
-    under_jacket = lambda obj: tuck(obj, lambda p: Vector((0, 0.008, p.z)), 0.015)
+    thin(cloth, 0.10)
+    under_jacket = lambda obj: tuck(obj, lambda p: Vector((0, 0.008, p.z)), 0.007)
     under_jacket(cloth)
     def with_leg(p, t=thigh, s=shin, f=foot_part):
         if p.z > 0.20:
@@ -618,7 +861,7 @@ for side in (-1, 1):
     add(ridge, "jeans", with_leg, lambda p: 0.55)
     leg.hide_render = True
 
-# ---- The head and the hands
+# ---- The head
 
 
 def anatomy():
@@ -659,10 +902,10 @@ def widen(p):
 
 verts, faces = shapes["head"]
 face = make("face", [widen(in_head(p)) for p in verts], faces, False)
+face_of = BVHTree.FromObject(face, bpy.context.evaluated_depsgraph_get())
 # The hood hides the back of it
 cut_away(face, lambda p: p.y < 0.012 or p.z < 0.945)
 MOUTH = in_head(Vector((0, 0, joints["mouth"].z))).z
-face_of = BVHTree.FromObject(face, bpy.context.evaluated_depsgraph_get())
 
 
 def flush(p):
@@ -721,32 +964,6 @@ for k, (start, end, fall, thick) in enumerate(LOCKS):
     tuck(lock, lambda p: SKULL, 0.005)
     add(lock, "hair", only("head"))
 
-# The left hand, turned to hang at the end of its sleeve with the fingers a little curled
-verts, faces = shapes["hand"]
-wrist = joints["l-hand"]
-reach = (joints["l-finger-3-1"] - wrist).normalized()
-thumb = joints["l-finger-2-1"] - joints["l-finger-5-1"]
-thumb = (thumb - reach * thumb.dot(reach)).normalized()
-palm = reach.cross(thumb)
-KNUCKLES = (joints["l-finger-3-1"] - wrist).length
-for side in (-1, 1):
-    at, run = arm_at(side, UPPER_ARM + FOREARM)
-    fore = (Y - run * run.dot(Y)).normalized()
-    inward = run.cross(fore) * -side
-    placed = []
-    for p in verts:
-        d = p - wrist
-        a, b, c = d.dot(reach), d.dot(thumb), d.dot(palm)
-        beyond = max(0, a - KNUCKLES * 0.94)
-        if beyond:
-            turn = min(1.25, beyond * 17)
-            radius = beyond / max(turn, 1e-6)
-            a, c = KNUCKLES * 0.94 + radius * math.sin(turn) - c * math.sin(turn), radius * (1 - math.cos(turn)) + c * math.cos(turn)
-        placed.append(at + (run * a + fore * b + inward * c) * 1.06 + run * 0.004)
-    hand = make(f"hand{side}", placed, faces if side < 0 else [f[::-1] for f in faces], False)
-    apply(hand, "DECIMATE", ratio=0.6)
-    add(hand, "skin", only(sided("Forearm", side)), lambda p: 0.18)
-
 # ---- Out to the game
 
 everything, faces = [], []
@@ -778,12 +995,14 @@ low, high = Vector((9, 9, 9)), Vector((-9, -9, -9))
 sizes = {}
 for obj, cloth, weights, tint in pieces:
     mesh = obj.data
-    mesh.shade_smooth()
+    if obj.name not in shades:
+        mesh.shade_smooth()
     mesh.calc_loop_triangles()
     for v in mesh.vertices:
         first, second, share = weights(v.co)
         # A sliver left by a cut can be too thin to face anywhere
-        n = v.normal if v.normal.length > 0.5 else Z
+        n = shades[obj.name][v.index] if obj.name in shades else v.normal
+        n = n if n.length > 0.5 else Z
         for k in range(3):
             low[k], high[k] = min(low[k], v.co[k]), max(high[k], v.co[k])
         # What it is made of is in the low four bits, and how flushed or faded it is in the high four
@@ -803,7 +1022,7 @@ print("CHILD", sizes)
 # ---- A look at it, for whoever is changing it
 
 if "--" in sys.argv:
-    COLORS = dict(jacket=(0.10, 0.36, 0.16), lining=(0.05, 0.09, 0.17), trim=(0.04, 0.17, 0.08), snap=(0.5, 0.55, 0.52), strip=(0.85, 0.9, 0.92),
+    COLORS = dict(jacket=(0.03, 0.36, 0.31), fleece=(0.03, 0.045, 0.15), knit=(0.035, 0.05, 0.17), seam=(0.02, 0.26, 0.23), zip=(0.02, 0.03, 0.11), label=(0.85, 0.9, 0.92),
                   jeans=(0.16, 0.22, 0.34), boot=(0.24, 0.12, 0.06), sole=(0.06, 0.045, 0.04), skin=(0.78, 0.47, 0.32), hair=(0.12, 0.06, 0.035),
                   white=(0.85, 0.83, 0.8), iris=(0.20, 0.11, 0.05), eye=(0.02, 0.015, 0.02), gleam=(1, 1, 1), thread=(0.55, 0.42, 0.24))
     shown = {obj.name for obj, *_ in pieces}
@@ -826,7 +1045,8 @@ if "--" in sys.argv:
     scene.collection.objects.link(camera)
     scene.camera = camera
     camera.data.type = "ORTHO"
-    for name, d, z, size in (("back", (0.0, -1, 0.12), 0.61, 1.32), ("quarter", (-0.8, -0.8, 0.25), 0.61, 1.32), ("front", (0.35, 1, 0.06), 0.61, 1.32), ("face", (0.3, 1, 0.02), 1.06, 0.36)):
+    for name, d, z, size in (("back", (0.0, -1, 0.12), 0.61, 1.32), ("quarter", (-0.8, -0.8, 0.25), 0.61, 1.32), ("front", (0.35, 1, 0.06), 0.61, 1.32), ("face", (0.3, 1, 0.02), 1.04, 0.42),
+                             ("above", (0.25, -1, 0.75), 0.80, 0.80), ("side", (1, 0.12, 0.1), 0.80, 0.80), ("chest", (0.5, 1, 0.3), 0.70, 0.56), ("nape", (-0.3, -1, 0.35), 1.03, 0.42)):
         d = Vector(d).normalized()
         camera.data.ortho_scale = size
         camera.location = Vector((0, 0, z)) + d * 5

@@ -14,7 +14,7 @@ export const CHILD_LAYOUT: GPUVertexBufferLayout = {
   ],
 };
 
-/** The child in a green rain jacket, standing at rest, as scripts/pack.ts packed them. The shader poses them. */
+/** The child in his jacket, standing with his hands in its pockets, as scripts/pack.ts packed him. The shader poses him. */
 export function readChild(file: ArrayBuffer): Mesh {
   const columns = [...readColumns(file)];
   const places = columns.slice(0, 3);
