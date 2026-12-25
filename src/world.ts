@@ -13,6 +13,7 @@ import type { PlaceMap } from './place/load.ts';
 import { playerActions } from './player/actions.ts';
 import { CHILD_SCALE } from './player/config.ts';
 import { Time } from './time/traits.ts';
+import { trafficActions } from './traffic/actions.ts';
 import { START } from './walk/config.ts';
 import { Walk } from './walk/traits.ts';
 
@@ -32,6 +33,7 @@ export function createWorld(physics: PhysicsContext, place: PlaceMap) {
   );
   physicsActions(world).connect(physics);
   placeActions(world).settle(place);
+  trafficActions(world).open(place);
 
   const [x, z] = place.pointAt(START);
   const actions = playerActions(world);

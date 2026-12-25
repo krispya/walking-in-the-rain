@@ -135,24 +135,24 @@ fn layGround(p: vec3f, n: vec3f, away: f32, footprint: f32) -> Ground {
     color = mix(color, mix(srgb(0.33, 0.25, 0.17), srgb(0.50, 0.38, 0.23), rough), smoothstep(0.25, 0.9, shade + (mid - 0.5) * 0.7) * (1.0 - 0.6 * smoothstep(0.5, 0.8, damp.r)));
   }
 
-  // The creek bed is pale cobbles and gravel
+  // The creek bed is bars of tan gravel, with silt between them and a few larger cobbles
   let bed = smoothstep(-0.3, 0.7, cover.w + (mid - 0.5) * 2.2);
   if (bed > 0.0) {
-    let rubble = noise(p.xz * 6.5) * 0.6 + noise(p.xz * 13.0 + 9.0) * 0.4;
-    let cobbles = mix(srgb(0.36, 0.37, 0.40), srgb(0.72, 0.69, 0.64), smoothstep(0.25, 0.75, rubble));
-    color = mix(color, cobbles * (1.0 + 0.4 * stones(p.xz, 0.16, 0.8, footprint)), bed);
+    let rubble = mix(noise(p.xz * 5.0), 0.5, saturate(footprint * 4.0));
+    let gravel = mix(srgb(0.42, 0.37, 0.31), srgb(0.64, 0.58, 0.49), saturate(0.65 * broad + 0.35 * mid + 0.3 * (rubble - 0.5)));
+    color = mix(color, gravel * (1.0 + 0.34 * stones(p.xz, 0.30, 0.45, footprint) + 0.22 * stones(p.xz + 7.7, 0.13, 0.6, footprint)), bed);
     id = mix(id, 1.4, bed);
   }
 
-  // The trail: packed gravel with a rut for each wheel, where the rain stands
+  // The trail: packed dirt and a little gravel, with a rut for each wheel, where the rain stands
   var water = 0.0;
   if (trail > 0.0) {
-    let gravel = mix(srgb(0.49, 0.41, 0.34), srgb(0.74, 0.65, 0.54), rough * 0.8 + 0.2 * fine);
+    let dirt = mix(srgb(0.45, 0.35, 0.26), srgb(0.69, 0.57, 0.44), rough * 0.8 + 0.2 * fine);
     let rut = exp(-pow((cover.x - 0.72) / 0.34, 2.0));
     let pebbles = stones(p.xz, 0.045, 0.62, footprint) * 0.30 + stones(p.xz + 3.1, 0.021, 0.7, footprint) * 0.24;
-    color = mix(color, gravel * mix(1.0, 0.72, rut) * (1.0 + pebbles * mix(1.0, 0.35, rut)), trail);
+    color = mix(color, dirt * mix(1.0, 0.72, rut) * (1.0 + pebbles * mix(1.0, 0.35, rut)), trail);
     id = mix(id, 0.0, trail);
-    water = trail * smoothstep(0.50, 0.57, broad * 0.62 + 0.20 * mid + 0.17 * rut);
+    water = trail * smoothstep(0.60, 0.66, broad * 0.62 + 0.20 * mid + 0.17 * rut);
   }
 
   // Concrete, with a joint every step or so
@@ -248,7 +248,8 @@ fn landFragment(in: LandOut) -> SceneOut {
       let time = frame.camera.w;
       let flow = vec2f(in.mark.y * 0.5 + time * 0.55, dot(p.xz, vec2f(0.3, 1.0)) * 2.2);
       let streaks = cloudy(flow * 1.7);
-      it.color = mix(srgb(0.10, 0.19, 0.20), srgb(0.32, 0.38, 0.33), streaks);
+      // Brown with what the rain has washed down
+      it.color = mix(srgb(0.17, 0.19, 0.17), srgb(0.46, 0.43, 0.35), streaks);
       it.n = normalize(vec3f((noise(flow * 5.0) - 0.5) * 0.16, 1.0, (noise(flow * 5.0 + 31.0) - 0.5) * 0.16));
       gloss = 0.9;
       id = 2.4;
@@ -290,11 +291,13 @@ fn landFragment(in: LandOut) -> SceneOut {
       it.color *= mix(0.84, 1.1, hashCell(i32(floor(row)), i32(floor((p.x + p.z) * 1.7 + 0.5 * floor(row))))) * mix(0.9, 1.1, own);
       gloss = 0.22;
     }
-    case TRIM: { it.color = srgb(0.80, 0.77, 0.72); }
+    // Under the eaves, or whiter, the rails along the bank
+    case TRIM: { it.color = mix(srgb(0.80, 0.77, 0.72), srgb(0.90, 0.90, 0.87) * mix(0.8, 1.05, grain), step(0.5, in.mark.x)); }
     case FENCE: {
-      // Redwood that has gone silver, darker at the foot where it stays wet
+      // Redwood, red while it is new and silver in the end, and darker at the foot where it stays wet
       let board = floor(in.mark.y);
-      it.color = mix(srgb(0.36, 0.25, 0.19), srgb(0.58, 0.45, 0.35), hashCell(i32(board), 5));
+      let own = hashCell(i32(board), 5);
+      it.color = mix(mix(srgb(0.44, 0.24, 0.16), srgb(0.62, 0.40, 0.27), own), mix(srgb(0.38, 0.33, 0.29), srgb(0.58, 0.52, 0.46), own), smoothstep(0.15, 0.85, in.mark.x));
       it.color *= mix(0.78, 1.12, noise(vec2f((p.x + p.z) * 46.0, p.y * 3.0)));
       it.color = mix(it.color, srgb(0.27, 0.24, 0.21), 0.5 * smoothstep(0.5, 0.0, in.mark.y - board));
       id += in.mark.x * 0.6;
@@ -309,9 +312,10 @@ fn landFragment(in: LandOut) -> SceneOut {
       wet = 0.3 * saturate(it.n.y) * ripples(p.xz, 0.4, 900, footprint) * (1.0 - smoothstep(6.0, 18.0, away));
       id += in.mark.x * 1.2;
     }
-    case STEEL: { it.color = srgb(0.22, 0.25, 0.24); gloss = 0.15; }
+    // Left to rust, which keeps it from rusting through
+    case STEEL: { it.color = mix(srgb(0.30, 0.17, 0.12), srgb(0.50, 0.29, 0.18), grain); gloss = 0.1; }
     case ROAD: {
-      it.color = mix(srgb(0.26, 0.27, 0.30), srgb(0.40, 0.40, 0.43), grain);
+      it.color = mix(mix(srgb(0.26, 0.27, 0.30), srgb(0.40, 0.40, 0.43), grain), srgb(0.58, 0.56, 0.53) * mix(0.84, 1.06, grain), step(0.5, in.mark.x));
       gloss = 0.3 * saturate(it.n.y) * (0.5 + grain);
       id = 0.0;
     }
@@ -335,8 +339,8 @@ fn landFragment(in: LandOut) -> SceneOut {
     default: {}
   }
   it.sun = sunAt(p, flat * sign(dot(flat, toEye)));
-  // Even the glow of the wet is less in their shadow
-  let under = underChild(p) * step(0.5, it.n.y);
+  // Even the glow of the wet is less in the shadow of the child or a car
+  let under = max(underChild(p), underCar(p)) * step(0.5, it.n.y);
   it.open *= 1.0 - under;
   it.color *= 1.0 - 0.45 * under;
   gloss *= 1.0 - 0.6 * under;

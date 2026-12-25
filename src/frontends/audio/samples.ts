@@ -10,7 +10,7 @@ export const TAKES = 8;
 export const LOOPS = ['pavement', 'leaves', 'raincoat', 'hood', 'creek'] as const;
 export const SURFACES = ['path', 'paving', 'grass', 'bridge'] as const;
 export type Surface = (typeof SURFACES)[number];
-const NAMES = [...LOOPS, ...SURFACES, 'splash', 'car'] as const;
+const NAMES = [...LOOPS, ...SURFACES, 'splash'] as const;
 export type SampleName = (typeof NAMES)[number];
 export type Samples = Partial<Record<SampleName, AudioBuffer>>;
 

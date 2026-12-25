@@ -78,6 +78,20 @@ fn underChild(p: vec3f) -> f32 {
   return 1.0 - light;
 }
 
+/** How much of the sky a car keeps off the road under it and close about it, from 0 to 1. */
+fn underCar(p: vec3f) -> f32 {
+  var under = 0.0;
+  for (var i = 0u; i < STANDING; i++) {
+    let car = frame.standing[i];
+    let from_ = p - car.xyz;
+    if (dot(from_, from_) > 14.0) { continue; }
+    let q = abs(spun(from_, -car.w).xz) - CAR_HALF + 0.22;
+    let out_ = length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0);
+    under = max(under, 0.86 * smoothstep(0.42, -0.22, out_));
+  }
+  return under;
+}
+
 /** Two steps of light where it turns away from the sun. Wander roughens the edge of each. */
 fn banded(light: f32, wander: f32) -> f32 {
   let l = light + (wander - 0.5) * 0.16;

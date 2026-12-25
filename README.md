@@ -33,7 +33,7 @@ The files in `public/assets` are made by the scripts in `scripts`. After `script
 - **The ground and the trees.** Every tree stands where the [USGS 3D Elevation Program](https://www.usgs.gov/3d-elevation-program) lidar struck it. The color of the ground is from the USDA National Agriculture Imagery Program. Both are in the public domain.
 - **The plants.** Which kinds grow where was told with the help of sightings on [iNaturalist](https://www.inaturalist.org).
 - **The child.** Modeled in Blender, with a head and hands from [MakeHuman](http://www.makehumancommunity.org) ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)).
-- **The sound.** Cut from [Freesound](https://freesound.org) recordings, all CC0, by kyles, SamsterBirdies, CAT-FOX_ALEX, MWsfx, VKProduktion, Garuda1982, cybergrrl, Yuval, Whats_T, OBXJohn and launemax. `scripts/sound.py` lists each of them.
+- **The sound.** Cut from [Freesound](https://freesound.org) recordings, all CC0, by jmbphilmes, nyoz, CAT-FOX_ALEX, NickTayloe, VKProduktion, audioninja001, Yuval, Whats_T, OBXJohn and launemax. `scripts/sound.py` lists each of them.
 - **The upscaler.** [@pmndrs/upscaler](https://github.com/pmndrs/upscaler), under the MIT license in `vendor/upscaler`, with the changes listed there.
 
 The look owes a lot to _rain_ (2013) and _Mixtape_ (2025).

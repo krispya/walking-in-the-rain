@@ -97,7 +97,7 @@ await test('drops sing higher the smaller they are, and all of them die away', (
 });
 
 await test('every recording is there, and small enough to fetch while walking', () => {
-  for (const name of [...LOOPS, ...SURFACES, 'splash', 'car']) {
+  for (const name of [...LOOPS, ...SURFACES, 'splash']) {
     const { size } = statSync(new URL(`../public/assets/sound/${name}.mp3`, import.meta.url));
     assert.ok(size > 20 * 1024 && size < 380 * 1024, `${name} is ${size} bytes`);
   }

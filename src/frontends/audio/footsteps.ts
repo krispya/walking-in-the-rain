@@ -1,5 +1,4 @@
 import { makeFilter, makeGain, type Desk } from './rig.ts';
-import type { Rain } from './rain.ts';
 import { chooseTake, SLOT, takeOffset, type Surface } from './samples.ts';
 
 export type Footsteps = ReturnType<typeof createFootsteps>;
@@ -13,11 +12,11 @@ export const createFootsteps = () => ({
 });
 
 /** How loud each recording has to be to sit with the others. */
-const LEVELS: Record<Surface, number> = { path: 0.46, paving: 0.4, grass: 0.42, bridge: 0.55 };
+const LEVELS: Record<Surface, number> = { path: 0.34, paving: 0.27, grass: 0.24, bridge: 0.38 };
 
 export type Step = {
   surface: Surface;
-  /** How much of the ground there is to walk on yet, from 0 to 1. On blank paper it is only wet. */
+  /** How much of the ground there is to walk on yet, from 0 to 1. On blank paper it is only damp. */
   drawn: number;
   /** How deep the puddle is that it lands in, from 0 to 1. */
   puddle: number;
@@ -28,12 +27,12 @@ export type Step = {
   delay: number;
 };
 
-/** A leather boot coming down: the ground from a recording, and the weight, water and jacket on top. */
+/** A leather boot coming down: the ground from a recording, and the weight and the jacket on top. */
 export function playStep(
-  desk: Desk & { footsteps: Footsteps; rain: Rain },
+  desk: Desk & { footsteps: Footsteps },
   { surface, drawn, puddle, pace, isLeft, delay }: Step
 ) {
-  const { context, samples, hiss, close, hall, footsteps, rain } = desk;
+  const { context, samples, hiss, close, hall, footsteps } = desk;
   const at = context.currentTime + delay;
   const force = 0.55 + 0.45 * Math.min(pace, 1.8);
   const out = context.createStereoPanner();
@@ -52,20 +51,14 @@ export function playStep(
     source.start(at, takeOffset(take, buffer.duration), SLOT);
   };
   footsteps.take = chooseTake(footsteps.take, Math.random());
-  const dry = force * (1 - 0.35 * puddle);
+  const dry = force * (1 - 0.2 * puddle);
   play(surface, footsteps.take, LEVELS[surface] * dry * drawn, 1.12);
-  if (drawn < 0.98) play('path', footsteps.take, 0.2 * dry * (1 - drawn), 1.2);
+  if (drawn < 0.98) play('path', footsteps.take, 0.17 * dry * (1 - drawn), 1.2);
 
-  if (puddle > 0.15) {
+  // A puddle here is a film over the dirt, so it is a wet tap and nobody wades
+  if (puddle > 0.3) {
     footsteps.splash = chooseTake(footsteps.splash, Math.random());
-    play('splash', footsteps.splash, 0.42 * puddle * force, 1.05);
-    // What it threw up comes down again
-    for (let i = 0; i < 1 + 4 * puddle * force; i++) {
-      const drop = context.createBufferSource();
-      drop.buffer = rain.drops.puddle[Math.floor(Math.random() * rain.drops.puddle.length)]!;
-      drop.connect(makeGain(context, 0.02 + 0.07 * Math.random() * puddle)).connect(out);
-      drop.start(at + 0.06 + 0.24 * Math.random());
-    }
+    play('splash', footsteps.splash, 0.07 * puddle * force, 1.05);
   }
 
   const burst = (
@@ -85,11 +78,11 @@ export function playStep(
     source.start(start, Math.random() * 9, rise + fall);
   };
   // The heel, with some weight on it
-  burst(makeFilter(context, 'lowpass', 150), 0.22 * force * drawn + 0.01, at, 0.004, 0.09);
+  burst(makeFilter(context, 'lowpass', 150), 0.16 * force * drawn + 0.01, at, 0.006, 0.09);
   // One side of the jacket brushes past the other
   burst(
     makeFilter(context, 'bandpass', 2700 + 900 * Math.random(), 0.8),
-    0.022 * force,
+    0.012 * force,
     at + 0.05,
     0.09,
     0.15

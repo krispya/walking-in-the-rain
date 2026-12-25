@@ -11,7 +11,7 @@ import { paintingActions } from '../src/painting/actions.ts';
 import { LINES } from '../src/painting/config.ts';
 import { Painting } from '../src/painting/traits.ts';
 import { createPhysics } from '../src/physics/context.ts';
-import { Gait, IsPlayer } from '../src/player/traits.ts';
+import { Gait, IsPlayer, Look } from '../src/player/traits.ts';
 import { runSchedule } from '../src/schedule.ts';
 import { Transform } from '../src/spatial/traits.ts';
 import { Place } from '../src/place/traits.ts';
@@ -63,6 +63,27 @@ await test('the child waits a moment, then follows the walk with nobody steering
   });
   assert.ok(world.get(Walk)!.along > START + 45);
   assert.ok(furthest < 0.9, `strayed ${furthest} m from the middle of the path`);
+});
+
+await test('the view leans toward the creek on the left where it runs close by', async (t) => {
+  const { world, player, run } = await scene(t);
+  const place = world.get(Place)!;
+  const leanAt = (along: number) => {
+    walkActions(world).goTo(along);
+    paintingActions(world).showStage(3);
+    let sum = 0;
+    let count = 0;
+    run(12, () => {
+      const ahead = place.yawAt(world.get(Walk)!.along + 5, 4);
+      const lean = player.get(Look)!.yaw - ahead;
+      sum += lean - Math.PI * 2 * Math.round(lean / (Math.PI * 2));
+      count++;
+    });
+    return sum / count;
+  };
+  run(2);
+  const [byCreek, onStreet] = [leanAt(432), leanAt(690)];
+  assert.ok(byCreek > onStreet + 0.08 && byCreek < 0.5, `${byCreek} by it, ${onStreet} away from it`);
 });
 
 await test('nothing is in the way, all the way to the palms', async (t) => {

@@ -1,4 +1,4 @@
-import type { Vec3 } from 'math';
+import { vec3, type Vec3 } from 'math';
 import { mulberry32 } from 'math/random';
 import { HOUSE_BYTES, unpack, type PlaceMap } from '../../../place/load.ts';
 import { VERTEX_FLOATS } from '../gpu.ts';
@@ -7,10 +7,14 @@ import { emptyBox, growBox } from '../sight.ts';
 import { createBuilder, type Builder, type Kind, type Mesh } from './builder.ts';
 
 /** What a corner of a house is, in the order build.py numbers them. */
-const HOUSE_KINDS: Kind[] = ['roof', 'stucco', 'flatRoof', 'trim'];
+const HOUSE_KINDS: Kind[] = ['roof', 'stucco', 'flatRoof', 'trim', 'timber'];
 
 const FENCE_HEIGHT = 1.83;
 const BOARD = 0.143;
+/** Metres of fence that were put up together, about as wide as a yard. */
+const LOT = 17;
+/** How far the top of the footbridge is over its boards. */
+const TRUSS = 1.18;
 
 /** Everything people have built along the way. */
 export function buildStructures(place: PlaceMap): Mesh {
@@ -121,10 +125,51 @@ function addHouses(builder: Builder, { houses, area }: PlaceMap) {
   }
 }
 
-/** Boards side by side on posts, a little uneven, as they are after some winters. */
+/** A straight piece of steel or wood from one point to another, so thick across and so deep. */
+function addBeam(builder: Builder, a: Vec3, b: Vec3, across: number, deep: number) {
+  const run = vec3.subtract(vec3.create(), b, a);
+  const length = vec3.length(run);
+  vec3.scale(run, run, 1 / length);
+  const level = Math.hypot(run[0], run[2]);
+  // Off to one side, level with the ground, and then square to both
+  const side: Vec3 = level > 1e-3 ? [-run[2] / level, 0, run[0] / level] : [1, 0, 0];
+  const up = vec3.cross(vec3.create(), side, run);
+  builder.box([length / 2, 0, 0], [length / 2, deep, across], ([s, h, out]) => [
+    a[0] + run[0] * s + up[0] * h + side[0] * out,
+    a[1] + run[1] * s + up[1] * h + side[1] * out,
+    a[2] + run[2] * s + up[2] * h + side[2] * out,
+  ]);
+}
+
+/** Three white rails between posts. */
+function addRails(builder: Builder, line: Vec3[]) {
+  builder.kind('trim', 0.9);
+  const raised = (p: Vec3, up: number): Vec3 => [p[0], p[1] + up, p[2]];
+  for (let i = 0; i < line.length - 1; i++) {
+    const [a, b] = [line[i]!, line[i + 1]!];
+    for (const up of [0.38, 0.72, 1.06]) addBeam(builder, raised(a, up), raised(b, up), 0.02, 0.06);
+    const posts = Math.max(1, Math.round(vec3.distance(a, b) / 2.2));
+    for (let k = i ? 1 : 0; k <= posts; k++) {
+      const foot = vec3.lerp(vec3.create(), a, b, k / posts);
+      addBeam(builder, raised(foot, -0.3), raised(foot, 1.2), 0.06, 0.06);
+    }
+  }
+}
+
+/**
+ * Boards side by side on posts, a little uneven, as they are after some winters. Each yard has put up
+ * its own, so they are not all as old or as high.
+ */
 function addFences(builder: Builder, { fences }: PlaceMap, roll: () => number) {
   let board = 0;
-  for (const line of fences) {
+  let left = 0;
+  let age = 0;
+  let height = FENCE_HEIGHT;
+  for (const { kind, points: line } of fences) {
+    if (kind === 'rail') {
+      addRails(builder, line);
+      continue;
+    }
     for (let i = 0; i < line.length - 1; i++) {
       const [a, b] = [line[i]!, line[i + 1]!];
       const length = Math.hypot(b[0] - a[0], b[2] - a[2]);
@@ -134,14 +179,20 @@ function addFences(builder: Builder, { fences }: PlaceMap, roll: () => number) {
         a[1] + along[1] * s + up,
         a[2] + along[2] * s + along[0] * out,
       ];
+      left -= length;
+      if (left < 0) {
+        left = LOT * (0.75 + 0.5 * roll());
+        age = roll();
+        height = FENCE_HEIGHT + (roll() - 0.4) * 0.3;
+      }
       const count = Math.max(1, Math.round(length / BOARD));
       const wide = length / count;
       for (let k = 0; k < count; k++) {
-        const top = FENCE_HEIGHT + (roll() - 0.5) * 0.035;
+        const top = height + (roll() - 0.5) * 0.035;
         const lean = (roll() - 0.5) * 0.02;
         const out = (roll() - 0.5) * 0.012;
         const [s0, s1] = [k * wide + 0.003, (k + 1) * wide - 0.003];
-        builder.kind('fence', roll(), board++);
+        builder.kind('fence', 0.9 * age + 0.09 * roll(), board++);
         for (const side of [-1, 1]) {
           builder.polygon(
             [
@@ -179,7 +230,8 @@ function addDecks(builder: Builder, { decks }: PlaceMap, roll: () => number) {
       const half = width / 2;
       if (kind === 'road') {
         const curb = half - 1.75;
-        builder.kind('road');
+        // Pale concrete over the creek, and asphalt where it comes back to the ground
+        builder.kind('road', i < points.length - 2 ? 0.6 : 0);
         builder.box([length / 2, -0.35, 0], [length / 2 + 0.15, 0.36, curb], at);
         builder.kind('concrete');
         for (const side of [-1, 1]) {
@@ -198,24 +250,37 @@ function addDecks(builder: Builder, { decks }: PlaceMap, roll: () => number) {
         builder.kind('timber', roll(), roll());
         builder.box(
           [((k + 0.5) / planks) * length, -0.025, 0],
-          [length / planks / 2 - 0.005, 0.03, half],
+          [length / planks / 2 - 0.005, 0.03, half - 0.06],
           at
         );
       }
+      // A truss to either side, of steel that is left to rust: a chord above and below, a post at each
+      // joint, and a brace across every bay that leans in to the middle of the bridge
       builder.kind('steel');
-      const posts = Math.max(1, Math.round(length / 1.9));
-      for (const side of [-1, 1]) {
-        builder.box([length / 2, -0.27, side * (half - 0.25)], [length / 2, 0.2, 0.09], at);
-        builder.box([length / 2, 1.16, side * half], [length / 2, 0.03, 0.035], at);
-        builder.box([length / 2, 0.12, side * half], [length / 2, 0.02, 0.02], at);
-        for (let k = 0; k <= posts; k++) {
-          builder.box([(k / posts) * length, 0.5, side * half], [0.035, 0.68, 0.035], at);
+      const bays = 2;
+      const isBefore = i < (points.length - 1) / 2;
+      for (const side of [-half, half]) {
+        const joint = (k: number, up: number) => at([(k / bays) * length, up, side]);
+        addBeam(builder, joint(0, -0.2), joint(bays, -0.2), 0.05, 0.1);
+        addBeam(builder, joint(0, TRUSS), joint(bays, TRUSS), 0.05, 0.05);
+        for (const up of [0.14, 0.34, 0.54, 0.74, 0.94])
+          addBeam(builder, joint(0, up), joint(bays, up), 0.012, 0.012);
+        for (let k = 0; k < bays; k++) {
+          addBeam(builder, joint(k, -0.2), joint(k, TRUSS), 0.035, 0.035);
+          const [low, high] = isBefore ? [k + 1, k] : [k, k + 1];
+          addBeam(builder, joint(low, -0.14), joint(high, TRUSS), 0.025, 0.025);
         }
-        const bars = Math.round(length / 0.125);
-        for (let k = 0; k < bars; k++) {
-          builder.box([((k + 0.5) / bars) * length, 0.64, side * half], [0.008, 0.5, 0.008], at);
-        }
+        if (i === points.length - 2)
+          addBeam(builder, joint(bays, -0.2), joint(bays, TRUSS), 0.05, 0.05);
       }
+      for (let k = 0; k < bays; k++)
+        addBeam(
+          builder,
+          at([(k / bays) * length, -0.17, -half]),
+          at([(k / bays) * length, -0.17, half]),
+          0.05,
+          0.08
+        );
     }
     if (kind === 'road') continue;
     // The land comes up to either end of the footbridge on a block of concrete
@@ -246,10 +311,9 @@ function addCreek(builder: Builder, { creek }: PlaceMap) {
     const length = Math.hypot(after[0] - before[0], after[2] - before[2]) || 1;
     const across = [-(after[2] - before[2]) / length, (after[0] - before[0]) / length] as const;
     along += Math.hypot(x - before[0], z - before[2]);
-    const reach = half * 1.5;
     const pair: [number, number] = [
-      builder.vertex([x + across[0] * reach, y, z + across[1] * reach], [0, 1, 0], along),
-      builder.vertex([x - across[0] * reach, y, z - across[1] * reach], [0, 1, 0], along),
+      builder.vertex([x + across[0] * half, y, z + across[1] * half], [0, 1, 0], along),
+      builder.vertex([x - across[0] * half, y, z - across[1] * half], [0, 1, 0], along),
     ];
     if (last) {
       builder.triangle(last[0], pair[0], last[1]);

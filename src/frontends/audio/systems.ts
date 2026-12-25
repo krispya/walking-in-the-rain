@@ -1,4 +1,4 @@
-import { Global, R, system, type World } from 'koota';
+import { Global, R, Self, system, type World } from 'koota';
 import { quat, vec3 } from 'math';
 import { POSES } from '../../body/config.ts';
 import { Pose } from '../../body/traits.ts';
@@ -8,12 +8,13 @@ import { Place } from '../../place/traits.ts';
 import { Gait, IsPlayer } from '../../player/traits.ts';
 import { Transform } from '../../spatial/traits.ts';
 import { Time } from '../../time/traits.ts';
+import { Drive } from '../../traffic/traits.ts';
 import { playStep } from './footsteps.ts';
 import { gustAt, noise } from './ground.ts';
 import { mixRain } from './mix.ts';
 import { levelRain, shed } from './rain.ts';
 import { ease } from './rig.ts';
-import { hearCars, hearCreek, hearWind } from './scape.ts';
+import { hearCars, hearCreek, hearWind, type Passing } from './scape.ts';
 import { Audio } from './traits.ts';
 
 /** How loud everything is together, and how high the child's ears are, in metres. */
@@ -78,7 +79,7 @@ export const updateRain = system((world) => {
   });
 });
 
-/** Brings in the creek, the wind and the streets with the color. */
+/** Brings in the creek, the wind and the cars with the color. */
 export const updateScape = system((world) => {
   const heard = listen(world);
   if (!heard) return;
@@ -88,7 +89,11 @@ export const updateScape = system((world) => {
   const gust = gustAt(x, z, world.get(Time)!.elapsed);
   hearCreek(rig, place, x, z, color);
   hearWind(rig, place, { x, z, gust, canopy: rig.ground?.canopyAt(x, z) ?? 0, color });
-  hearCars(rig, place, x, z, color);
+  const passing: Passing[] = [];
+  world.query(R(Transform, Drive), Self).each(({ position }, { speed }, car) => {
+    passing.push({ car, x: position.$0, y: position.$1, z: position.$2, speed });
+  });
+  hearCars(rig, passing, x, z, color);
 });
 
 /** Plays every footfall since the last frame, on whatever is under that foot. */
@@ -105,8 +110,7 @@ export const playFootsteps = system((world) => {
       playStep(rig, {
         surface: ground?.surfaceAt(x, z) ?? 'path',
         drawn: lines,
-        // On blank paper there is a film of water everywhere
-        puddle: Math.max(ground?.puddleAt(x, z) ?? 0, 0.45 * (1 - lines)),
+        puddle: (ground?.puddleAt(x, z) ?? 0) * lines,
         pace: gait.amount,
         isLeft: gait.steps % 2 === 0,
         // The body is held in each pose for a moment, so the foot is seen to land with the next

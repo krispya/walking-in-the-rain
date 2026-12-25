@@ -31,6 +31,8 @@ struct Frame {
   rained: array<vec4f, RAINED>,
   parts: array<mat4x4f, PARTS>,
   previousParts: array<mat4x4f, PARTS>,
+  // Where the nearest cars stand, and their yaw
+  standing: array<vec4f, STANDING>,
 };
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -114,7 +116,7 @@ fn floorAt(p: vec2f) -> f32 {
   let run = DECK_B.xz - DECK_A.xz;
   let t = dot(p - DECK_A.xz, run) / dot(run, run);
   if (t > 0.0 && t < 1.0 && distance(p, DECK_A.xz + run * t) < DECK_HALF) {
-    return mix(DECK_A.y, DECK_B.y, t);
+    return mix(DECK_A.y, DECK_B.y, t) + DECK_RISE * 4.0 * t * (1.0 - t);
   }
   return groundAt(p);
 }

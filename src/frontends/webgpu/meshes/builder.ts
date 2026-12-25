@@ -17,6 +17,14 @@ export const KINDS = [
   'concrete',
   'paint',
   'palm',
+  // Of cars
+  'bodywork',
+  'pane',
+  'rubber',
+  'rim',
+  'headlamp',
+  'taillamp',
+  'plate',
 ] as const;
 export type Kind = (typeof KINDS)[number];
 

@@ -1,4 +1,5 @@
 import { VERTEX_LAYOUT, type Gpu } from './gpu.ts';
+import { CAR_LAYOUT } from './cars.ts';
 import { CHILD_LAYOUT } from './meshes/child.ts';
 import { FROND_LAYOUT, LEAF_LAYOUT, LIMB_LAYOUT, TILE_LAYOUT } from './meshes/plants.ts';
 import type { Quality } from './quality.ts';
@@ -32,15 +33,16 @@ export const LAWNS = [
 ];
 
 /** Whatever has the same shape in the picture and in the sun's shadow maps. */
-export const SOLIDS = ['child', 'land', 'leaf', 'limb', 'frond'] as const;
+export const SOLIDS = ['child', 'land', 'leaf', 'limb', 'frond', 'car'] as const;
 export type Solid = (typeof SOLIDS)[number];
 
-const LAYOUTS: Record<Solid, GPUVertexBufferLayout> = {
-  child: CHILD_LAYOUT,
-  land: VERTEX_LAYOUT,
-  leaf: LEAF_LAYOUT,
-  limb: LIMB_LAYOUT,
-  frond: FROND_LAYOUT,
+const LAYOUTS: Record<Solid, GPUVertexBufferLayout[]> = {
+  child: [CHILD_LAYOUT],
+  land: [VERTEX_LAYOUT],
+  leaf: [LEAF_LAYOUT],
+  limb: [LIMB_LAYOUT],
+  frond: [FROND_LAYOUT],
+  car: [VERTEX_LAYOUT, CAR_LAYOUT],
 };
 
 export type Layouts = ReturnType<typeof createLayouts>;
@@ -167,7 +169,7 @@ export async function createPipelines(
       vertex: {
         module: sceneModule,
         entryPoint: `${name}Vertex`,
-        buffers: [LAYOUTS[name]],
+        buffers: LAYOUTS[name],
         constants: { VIEW: view + 1 },
       },
       // The rest are as solid as their triangles. Leaves near the child are cut out of theirs.
@@ -267,7 +269,7 @@ export async function createPipelines(
   ] = await Promise.all([
     Promise.all(
       SOLIDS.map((name) =>
-        drawScene(name, [LAYOUTS[name]], {
+        drawScene(name, LAYOUTS[name], {
           fragment: name === 'limb' || name === 'frond' ? 'plant' : name,
         })
       )

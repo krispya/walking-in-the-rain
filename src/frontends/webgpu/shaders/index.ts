@@ -1,6 +1,7 @@
 import { PARTS } from '../../../body/traits.ts';
 import type { Survey } from '../../../place/load.ts';
-import { RAINED } from '../frame.ts';
+import { CAR_LENGTH, CAR_WIDTH } from '../../../traffic/config.ts';
+import { RAINED, STANDING } from '../frame.ts';
 import { kindConstants } from '../meshes/builder.ts';
 import { LEAFLET_ORDER, LIMB_SIDES, PINNAE } from '../meshes/plants.ts';
 import { BURST_SIDE, TILE } from '../pipelines.ts';
@@ -8,6 +9,7 @@ import type { Quality } from '../quality.ts';
 import { SPRIGS, WIDTHS } from '../sprigs.ts';
 import beams from './beams.wgsl?raw';
 import bounce from './bounce.wgsl?raw';
+import cars from './cars.wgsl?raw';
 import childParts from './child.wgsl?raw';
 import common from './common.wgsl?raw';
 import glow from './glow.wgsl?raw';
@@ -34,14 +36,20 @@ export function writeShaders(
   // Whether to take fewer samples of the picture, where hardly anyone could tell
   const isLight = steps.length > 0;
   const { width, points } = decks.find(({ kind }) => kind === 'foot')!;
+  // It arches, and how far shows halfway along
+  const [start, middle, end] = [0, (points.length - 1) / 2, points.length - 1].map((i) => points[i]!);
+  const rise = middle![1] - (start![1] + end![1]) / 2;
   const vector = (values: number[]) =>
     `vec${values.length}f(${values.map((v) => v.toFixed(3)).join(', ')})`;
   const shared = [
     `const PARTS: u32 = ${PARTS.length}u;`,
     `const RAINED: u32 = ${RAINED}u;`,
+    `const STANDING: u32 = ${STANDING}u;`,
+    `const CAR_HALF = ${vector([CAR_WIDTH / 2, CAR_LENGTH / 2])};`,
     `const AREA = ${vector([area.west, area.north, area.columns - 1, area.rows - 1])};`,
-    `const DECK_A = ${vector(points[0]!)};`,
-    `const DECK_B = ${vector(points.at(-1)!)};`,
+    `const DECK_A = ${vector(start!)};`,
+    `const DECK_B = ${vector(end!)};`,
+    `const DECK_RISE: f32 = ${rise.toFixed(3)};`,
     `const DECK_HALF: f32 = ${(width / 2).toFixed(3)};`,
     common,
   ].join('\n');
@@ -71,6 +79,7 @@ export function writeShaders(
       land,
       plants,
       childParts,
+      cars,
       sky,
     ].join('\n'),
     mirror: [

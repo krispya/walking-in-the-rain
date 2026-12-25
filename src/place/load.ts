@@ -17,7 +17,10 @@ export type Survey = {
   streets: { width: number; points: [x: number, z: number][] }[];
   /** The surface of the creek, and half its width. */
   creek: [x: number, y: number, z: number, half: number][];
-  fences: Vec3[][];
+  /** Boards to the height of a man, or white rails that can be seen through. */
+  fences: { kind: 'board' | 'rail'; points: Vec3[] }[];
+  /** The middle of the street that cars are seen on, from the north to the south. */
+  traffic: [x: number, z: number][];
   /** Where each palm stands, and how high its crown reaches. */
   palms: [x: number, y: number, z: number, height: number][];
   tanks: [x: number, y: number, z: number, radius: number, height: number][];
@@ -33,6 +36,7 @@ export type ReadAsset = (name: string) => Promise<ArrayBuffer>;
 /** One corner of a wall or a roof, in metres. */
 export const HOUSE_BYTES = 8;
 export const HOUSE_WALL = 1;
+export const SHED_WALL = 4;
 
 /** A picture of the place from above, with so many bytes to a point of it. */
 export type Chart = {

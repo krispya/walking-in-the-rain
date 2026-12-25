@@ -92,7 +92,7 @@ export function createGround(place: PlaceMap) {
       const slab = smoothstep(-0.03, 0.03, inWalk);
       const road = smoothstep(-0.03, 0.03, inRoad);
       const gutter = 1 - smoothstep(0.3, 0.75, inRoad + (mid - 0.5) * 0.4);
-      const onTrail = trail * smoothstep(0.5, 0.57, broad * 0.62 + 0.2 * mid + 0.17 * rut);
+      const onTrail = trail * smoothstep(0.6, 0.66, broad * 0.62 + 0.2 * mid + 0.17 * rut);
       const onSlab = smoothstep(0.6, 0.68, broad * 0.7 + 0.3 * mid);
       const onRoad = Math.max(smoothstep(0.62, 0.655, broad * 0.75 + 0.25 * mid), gutter * 0.8);
       return Math.max(Math.max(onTrail * (1 - slab), slab * onSlab) * (1 - road), road * onRoad);

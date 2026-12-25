@@ -55,8 +55,8 @@ export function createRain({ context, world, close, hall }: Desk) {
   const drops: Record<Drop, AudioBuffer[]> = {
     // Mostly small ones. A few are big enough to sound deep.
     puddle: many((t) => bubble(sampleRate, 0.0011 + 0.0042 * t ** 2.2, 0.06 + 0.12 * Math.random())),
-    hard: many((t) => tap(sampleRate, 420 + 900 * t, 0.65 + 0.35 * t, Math.random)),
-    leaf: many((t) => tap(sampleRate, 190 + 420 * t, 0.12 + 0.3 * t, Math.random)),
+    hard: many((t) => tap(sampleRate, 320 + 600 * t, 0.3 + 0.4 * t, Math.random)),
+    leaf: many((t) => tap(sampleRate, 190 + 420 * t, 0.1 + 0.25 * t, Math.random)),
   };
   return { levels, beds, seats, drops, until: 0 };
 }
@@ -104,7 +104,7 @@ export function shed({ context, rain }: Desk & { rain: Rain }, shower: Shower) {
     source.playbackRate.value = 0.88 + Math.random() * 0.26;
     // What drips off a leaf is heavier than rain, and few drops are anything like as loud as the loudest
     const weight =
-      { puddle: 0.14, hard: 0.11, leaf: 0.22 }[kind] * (0.15 + 0.85 * Math.random() ** 2);
+      { puddle: 0.06, hard: 0.08, leaf: 0.13 }[kind] * (0.15 + 0.85 * Math.random() ** 2);
     const level = makeGain(context, weight / (0.55 + 0.3 * away));
     const side = (dx * right[0] + dz * right[1]) / away;
     source.connect(level).connect(rain.seats[Math.round(((side + 1) / 2) * (SEATS - 1))]!);

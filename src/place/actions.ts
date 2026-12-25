@@ -2,7 +2,7 @@ import { createActions } from 'koota';
 import type { Vec3 } from 'math';
 import { BoxCollider, MeshCollider } from '../physics/traits.ts';
 import { Transform } from '../spatial/traits.ts';
-import { HOUSE_BYTES, HOUSE_WALL, unpack, type PlaceMap } from './load.ts';
+import { HOUSE_BYTES, HOUSE_WALL, SHED_WALL, unpack, type PlaceMap } from './load.ts';
 import { Place } from './traits.ts';
 
 /** How far from the walk there is something to stand on, and to bump into. */
@@ -92,12 +92,14 @@ export const placeActions = createActions((world) => ({
         for (const side of [-1, 1]) solid.wall(edge(a, side), edge(b, side), RAIL_HEIGHT);
       }
     }
-    for (const line of place.fences) {
-      for (let i = 0; i < line.length - 1; i++) solid.wall(line[i]!, line[i + 1]!, FENCE_HEIGHT);
+    for (const { kind, points } of place.fences) {
+      const height = kind === 'rail' ? RAIL_HEIGHT : FENCE_HEIGHT;
+      for (let i = 0; i < points.length - 1; i++) solid.wall(points[i]!, points[i + 1]!, height);
     }
     const view = new DataView(place.houses);
     for (let at = 0; at < view.byteLength; at += HOUSE_BYTES * 3) {
-      if (view.getUint8(at + 6) !== HOUSE_WALL) continue;
+      const what = view.getUint8(at + 6);
+      if (what !== HOUSE_WALL && what !== SHED_WALL) continue;
       const [a, b, c] = [0, 1, 2].map((k) => {
         const from = at + k * HOUSE_BYTES;
         return unpack(

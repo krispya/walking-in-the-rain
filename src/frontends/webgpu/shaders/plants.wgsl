@@ -411,6 +411,10 @@ fn grassVertex(
   let near = smoothstep(-1.5, 0.05, inside);
   var tall = mix(0.24, 0.72, smoothstep(0.30, 0.72, patches)) * mix(0.65, 1.25, seed) * mix(1.0, 0.42, near);
   tall = mix(tall * mix(1.0, 1.22, step(0.62, hashCell(i.x + salt + 71, i.y + 13))), 0.075, lawn);
+  // Short on the edge of the bank, where the water shows over it
+  tall *= mix(1.0, 0.4, smoothstep(-3.9, -1.0, bed));
+  // and mown along a street
+  tall *= mix(1.0, 0.3, smoothstep(-3.6, -2.4, max(cover.y, cover.z)));
   let turn = hashCell(i.x + salt + 3, i.y + 5) * TAU;
   let lean = vec2f(cos(turn), sin(turn));
   let y0 = groundAt(root);

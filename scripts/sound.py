@@ -3,13 +3,12 @@
 Every recording is from Freesound and in the public domain (CC0), which asks for no credit. These are
 the previews that Freesound serves to anyone, kept in node_modules/.cache/sound.
 
-- pavement: 454143, rain medium on street pavement, by kyles
-- leaves: 584272, Rain on leaves, by SamsterBirdies
+- pavement: 200273, Rain light 2 (rural), by jmbphilmes
+- leaves: 615747, Tropical Rain - light in a forest with drop hitting the leaves, by nyoz
 - raincoat: 879684, Rain_Raincoat 3, by CAT-FOX_ALEX
-- hood: 575402, Rain on Umbrella (improved), by MWsfx
+- hood: 813698, Tapering Rain on Sunroom Roof, by NickTayloe
 - creek: 231536, Creek 06 (loop), by VKProduktion
-- car: 613963, single car drives by on a wet country road, by Garuda1982
-- path: 334519, boots on wet path, by cybergrrl
+- path: 455061, footsteps-wet-dirt-and-leaves, by audioninja001
 - paving: 205817, footsteps pavement street, by Yuval
 - grass: 760861, Walking through long grass and brush on wet ground, by Whats_T
 - bridge: 253090, Footsteps over Wooden Bridge, by OBXJohn
@@ -58,6 +57,12 @@ def above(x, hertz, order=2):
     return sosfiltfilt(butter(order, hertz, "highpass", fs=RATE, output="sos"), x, axis=0)
 
 
+def softened(x, hertz, share):
+    """Takes the edge off, by leaving only a share of what is above a pitch."""
+    low = sosfiltfilt(butter(1, hertz, "lowpass", fs=RATE, output="sos"), x, axis=0)
+    return low + (x - low) * share
+
+
 def level(x):
     return np.sqrt((x**2).mean())
 
@@ -80,9 +85,13 @@ def save(name, x, kilobits):
     print(f"{name}: {len(x) / RATE:.2f} s, {x.shape[1]} ch, {20 * np.log10(level(x)):.1f} dB, {path.stat().st_size // 1024} KB")
 
 
-def loop(name, number, uploader, channels, low, loudness, kilobits, trim=0.5):
+def loop(name, number, uploader, channels, low, loudness, kilobits, trim=0.5, since=0.0, is_mono=False):
     """The steadiest stretch, melted into itself, with a little more of it at either end."""
-    x = above(load(number, uploader, channels), low)[int(trim * RATE) : -int(trim * RATE)]
+    x = above(load(number, uploader, channels), low)[int((trim + since) * RATE) : -int(trim * RATE)]
+    if is_mono:
+        # Each ear hears another part of it, so that it is all round
+        half = len(x) // 2
+        x = np.stack([x[:half, 0], x[half : 2 * half, 0]], 1)
     long, fade, margin = (int(s * RATE) for s in (LOOP, FADE, MARGIN))
     beat = RATE // 2
     loud = np.array([level(x[i : i + beat]) for i in range(0, len(x) - beat, beat)])
@@ -97,9 +106,9 @@ def loop(name, number, uploader, channels, low, loudness, kilobits, trim=0.5):
     save(name, np.concatenate([y[-margin:], y, y[:margin]]), kilobits)
 
 
-def steps(name, number, uploader, low, gap, end=None):
+def steps(name, number, uploader, low, gap, end=None, soft=1.0):
     """The takes most like one another, each in a slot of its own, starting as the foot comes down."""
-    x = above(load(number, uploader, 1)[:, 0], low)
+    x = softened(above(load(number, uploader, 1)[:, 0], low), 900, soft)
     x = x[: int(end * RATE)] if end else x
     window = int(0.008 * RATE)
     envelope = np.sqrt(np.convolve(above(x, 300) ** 2, np.ones(window) / window, "same"))
@@ -131,26 +140,14 @@ def steps(name, number, uploader, low, gap, end=None):
     save(name, y[:, None], 80)
 
 
-def passing(name, number, uploader, before, after):
-    x = above(load(number, uploader, 1), 60)
-    beat = RATE // 5
-    loud = [level(x[i : i + beat]) for i in range(0, len(x) - beat, beat)]
-    peak = int(np.argmax(loud)) * beat
-    y = x[peak - int(before * RATE) : peak + int(after * RATE)].copy()
-    rise, fall = int(before * 0.7 * RATE), int(after * 0.7 * RATE)
-    y[:rise] *= np.linspace(0, 1, rise)[:, None] ** 2
-    y[-fall:] *= np.linspace(1, 0, fall)[:, None] ** 2
-    save(name, y * 0.7 / np.abs(y).max(), 64)
-
-
-loop("pavement", 454143, 612689, 2, 90, -23, 144)
-loop("leaves", 584272, 5487341, 2, 110, -23, 144)
+loop("pavement", 200273, 2322692, 2, 140, -29, 112, is_mono=True)
+loop("leaves", 615747, 2355118, 2, 160, -29, 128)
 loop("raincoat", 879684, 17675683, 1, 130, -29, 96, 0.9)
-loop("hood", 575402, 12956274, 2, 110, -23, 112, 2.0)
+# It has thinned out to single drops by then
+loop("hood", 813698, 11606594, 2, 150, -29, 112, since=135)
 loop("creek", 231536, 4034520, 1, 160, -23, 80)
-passing("car", 613963, 2061858, 6, 8)
-steps("path", 334519, 5875655, 90, 0.35)
+steps("path", 455061, 2699264, 60, 0.35, soft=0.3)
 steps("paving", 205817, 770707, 70, 0.35, 44)
-steps("grass", 760861, 8254017, 110, 0.35)
+steps("grass", 760861, 8254017, 110, 0.35, soft=0.4)
 steps("bridge", 253090, 3719168, 70, 0.40)
-steps("splash", 249911, 389377, 180, 0.40)
+steps("splash", 249911, 389377, 180, 0.40, soft=0.35)

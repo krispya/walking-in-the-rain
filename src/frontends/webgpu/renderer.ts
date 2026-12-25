@@ -7,6 +7,7 @@ import { Painting } from '../../painting/traits.ts';
 import { loadGrowth, type PlaceMap, type Survey } from '../../place/load.ts';
 import { Time } from '../../time/traits.ts';
 import { createBounce, type Bounce } from './bounce.ts';
+import { createCars, drawCars, writeCars, type Cars } from './cars.ts';
 import { FRAME_FLOATS, SUN_VIEWS, writeFrame } from './frame.ts';
 import { createGpu, drawFullscreen, type Gpu } from './gpu.ts';
 import { createMaps, loadTone, readAsset, readPlaceFile } from './maps.ts';
@@ -71,6 +72,7 @@ export type RendererContext = {
   bounce: Bounce;
   sideGroups: GPUBindGroup[];
   scenery: Scenery;
+  cars: Cars;
   buffers: { frame: GPUBuffer; prints: GPUBuffer; child: MeshBuffers };
   samplers: { linear: GPUSampler };
   targets: Targets | null;
@@ -222,6 +224,7 @@ export async function createRenderer(
       ],
     }),
     scenery,
+    cars: createCars(uploads),
     buffers,
     samplers: { linear: device.createSampler(smoothly) },
     targets: null,
@@ -270,7 +273,7 @@ export function drawFrame(renderer: RendererContext, world: World) {
   if (!view) return;
   const time = world.get(Time)!;
 
-  const { gpu, pipelines, buffers, quality, frameGroup, frameData, scenery } = renderer;
+  const { gpu, pipelines, buffers, quality, frameGroup, frameData, scenery, cars } = renderer;
   const { device, canvas } = gpu;
   const { width, height } = canvas;
   if (width === 0 || height === 0) return;
@@ -316,6 +319,7 @@ export function drawFrame(renderer: RendererContext, world: World) {
   });
   device.queue.writeBuffer(buffers.frame, 0, frameData);
   const prints = writePrints(renderer, world);
+  if (!isBlank) writeCars(device.queue, cars, world, view.position);
 
   const encoder = device.createCommandEncoder();
   const drawChild = (pass: GPURenderPassEncoder, pipeline: GPURenderPipeline) => {
@@ -339,6 +343,7 @@ export function drawFrame(renderer: RendererContext, world: World) {
     const at = SUN_VIEWS + i * 16;
     shade.setBindGroup(0, frameGroup);
     drawChild(shade, pipelines.shades[i]!.child);
+    drawCars(shade, pipelines.shades[i]!.car, cars);
     const sight = createSight(frameData.subarray(at, at + 16));
     drawScenery(shade, pipelines, scenery, sight, view.position, {
       shade: i,
@@ -377,6 +382,7 @@ export function drawFrame(renderer: RendererContext, world: World) {
   if (isBlank) {
     drawGround(scene, pipelines, scenery, sight, view.position, quality);
   } else {
+    drawCars(scene, pipelines.solids.car, cars);
     drawScenery(scene, pipelines, scenery, sight, view.position, quality);
     drawGrass(scene, pipelines, scenery, layGrass(device.queue, scenery, sight, view.position));
   }

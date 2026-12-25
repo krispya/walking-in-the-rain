@@ -1,6 +1,7 @@
 import { Global, R, system } from 'koota';
 import { Activity, Guidance, LookInput, MoveInput } from '../input/traits.ts';
 import { Painting } from '../painting/traits.ts';
+import type { PlaceMap } from '../place/load.ts';
 import { Place } from '../place/traits.ts';
 import { IsPlayer, Look } from '../player/traits.ts';
 import { Transform } from '../spatial/traits.ts';
@@ -19,7 +20,25 @@ const LOOK_AHEAD = 5;
 const LOOK_DOWN = -0.34;
 const LOOK_OUT = -0.035;
 
+/** How far the view leans toward the creek, in radians, and how near it has to be, in metres. */
+const GLANCE = 0.3;
+const GLANCE_REACH = 24;
+
 const wrap = (angle: number) => angle - Math.PI * 2 * Math.round(angle / (Math.PI * 2));
+
+/** Leans toward the creek where it runs close by, and not when it is straight ahead or underfoot. */
+function glanceAtCreek({ creek }: PlaceMap, x: number, z: number, yaw: number) {
+  let nearest = creek[0]!;
+  let away = Infinity;
+  for (const point of creek) {
+    const distance = Math.hypot(point[0] - x, point[2] - z);
+    if (distance < away) [nearest, away] = [point, distance];
+  }
+  const left = Math.sin(yaw) * (nearest[2] - z) - Math.cos(yaw) * (nearest[0] - x);
+  return (
+    GLANCE * Math.max(-1, Math.min(1, left / 9)) * Math.max(0, Math.min(1, (GLANCE_REACH - away) / 9))
+  );
+}
 
 /** Eases the view into a turn as well as out of it. Rates are in radians per second. */
 function turn(rate: number, error: number, limit: number, dt: number) {
@@ -71,7 +90,8 @@ export const stroll = system((world) => {
       guidance.z = dz * stride;
 
       const drift = 0.2 * Math.sin(elapsed * 0.085) * color;
-      const yaw = place.yawAt(along + LOOK_AHEAD, 4) + drift;
+      const ahead = place.yawAt(along + LOOK_AHEAD, 4);
+      const yaw = ahead + drift + glanceAtCreek(place, x, z, ahead) * color;
       const pitch =
         LOOK_DOWN + (LOOK_OUT - LOOK_DOWN) * color + 0.025 * Math.sin(elapsed * 0.11) * color;
       idle.yawRate = turn(idle.yawRate, wrap(yaw - look.yaw), 0.6, delta);

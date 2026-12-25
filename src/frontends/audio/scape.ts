@@ -1,3 +1,4 @@
+import type { Entity } from 'koota';
 import type { PlaceMap } from '../../place/load.ts';
 import { ease, makeFilter, makeGain, type Desk } from './rig.ts';
 
@@ -7,21 +8,13 @@ const PALM_REACH = 9;
 /** Points of the creek between the two places it is heard from. */
 const CREEK_SPREAD = 7;
 
-/** No car is drawn, so one is only ever heard on a street that is out of sight. */
-const CAR_NEAREST = 45;
-const CAR_FURTHEST = 170;
+/** Cars heard at once, the nearest of them, and how far off, in metres. */
+const CARS = 3;
+const CAR_REACH = 130;
+/** Metres per second at which its tires are as loud as they get. */
 const CAR_SPEED = 13;
-/** Seconds into the recording that the car is nearest, and that it lasts. */
-const CAR_PEAK = 6;
-const CAR_LENGTH = 14;
 
 export type Scape = ReturnType<typeof createScape>;
-type Pass = {
-  panner: PannerNode;
-  from: [x: number, z: number];
-  run: [x: number, z: number];
-  at: number;
-};
 
 function makePanner(context: BaseAudioContext, near: number, rolloff: number) {
   const panner = context.createPanner();
@@ -62,7 +55,24 @@ export function createScape({ context, world, hiss }: Desk) {
     .connect(world);
   air.start();
 
-  return { creek, wind, rustle, fronds, pass: undefined as Pass | undefined, nextCar: 0 };
+  // Tires on a wet road: a soft wash of noise, over the low hum of the car itself
+  const cars = Array.from({ length: CARS }, (_, i) => {
+    const source = context.createBufferSource();
+    source.buffer = hiss;
+    source.loop = true;
+    source.playbackRate.value = 0.9 + 0.07 * i;
+    const wash = makeFilter(context, 'bandpass', 900, 0.5);
+    const hum = makeFilter(context, 'lowpass', 130);
+    const level = makeGain(context);
+    const panner = makePanner(context, 7, 1.25);
+    source.connect(wash).connect(level);
+    source.connect(hum).connect(makeGain(context, 0.7)).connect(level);
+    level.connect(panner).connect(world);
+    source.start(0, i * 2.3);
+    return { panner, wash, level, car: undefined as Entity | undefined };
+  });
+
+  return { creek, wind, rustle, fronds, cars };
 }
 
 const place3d = (panner: PannerNode, x: number, y: number, z: number, now: number) => {
@@ -91,7 +101,7 @@ export function hearCreek(
     const at = nearest + (i === 0 ? -1 : 1) * CREEK_SPREAD;
     const [cx, cy, cz] = creek[Math.min(creek.length - 1, Math.max(0, at))]!;
     place3d(panner, cx, cy, cz, now);
-    ease(level.gain, 1.5 * color * Math.max(0, 1 - away / CREEK_REACH), now, 0.4);
+    ease(level.gain, 0.8 * color * Math.max(0, 1 - away / CREEK_REACH), now, 0.4);
   }
 }
 
@@ -105,66 +115,47 @@ export function hearWind(
   const strength = gust * gust * color;
   let near = 0;
   for (const [px, , pz] of palms) near += Math.exp(-Math.hypot(px - x, pz - z) / PALM_REACH);
-  ease(scape.wind.gain, 0.05 * color + 0.8 * strength, now, 0.35);
-  ease(scape.rustle.gain, 0.24 * strength * canopy, now, 0.25);
-  ease(scape.fronds.gain, 0.2 * strength * Math.min(1, near), now, 0.18);
+  ease(scape.wind.gain, 0.03 * color + 0.3 * strength, now, 0.35);
+  ease(scape.rustle.gain, 0.09 * strength * canopy, now, 0.25);
+  ease(scape.fronds.gain, 0.09 * strength * Math.min(1, near), now, 0.18);
 }
 
-/** Every so often a car goes by on wet asphalt, a street or two away. */
+/** A car that can be heard: where it is, and its speed in metres per second. */
+export type Passing = { car: Entity; x: number; y: number; z: number; speed: number };
+
+/** Follows the nearest cars, each with a voice of its own for as long as it is one of them. */
 export function hearCars(
-  { context, samples, world, scape }: Desk & { scape: Scape },
-  { streets }: PlaceMap,
+  { context, scape }: Desk & { scape: Scape },
+  passing: Passing[],
   x: number,
   z: number,
   color: number
 ) {
   const now = context.currentTime;
-  const { pass } = scape;
-  if (pass) {
-    const since = now - pass.at - CAR_PEAK;
-    place3d(
-      pass.panner,
-      pass.from[0] + pass.run[0] * since,
-      1,
-      pass.from[1] + pass.run[1] * since,
-      now
-    );
-    if (since > CAR_LENGTH - CAR_PEAK) scape.pass = undefined;
-    return;
+  const away = (one: Passing) => Math.hypot(one.x - x, one.z - z);
+  const near = passing
+    .filter((one) => away(one) < CAR_REACH)
+    .sort((a, b) => away(a) - away(b))
+    .slice(0, CARS);
+  const waiting = near.filter(({ car }) => !scape.cars.some((voice) => voice.car === car));
+  for (const voice of scape.cars) {
+    const one = near.find(({ car }) => car === voice.car);
+    if (one) {
+      place3d(voice.panner, one.x, one.y + 0.4, one.z, now);
+      const pace = Math.min(1, one.speed / CAR_SPEED);
+      ease(voice.level.gain, 0.2 * color * (0.06 + 0.94 * pace ** 1.6), now, 0.3);
+      ease(voice.wash.frequency, 420 + 620 * pace, now, 0.3);
+      continue;
+    }
+    ease(voice.level.gain, 0, now, 0.15);
+    // Another takes the voice over once it has died away, and starts from where it is
+    voice.car = undefined;
+    if (voice.level.gain.value > 0.002) continue;
+    const next = waiting.shift();
+    if (!next) continue;
+    voice.car = next.car;
+    voice.panner.positionX.value = next.x;
+    voice.panner.positionY.value = next.y + 0.4;
+    voice.panner.positionZ.value = next.z;
   }
-  scape.nextCar ||= now + 6 + Math.random() * 8;
-  if (now < scape.nextCar || color < 0.5 || !samples.car) return;
-  scape.nextCar = now + 24 + Math.random() * 34;
-
-  // The nearest it comes on each street, where that is out of sight
-  const passes = streets.flatMap(({ points }) =>
-    points.slice(1).map((b, i) => {
-      const a = points[i]!;
-      return { a, b, away: Math.hypot(a[0] - x, a[1] - z) };
-    })
-  );
-  const heard = passes.filter(({ away }) => away > CAR_NEAREST && away < CAR_FURTHEST);
-  if (!heard.length) return;
-  const { a, b, away } = heard.reduce((best, one) => (one.away < best.away ? one : best));
-  const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-  const speed = (Math.random() < 0.5 ? CAR_SPEED : -CAR_SPEED) / length;
-
-  const source = context.createBufferSource();
-  source.buffer = samples.car;
-  source.playbackRate.value = 0.94 + Math.random() * 0.1;
-  const panner = makePanner(context, CAR_NEAREST, 0.8);
-  // The air and the houses between take the edge off it
-  const far = makeFilter(context, 'lowpass', 90000 / away);
-  source.connect(far).connect(makeGain(context, 0.75)).connect(panner).connect(world);
-  panner.positionX.value = a[0];
-  panner.positionY.value = 1;
-  panner.positionZ.value = a[1];
-  source.start(now);
-  source.onended = () => panner.disconnect();
-  scape.pass = {
-    panner,
-    from: [a[0], a[1]],
-    run: [(b[0] - a[0]) * speed, (b[1] - a[1]) * speed],
-    at: now,
-  };
 }
