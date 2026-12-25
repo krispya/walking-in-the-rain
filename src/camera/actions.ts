@@ -4,6 +4,7 @@ import { quat } from 'math';
 import { BALANCE } from './config.ts';
 import {
   Boom,
+  BoomState,
   Following,
   IsActive,
   Lag,
@@ -30,6 +31,7 @@ export const cameraActions = createActions((world) => ({
       LagState,
       Turn({ damping: 0.32 }),
       Boom,
+      BoomState,
       Lens({ fov: 40, near: 0.1, far: 900 }),
       LensState,
       Following(target)

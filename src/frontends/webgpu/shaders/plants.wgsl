@@ -16,11 +16,15 @@ struct PlantOut {
   @location(6) @interpolate(flat) leaf: vec2f,
 };
 
+// In place of a width, for the needles of a cedar and those of a she-oak. See sprigAt.
+const SPRAY = 0.96;
+const TASSEL = 0.03;
+
 struct Foliage {
   // Two colors a tree can be between
   one: vec3f,
   two: vec3f,
-  // How long a leaf is next to its clump, and how wide next to its length
+  // How long a leaf is next to its clump, and how wide next to its length. Needles are SPRAY or TASSEL
   long: f32,
   wide: f32,
   // How far it hangs, how flat it lies, and how much of the crown it leaves bare
@@ -47,9 +51,9 @@ fn foliage(kind: u32) -> Foliage {
     // Walnut
     case 6u: { return Foliage(srgb(0.64, 0.57, 0.19), srgb(0.49, 0.50, 0.20), 0.36, 0.34, 0.50, 0.0, 0.20); }
     // Deodar cedar: blue-green sprays, level, with their tips hanging
-    case 7u: { return Foliage(srgb(0.17, 0.30, 0.27), srgb(0.31, 0.43, 0.37), 0.47, 0.22, 0.35, 0.8, 0.0); }
+    case 7u: { return Foliage(srgb(0.15, 0.27, 0.22), srgb(0.29, 0.41, 0.30), 0.56, SPRAY, 0.55, 0.7, 0.0); }
     // Redwood
-    case 8u: { return Foliage(srgb(0.17, 0.27, 0.15), srgb(0.30, 0.37, 0.19), 0.40, 0.25, 0.40, 0.6, 0.0); }
+    case 8u: { return Foliage(srgb(0.17, 0.27, 0.15), srgb(0.30, 0.37, 0.19), 0.46, SPRAY, 0.40, 0.6, 0.0); }
     // Whatever grows in a yard
     case 9u: { return Foliage(srgb(0.24, 0.37, 0.17), srgb(0.47, 0.50, 0.20), 0.29, 0.58, 0.20, 0.1, 0.05); }
     // Chinese pistache, the reddest thing in town
@@ -62,6 +66,10 @@ fn foliage(kind: u32) -> Foliage {
     case 13u: { return Foliage(srgb(0.68, 0.47, 0.24), srgb(0.76, 0.58, 0.31), 0.44, 0.11, 0.40, 0.0, 0.10); }
     // Elder
     case 14u: { return Foliage(srgb(0.45, 0.50, 0.24), srgb(0.62, 0.57, 0.26), 0.31, 0.38, 0.40, 0.0, 0.20); }
+    // Italian cypress: dark, dense and upright
+    case 16u: { return Foliage(srgb(0.13, 0.24, 0.13), srgb(0.22, 0.33, 0.17), 0.30, 0.20, -0.9, 0.0, 0.0); }
+    // She-oak: olive needles as fine as hair, hanging
+    case 17u: { return Foliage(srgb(0.27, 0.32, 0.18), srgb(0.45, 0.47, 0.25), 0.58, TASSEL, 1.30, 0.0, 0.0); }
     default: { return Foliage(srgb(0.20, 0.33, 0.17), srgb(0.33, 0.43, 0.20), 0.21, 0.62, 0.00, 0.0, 0.0); }
   }
 }
@@ -180,7 +188,7 @@ fn leafVertex(
   let own = hash1(tree * 131u + 7u);
   var color = mix(looks.one, looks.two, saturate(0.15 + 0.7 * own + (s.y) * 0.6 + 0.25 * (state.y - 0.5)));
   color *= mix(0.80, 1.22, s.z + 0.5) * mix(0.9, 1.1, hash1(tree * 131u + 8u));
-  out.color = vec4f(color, select(0.62, 0.22, kind == 7u || kind == 8u || kind == 0u));
+  out.color = vec4f(color, select(select(0.62, 0.36, kind == 17u), 0.22, kind == 7u || kind == 8u || kind == 0u || kind == 16u));
   out.id = 8.0 + f32(kind) * 1.3 + own * 3.0;
   out.sprig = vec2f(square.x, square.y * 0.9);
   out.leaf = vec2f(looks.wide, seed);
@@ -199,7 +207,15 @@ fn plantFragment(in: PlantOut) -> SceneOut {
     // Bark, in ridges up and down, or on a sycamore in patches where it has flaked away
     let p = in.world;
     let round = atan2(in.normal.z, in.normal.x);
-    let ridges = noise(vec2f(round * 5.0, dot(p, vec3f(1.1, 1.6, 1.3))));
+    var ridges = noise(vec2f(round * 5.0, dot(p, vec3f(1.1, 1.6, 1.3))));
+    if (in.leaf.x == 7.0 || in.leaf.x == 8.0 || in.leaf.x == 17.0) {
+      // Long plates with deep cracks between them, as a few strokes of a dry brush would have it
+      let girth = select(0.10, 0.42, in.leaf.y > 0.15);
+      let at = vec2f(round * girth, p.y * 0.42 + 0.3 * noise(vec2f(round * girth * 5.0, p.y * 1.3)));
+      let plates = noise(at * vec2f(13.0, 2.6)) * 0.65 + noise(at * vec2f(31.0, 5.0) + 7.0) * 0.35;
+      ridges = 0.46 * smoothstep(0.34, 0.42, plates) + 0.54 * smoothstep(0.52, 0.62, plates);
+      it.color *= mix(vec3f(0.86, 0.90, 1.06), vec3f(1.04, 1.0, 0.95), ridges);
+    }
     let patches = smoothstep(0.50, 0.56, cloudy(vec2f(p.x + p.z, p.y) * 3.4 + round * 0.6));
     it.wander = ridges;
     it.color *= select(mix(0.72, 1.18, ridges), mix(1.08, 0.55, patches), in.leaf.x == 2.0);
@@ -304,7 +320,7 @@ fn limbVertex(
   let finest = finestLimb(awayFrom(a));
   let stays = select(1.0, smoothstep(finest * 0.8, finest * 1.3, f32(foot.w) / 8192.0), finest > 0.0);
   let radius = mix(f32(foot.w), f32(tip.w), end) / 8192.0 * stays * clearOfLimb(a, b);
-  let knot = 1.0 + 0.16 * (noise(vec2f(angle * 2.0, at.y * 1.7 + a.x)) - 0.5);
+  let knot = 1.0 + 0.16 * (noise(vec2f(angle * 2.0, at.y * 1.7 + at.x * 0.4)) - 0.5);
   let p = at + out_ * radius * knot + windAt(at) * 0.02 * end;
   var out: PlantOut;
   out.world = p;
@@ -315,10 +331,12 @@ fn limbVertex(
   // Sycamore is pale and patched, and cedar and redwood are warm
   if (kind == 2u) { bark = srgb(0.66, 0.59, 0.48); }
   if (kind == 3u || kind == 5u) { bark = srgb(0.47, 0.42, 0.37); }
-  if (kind == 7u || kind == 8u) { bark = srgb(0.37, 0.25, 0.19); }
+  if (kind == 7u) { bark = srgb(0.31, 0.26, 0.23); }
+  if (kind == 8u) { bark = srgb(0.40, 0.26, 0.19); }
+  if (kind == 17u) { bark = srgb(0.54, 0.49, 0.43); }
   out.color = vec4f(bark * mix(0.8, 1.15, noise(vec2f(angle * 4.0, at.y * 5.0))), 0.0);
   out.id = 36.0;
-  out.leaf = vec2f(f32(kind), 0.0);
+  out.leaf = vec2f(f32(kind), f32(foot.w) / 8192.0);
   return out;
 }
 

@@ -1,14 +1,16 @@
 import { createActions } from 'koota';
 import type { Vec3 } from 'math';
-import { BoxCollider, MeshCollider } from '../physics/traits.ts';
+import { BlocksView, BoxCollider, MeshCollider } from '../physics/traits.ts';
 import { Transform } from '../spatial/traits.ts';
-import { HOUSE_BYTES, HOUSE_WALL, SHED_WALL, unpack, type PlaceMap } from './load.ts';
+import { WALLS, type PlaceMap } from './load.ts';
 import { Place } from './traits.ts';
 
 /** How far from the walk there is something to stand on, and to bump into. */
 export const SOLID_REACH = 18;
 const FENCE_HEIGHT = 1.85;
 const RAIL_HEIGHT = 1.2;
+/** Half as wide and half as high as a hydrant. */
+const HYDRANT: Vec3 = [0.12, 0.38, 0.12];
 
 /** Gathers triangles that stop a body from either side. */
 function createSolid() {
@@ -78,6 +80,8 @@ export const placeActions = createActions((world) => ({
     world.spawn(MeshCollider(layGround(place)));
 
     const solid = createSolid();
+    // What a camera can look over is kept apart from what it cannot
+    const high = createSolid();
     const isNear = (x: number, z: number) => place.nearest(x, z).across < SOLID_REACH;
     for (const { kind, points, width } of place.decks) {
       if (kind !== 'foot') continue;
@@ -93,26 +97,23 @@ export const placeActions = createActions((world) => ({
       }
     }
     for (const { kind, points } of place.fences) {
-      const height = kind === 'rail' ? RAIL_HEIGHT : FENCE_HEIGHT;
-      for (let i = 0; i < points.length - 1; i++) solid.wall(points[i]!, points[i + 1]!, height);
+      const [side, height] = kind === 'rail' ? [solid, RAIL_HEIGHT] : [high, FENCE_HEIGHT];
+      for (let i = 0; i < points.length - 1; i++) side.wall(points[i]!, points[i + 1]!, height);
     }
-    const view = new DataView(place.houses);
-    for (let at = 0; at < view.byteLength; at += HOUSE_BYTES * 3) {
-      const what = view.getUint8(at + 6);
-      if (what !== HOUSE_WALL && what !== SHED_WALL) continue;
-      const [a, b, c] = [0, 1, 2].map((k) => {
-        const from = at + k * HOUSE_BYTES;
-        return unpack(
-          place.area,
-          view.getUint16(from, true),
-          view.getUint16(from + 2, true),
-          view.getUint16(from + 4, true)
-        );
-      }) as [Vec3, Vec3, Vec3];
-      if (isNear(a[0], a[2])) solid.triangle(a, b, c);
+    for (const { kind, corners } of place.houses) {
+      if (!WALLS.has(kind)) continue;
+      const [a, b, c] = corners;
+      if (isNear(a[0], a[2])) high.triangle(a, b, c);
     }
     world.spawn(MeshCollider(solid.build()));
+    world.spawn(BlocksView, MeshCollider(high.build()));
 
+    for (const [x, z] of place.hydrants) {
+      world.spawn(
+        Transform({ position: [x, place.groundHeight(x, z) + HYDRANT[1], z] }),
+        BoxCollider({ halfExtents: HYDRANT })
+      );
+    }
     for (const [x, z, radius] of place.trunks) {
       const { across } = place.nearest(x, z);
       // Some lean over the path, and what the lidar took for the middle of the tree is in the way

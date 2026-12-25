@@ -13,6 +13,9 @@ export const DynamicCollider = trait(required<DynamicShape>());
 /** Triangles that block movement, in world space: uneven ground. Three numbers per point, three points per triangle. */
 export const MeshCollider = trait(required<{ positions: Float32Array; indices: Uint32Array }>());
 
+/** Too high to see over: a camera stays on the near side of it. */
+export const BlocksView = trait();
+
 /** The body in the physics world that stands for this entity. Added and removed by this domain. */
 export const RigidBody = trait({ id: 0 });
 

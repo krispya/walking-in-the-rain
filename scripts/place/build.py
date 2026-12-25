@@ -21,15 +21,23 @@ import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage as nd
 from scipy.spatial import Delaunay, cKDTree
-from shapely import contains_xy
-from shapely.geometry import LineString, Point, Polygon
-from shapely.ops import linemerge
+from shapely import STRtree, contains_xy, prepare
+from shapely import points as points_at
+from shapely.geometry import LineString, MultiPoint, Point, Polygon, box
+from shapely.ops import linemerge, unary_union
 from skimage.feature import peak_local_max
 from skimage.measure import find_contours
 from skimage.segmentation import watershed
 
 sys.path.insert(0, str(Path(__file__).parent))
+import arroyo  # noqa: E402
+import cedar_grove  # noqa: E402
+import flat_top  # noqa: E402
+import peppertree  # noqa: E402
+import roofs  # noqa: E402
 import survey  # noqa: E402
+import west_side  # noqa: E402
+from parts import Parts  # noqa: E402
 
 OUT = Path(__file__).resolve().parents[2] / "public/assets/place"
 OUT.mkdir(parents=True, exist_ok=True)
@@ -43,7 +51,7 @@ rng = np.random.default_rng(7)
 
 # In step with SPECIES in src/place/species.ts
 SPECIES = ["liveOak", "valleyOak", "sycamore", "cottonwood", "willow", "buckeye", "walnut", "cedar", "redwood",
-           "garden", "pistache", "coyoteBrush", "muleFat", "tamarisk", "elder", "hedge"]
+           "garden", "pistache", "coyoteBrush", "muleFat", "tamarisk", "elder", "hedge", "cypress", "sheoak"]
 KIND = {name: i for i, name in enumerate(SPECIES)}
 
 # The walk, along the ways on the street map, moved onto the middle of the track in the photograph
@@ -52,9 +60,9 @@ ROUTE = [
     (-317, -86.6), (-297, -90), (-278, -93.5), (-250, -92.8), (-222, -91), (-200, -89.5), (-178, -89.5), (-160, -92),
     (-140, -94), (-120, -94), (-100, -91.5), (-82, -85.8), (-60, -83.5), (-40, -81), (-25, -77.5), (-12.5, -74.8),
     (5, -71.3), (17.2, -69.6), (25, -73), (31.5, -77), (34.9, -75.4), (35.3, -70.5), (34.4, -64), (32.7, -56.7), (31, -49.4), (29.3, -42),
-    (27.6, -34.7), (26.2, -30), (25.6, -26.5), (26.2, -22.5), (26.6, -17), (25.8, -12.2), (28.4, -10.2), (36.5, -7.6), (40, -4.2),
-    (36.8, 9), (34.9, 21), (34.0, 42), (33.4, 52), (33.4, 62), (33.7, 74), (33.6, 115), (35.6, 120.8), (41, 122.6),
-    (66, 123.1), (74, 125.5), (88, 131), (108, 141), (125.7, 150.5), (147, 178.5), (169.0, 207.0)]
+    (27.6, -34.7), (26.2, -30), (25.6, -26.5), (26.2, -22.5), (26.6, -17), (25.8, -12.2), (28.4, -10.2), (37, -7.2), (41.2, -4.0),
+    (40.0, 0.5), (37.8, 7), (36.3, 14), (35.7, 22), (35.3, 30), (35.2, 42), (34.9, 58), (34.9, 70), (34.75, 78), (34.75, 111), (35.4, 116.5), (38.5, 120.2),
+    (46, 121.0), (58, 121.5), (67, 122.3), (76, 126.2), (88, 131), (108, 141), (125.7, 150.5), (147, 178.5), (169.0, 207.0)]
 
 
 # The footbridge, from one end to the other as the lidar has it, how wide it is and how far it rises between
@@ -120,7 +128,7 @@ buildings = [(i, t, p) for i, t, p in buildings if p.geom_type == "Polygon" and 
              WEST < p.centroid.x < EAST and SOUTH < p.centroid.y < NORTH]
 
 
-def drawn(shapes, big=2):
+def drawn(shapes, big=4):
     """Which cells some shapes cover."""
     image = Image.new("L", (COLS * big, ROWS * big))
     pen = ImageDraw.Draw(image)
@@ -128,9 +136,10 @@ def drawn(shapes, big=2):
         for part in getattr(shape, "geoms", [shape]):
             if part.is_empty:
                 continue
-            pen.polygon([((a - WEST) / CELL * big, (NORTH - b) / CELL * big) for a, b in part.exterior.coords], fill=255)
+            # A dot of the picture is named by its middle
+            pen.polygon([((a - WEST) / CELL * big - 0.5, (NORTH - b) / CELL * big - 0.5) for a, b in part.exterior.coords], fill=255)
             for hole in part.interiors:
-                pen.polygon([((a - WEST) / CELL * big, (NORTH - b) / CELL * big) for a, b in hole.coords], fill=0)
+                pen.polygon([((a - WEST) / CELL * big - 0.5, (NORTH - b) / CELL * big - 0.5) for a, b in hole.coords], fill=0)
     return np.asarray(image.resize((COLS, ROWS), Image.BOX)) > 127
 
 
@@ -138,6 +147,7 @@ def drawn(shapes, big=2):
 
 named = lambda name: [p for _, t, p in ways if t.get("name") == name and "highway" in t]
 WIDTHS = {"Arroyo Road": 14.6, "South L Street": 14.6, "College Avenue": 12.5, "Robertson Park Road": 9}
+beyond = lambda shape: shape.difference(arroyo.MEASURED)
 roads, walks, trails = [], [], []
 for i, t, p in ways:
     way = t.get("highway")
@@ -145,12 +155,14 @@ for i, t, p in ways:
         continue
     line = LineString(p)
     if way in ("residential", "tertiary", "secondary", "unclassified"):
+        if t.get("bridge"):
+            continue
         wide = WIDTHS.get(t.get("name"), 10.6)
-        roads.append(line.buffer(wide / 2))
+        roads.append(beyond(line.buffer(wide / 2)))
         if way == "residential":
-            walks.append(line.buffer(wide / 2 + 1.5))
+            walks.append(beyond(line.buffer(wide / 2 + 1.5)))
     elif way == "service":
-        roads.append(line.buffer(2.9))
+        roads.append(beyond(line.buffer(2.9)))
     elif t.get("footway") == "crossing":
         continue
     elif t.get("bridge"):
@@ -158,27 +170,42 @@ for i, t, p in ways:
     elif way == "cycleway":
         roads.append(line.buffer(1.45))
     elif way == "footway":
-        walks.append(line.buffer(0.85))
+        walks.append(beyond(line.buffer(0.85)))
     elif way == "path":
         trails.append(line.buffer(1.0))
 for i, t, p in ways:
     if t.get("amenity") == "parking" and len(p) > 3 and near(p, 200):
-        roads.append(Polygon(p).buffer(0))
+        roads.append(beyond(Polygon(p).buffer(0)))
+roads += arroyo.ASPHALT
+walks += arroyo.CONCRETE
 # The track is wide enough for a truck as far as the trees, and then a path
 for a, b in zip(route[:395], route[1:396]):
     trails.append(LineString([a, b]).buffer(1.75 - 0.65 * min(1, max(0, (a[0] + 330) / 40))))
 for a, b in zip(route[395:], route[396:]):
     if a[1] < -30 and not FOOTBRIDGE[0][1] < a[1] < FOOTBRIDGE[1][1]:
         trails.append(LineString([a, b]).buffer(0.95))
-curb = drawn(roads)
-walk = drawn(walks) & ~curb
-trail = drawn(trails) & ~curb & ~walk
+trails += arroyo.DIRT
+roads = unary_union(roads)
+walks = unary_union(walks).difference(roads)
+trails = unary_union(trails).difference(unary_union([roads, walks]))
+curb, walk, trail = drawn([roads]), drawn([walks]), drawn([trails])
 
 
-def edge(mask, reach=4.0):
-    """How far each cell is inside the edge of a mask, or outside it, as a byte."""
-    inside = nd.distance_transform_edt(mask) - nd.distance_transform_edt(~mask)
-    return ((nd.gaussian_filter(inside, 0.8) * CELL / reach * 0.5 + 0.5).clip(0, 1) * 255).astype(np.uint8)
+def edge(mask, shape=None, reach=4.0):
+    """How far each cell is inside the edge of a mask, or outside it, as a byte. Near a shape it is exact."""
+    inside = nd.gaussian_filter(nd.distance_transform_edt(mask) - nd.distance_transform_edt(~mask), 0.8) * CELL
+    if shape:
+        close = np.abs(inside) < 1.5
+        rr, cc = np.nonzero(close)
+        px, py = WEST + (cc + 0.5) * CELL, NORTH - (rr + 0.5) * CELL
+        rings = [ring for part in getattr(shape, "geoms", [shape]) for ring in (part.exterior, *part.interiors)]
+        sides = [LineString(pair) for ring in rings for pair in zip(ring.coords, ring.coords[1:])]
+        away = np.full(len(px), 9.0)
+        (at, _), away_at = STRtree(sides).query_nearest(points_at(px, py), return_distance=True, all_matches=False)
+        away[at] = away_at
+        prepare(shape)
+        inside[close] = np.where(contains_xy(shape, px, py), away, -away)
+    return ((inside / reach * 0.5 + 0.5).clip(0, 1) * 255).astype(np.uint8)
 
 
 # The creek, moved from where the map has it down into the lowest of the bed
@@ -270,6 +297,10 @@ for p, yy, xx in shells:
         roof[grown] = np.maximum(roof[grown], np.percentile(ceiling[yy, xx], 70))
 over_roof = tall > roof[row, col] + 1.3
 plant = up & (leafy[row, col] > 0.22) & (~solid[row, col] | over_roof) & (from_route[row, col] < 230)
+# No leaves grow on the spire of the church
+plant &= ~contains_xy(cedar_grove.SPIRE, x, y)
+for shape, below in arroyo.CLEARED:
+    plant &= ~((tall < below) & contains_xy(shape, x, y))
 # The palms at the church: a row either side of each drive, read off the lidar, where every head is a
 # round top about eight metres across
 PALMS = [
@@ -277,7 +308,7 @@ PALMS = [
     (47.2, 201.9), (51.8, 195.3), (55.3, 190.2), (59.3, 184.7), (62.8, 179.2), (65.8, 173.4), (69.4, 168.8), (73.7, 164.5), (81.0, 159.5),
     (159.3, 202.7), (155.2, 197.3), (151.8, 191.2), (147.5, 185.8), (144.2, 180.3), (141.3, 175.6), (137.3, 170.3), (132.6, 164.3), (126.8, 160.3),
     (178.8, 206.4), (174.8, 200.3), (171.3, 192.8), (166.9, 189.2), (163.3, 184.2), (160.3, 179.2), (155.9, 173.2), (151.8, 166.7), (147.3, 161.3), (144.3, 155.8),
-]
+    *arroyo.PALMS]
 canopy = np.zeros(ROWS * COLS, np.float32)
 np.maximum.at(canopy, flat[plant], tall[plant])
 canopy = canopy.reshape(ROWS, COLS)
@@ -294,6 +325,9 @@ near_palm, which = palm_tree.query(np.stack([x[plant], y[plant]], 1), distance_u
 reach = np.array([p[3] for p in palms] + [0.0])[which]
 # Near the trunk all of it is palm. Further out only the ends of the fronds are, up at the top.
 kept = ~((tall[plant] < reach + 0.9) & ((near_palm < 4.9) | (near_palm < 6.6) & (tall[plant] > reach - 7)))
+# and nor is the head of a lamp a leaf
+for a, b, high, _ in arroyo.LAMPS:
+    kept &= ~((np.hypot(x[plant] - a, y[plant] - b) < 1.6) & (tall[plant] > high - 1.6))
 index = np.flatnonzero(plant)[kept]
 canopy = np.zeros(ROWS * COLS, np.float32)
 np.maximum.at(canopy, flat[index], tall[index])
@@ -330,6 +364,12 @@ for (i, j), h in sorted(saddles.items(), key=lambda s: -s[1]):
         i, j = (i, j) if tops[i] >= tops[j] else (j, i)
         parent[j] = i
 label = np.array([root(k) for k in range(len(parent))])[label]
+# A cypress is a spike, often in the middle of some wider crown, and gets a number after all the others
+for k, (a, b, wide, _) in enumerate(arroyo.CYPRESSES):
+    r, c = cells(a, b)
+    rr, cc = np.mgrid[r - 5:r + 6, c - 5:c + 6]
+    round_it = np.hypot(rr - r, cc - c) * CELL <= wide
+    label[rr[round_it], cc[round_it]] = np.where(canopy[rr[round_it], cc[round_it]] > 0.5, len(parent) + k, 0)
 
 bright = rgb.mean(-1)
 seen = [(name, p) for name, p in survey.sightings()]
@@ -346,6 +386,7 @@ wild = drawn([Polygon([(-560, -100), (-380, -100), (-343, -100), (-185, -98), (-
 park = drawn([Polygon([(-560, -99), (-345, -99), (-345, -230), (-560, -230)])])
 church = drawn([Polygon([(36, 100), (36, 210), (185, 212), (200, 100), (70, 86)])])
 mown = drawn([Polygon(p).buffer(0) for p in MOWN])
+town = drawn([arroyo.TOWN])
 for k in ids:
     s = slices[k - 1]
     m = label[s] == k
@@ -367,7 +408,9 @@ for k in ids:
     ndvi, light = float(np.median(green[s][m])), float(np.median(bright[s][m]))
     creek = float(from_creek[rr, cc])
     draw = (math.sin(cx * 12.9898 + cy * 78.233) * 43758.5453) % 1
-    if church[rr, cc] and H > 13 and dome < 0.5:
+    if k >= len(parent):
+        name = "cypress"
+    elif church[rr, cc] and H > 13 and dome < 0.5:
         name = "cedar"
     elif H > 14 and dome < 0.42 and R < 0.24 * H and not wild[rr, cc]:
         name = "redwood"
@@ -382,6 +425,8 @@ for k in ids:
             name = "valleyOak" if light > 0.36 or H > 13 and draw < 0.6 else "liveOak"
     elif H < 2.8:
         name = "hedge"
+    elif town[rr, cc]:
+        name = "garden"
     else:
         name = "pistache" if draw < 0.14 else "liveOak" if draw < 0.34 and H > 6 else "garden"
     trees[int(k)] = dict(x=cx, y=cy, H=H, R=R, name=name, away=float(from_route[rr, cc]), seen=False)
@@ -394,6 +439,16 @@ for name, p in seen:
     d, k = min(close)
     if d < 9 and not trees[k]["seen"]:
         trees[k].update(name=species, seen=True)
+# and what was looked at one by one beats that
+nearest_tree = lambda a, b: min((math.hypot(t["x"] - a, t["y"] - b), k) for k, t in trees.items() if t["name"] != "cypress" and t["H"] > 2.8)
+for name, a, b, *trunk in arroyo.TREES:
+    d, k = nearest_tree(a, b)
+    if d > 4:
+        print("no", name, "within 4 m of", (a, b), "but one at", round(d, 1))
+        continue
+    trees[k]["name"] = name
+    if trunk:
+        trees[k].update(x=float(trunk[0]), y=float(trunk[1]))
 tally = {}
 for t in trees.values():
     if t["away"] < 60:
@@ -426,7 +481,87 @@ for near_edge, far_edge, size in ((0, 40, 0.8), (40, 95, 1.35), (95, 230, 2.7)):
     r, c = cells(px, py)
     belongs = label[r, c]
     clumps.append(np.c_[px, py, ph + ground[r, c], normal, np.exp(-0.28 * np.maximum(0, above[shown] - size)), np.full(len(px), size), belongs, ph])
+# A cypress is too thin for the lidar to have struck much of it, so its leaves go round it by hand
+spires = np.array([k for k, t in trees.items() if t["name"] == "cypress"])
+clumps = [c[~np.isin(c[:, 8], spires)] for c in clumps]
+for k in spires:
+    a, b, wide, high = arroyo.CYPRESSES[k - len(parent)]
+    t, base = trees[k], float(height_at(a, b))
+    t.update(x=a, y=b, H=high or t["H"])
+    for up_it in np.arange(0.5, t["H"], 0.42):
+        # Widest a third of the way up, and drawn out to a point
+        share = up_it / t["H"]
+        out = wide * 0.8 * min(1, 0.55 + 1.4 * share) * (1 - share**2.2) + 0.08
+        for turn in rng.random() * 6.283 + np.arange(5) * 1.257:
+            way_out = np.array([math.cos(turn), math.sin(turn)])
+            clumps.append(np.array([[*(np.array([a, b]) + way_out * out * 0.62), base + up_it + rng.normal(0, 0.12), *(way_out * 0.93), 0.35, 0.92, 0.8, k, up_it]]))
+def plant_one(name, a, b, high, wide):
+    """A tree or a bush that the lidar did not strike: its number, and how high the ground is under it."""
+    k = max(trees) + 1
+    trees[k] = dict(x=a, y=b, H=high, R=wide, name=name, away=float(LineString(route).distance(Point(a, b))), seen=True, planted=True)
+    return k, float(height_at(a, b))
+
+
+# Nor did it tell the clipped bushes in the yards from the ground they stand on
+CLIPPED = west_side.CLIPPED + peppertree.CLIPPED
+for a, b, wide, high, *name in cedar_grove.SHRUBS + flat_top.SHRUBS + west_side.SHRUBS + peppertree.SHRUBS:
+    k, base = plant_one(name[0] if name else "hedge", a, b, high, wide / 2)
+    rows = max(3, round(high / 0.42))
+    for up_it in (np.arange(rows) + 0.5) / rows:
+        share = math.sqrt(1 - ((up_it - 0.45) / 0.6) ** 2)
+        around = max(3, round(5.5 * wide * share))
+        for turn in rng.random() * 6.283 + np.arange(around) * 6.283 / around:
+            way_out = np.array([math.cos(turn), math.sin(turn)]) * share * 0.8
+            clumps.append(np.array([[*(np.array([a, b]) + way_out * wide * 0.36), base + up_it * high, *way_out, 0.3 + up_it * 0.5, 0.92, 0.62, k, up_it * high]]))
+# Those that are clipped close have leaves only on the outside, and some stand on bare stems
+for a, b, wide, high, foot in CLIPPED:
+    k, base = plant_one("hedge", a, b, high, wide / 2)
+    ball = high - foot
+    many = round(10 * wide * (wide + ball))
+    for i in range(many):
+        # Evenly all over the ball
+        rise, turn = 1 - 2 * (i + 0.5) / many, i * 2.39996
+        out = math.sqrt(1 - rise * rise)
+        way_out = np.array([math.cos(turn) * out, math.sin(turn) * out])
+        h = foot + ball / 2 * (1 + rise * 0.9)
+        clumps.append(np.array([[*(np.array([a, b]) + way_out * (wide / 2 - 0.16)), base + h, *way_out, rise, 0.6 + 0.35 * h / high, 0.5, k, h]]))
+# A hedge has leaves on its two sides, its ends and its flat top, and is dark within
+HEDGES = flat_top.HEDGES + west_side.HEDGES + peppertree.HEDGES
+for line, wide, high in HEDGES:
+    line = LineString(line)
+    k, _ = plant_one("hedge", *line.interpolate(0.5, normalized=True).coords[0], high, wide / 2)
+    run = max(2, round(line.length / 0.4))
+    rows = max(2, round(high / 0.42))
+    for s in (np.arange(run) + 0.5) / run * line.length:
+        ahead, here = (np.array(line.interpolate(t).coords[0]) for t in (min(s + 0.2, line.length), max(s - 0.2, 0)))
+        along = (ahead - here) / np.linalg.norm(ahead - here)
+        side = np.array([-along[1], along[0]])
+        middle = (ahead + here) / 2
+        is_end = s < 0.4 or s > line.length - 0.4
+        spots = [(hand * (wide / 2 - 0.12), (j + 0.5) / rows * (high - 0.1), hand * 0.95, 0.3) for hand in (-1, 1) for j in range(rows)]
+        spots += [(out, high - 0.12, out * 0.3, 0.95) for out in np.linspace(-wide / 2 + 0.2, wide / 2 - 0.2, max(2, round(wide / 0.42)))]
+        spots += [(out, h, 0, 0.3) for out in np.linspace(-wide / 2 + 0.3, wide / 2 - 0.3, 2) for h in np.arange(0.2, high - 0.3, 0.45) if is_end]
+        for out, h, lean, rise in spots:
+            at = middle + side * out + along * rng.normal(0, 0.07)
+            facing = side * lean + (along * (0.9 if s > line.length / 2 else -0.9) if is_end else 0)
+            clumps.append(np.array([[*at, float(height_at(*at)) + h + rng.normal(0, 0.025), *facing, rise, 0.55 + 0.4 * h / high, 0.56, k, h]]))
 clumps = np.concatenate(clumps)
+# What was cut down looked like whichever tree of its kind is most like it now
+struck_trees, many = [k for k, t in trees.items() if not t.get("planted")], np.bincount(clumps[:, 8].astype(int), minlength=max(trees) + 1)
+for name, a, b, high, wide in arroyo.PLANTED:
+    k, base = plant_one(name, a, b, high, wide)
+    alike = lambda t: abs(math.log(t["H"] / high)) + 0.6 * abs(math.log(t["R"] / t["H"] * high / wide)) + 0.004 * abs(t["away"] - trees[k]["away"])
+    model = min((j for j in struck_trees if trees[j]["name"] == name and many[j] > 9 * high * wide), key=lambda j: alike(trees[j]))
+    leaves, tree = clumps[clumps[:, 8] == model].copy(), trees[model]
+    heart, turn = np.median(leaves[:, :2], 0), rng.random() * 6.283
+    turned = np.array([[math.cos(turn), -math.sin(turn)], [math.sin(turn), math.cos(turn)]])
+    out = (leaves[:, :2] - heart) @ turned.T
+    leaves[:, :2] = np.array([a, b]) + out * wide / np.percentile(np.hypot(*out.T), 90)
+    leaves[:, 2] = base + (leaves[:, 2] - height_at(tree["x"], tree["y"])) * high / tree["H"]
+    leaves[:, 3:5] = leaves[:, 3:5] @ turned.T
+    leaves[:, 8], leaves[:, 9] = k, leaves[:, 9] * high / tree["H"]
+    clumps = np.concatenate([clumps, leaves])
+    print("a", name, "at", (a, b), "after the one at", (round(float(tree["x"])), round(float(tree["y"]))), len(leaves), "clumps")
 clumps = clumps[np.isin(clumps[:, 8], list(trees))]
 # Whoever looks after the path keeps it clear for people to walk under
 way = np.concatenate([np.linspace(a, b, 5)[:-1] for a, b in zip(route[:-1], route[1:])])
@@ -439,6 +574,9 @@ on_bridge = (across > 0) & (across < 1) & (np.abs(way[:, 0] - 31) < 7)
 way_high = np.where(on_bridge, arch(across), height_at(way[:, 0], way[:, 1]))
 off, k = way_tree.query(clumps[:, :2])
 clumps = clumps[(off > 2.1) | (clumps[:, 2] > way_high[k] + 3.1) | (clumps[:, 2] < way_high[k] - 0.8)]
+# and so do the cars that go by
+r, c = cells(clumps[:, 0], clumps[:, 1])
+clumps = clumps[~curb[r, c] | (clumps[:, 9] > 3.4)]
 print(len(clumps), "clumps of leaves")
 
 # ---- The wood that holds them up
@@ -464,20 +602,90 @@ def over(p):
     return p
 
 
+def bow(a, middle, b, wide, tree, pieces=5):
+    """A branch that bends: from its foot, through the middle, to its end, and tapering all the way."""
+    pull = 2 * middle - (a + b) / 2
+    t = np.linspace(0, 1, pieces + 1)[:, None]
+    line = (1 - t) ** 2 * a + 2 * t * (1 - t) * pull + t * t * b
+    girth = np.interp(t[:, 0], np.linspace(0, 1, len(wide)), wide)
+    for i in range(pieces):
+        limbs.append((line[i], line[i + 1], girth[i], girth[i + 1], tree))
+    return line
+
+
+# How the boughs of whatever has a single trunk leave it. For each meter out, how much lower down the
+# trunk than its end a bough begins, how far it arches over the straight way, how thick a trunk is for
+# its height, how much of the trunk is bare, and how many boughs there are to a meter of it
+SPIRES = dict(cedar=(-0.06, 0.13, 0.021, 0.12, 1.5), redwood=(-0.1, 0.06, 0.021, 0.15, 1.6), sheoak=(0.75, 0.10, 0.013, 0.2, 1.3), cypress=(0, 0, 0.016, 0, 0))
+
+
+def grow_spire(tree, crown, foot):
+    """A trunk that goes all the way up, and boughs that come off it on every side."""
+    H, (lift, arch, stout, bare, many) = tree["H"], SPIRES[tree["name"]]
+    # It wanders a little on the way up, and spreads where it goes into the ground
+    steps = np.unique(np.r_[0, 0.35, 0.9, np.arange(2.2, H * 0.97, 2.4), H * 0.97])
+    sway = nd.gaussian_filter1d(rng.normal(0, 0.012 * H, (len(steps), 2)), 1.6, axis=0) * np.minimum(1, steps / 4)[:, None]
+    stem = foot + np.c_[sway, steps]
+    girth = stout * H * (1 - steps / H) ** 0.85 + 0.012 + 0.45 * stout * H * np.exp(-steps / 0.45)
+    limbs.append((foot - [0, 0, 0.4], stem[0], girth[0] * 1.15, girth[0], tree))
+    for i in range(len(steps) - 1):
+        limbs.append((stem[i], stem[i + 1], girth[i], girth[i + 1], tree))
+    if tree["away"] > 100 or not many or len(crown) < 6:
+        return
+    on_stem = lambda h: np.array([np.interp(h, steps, stem[:, k]) for k in range(3)])
+    out = np.hypot(*(crown - foot)[:, :2].T)
+    # What is far outside the rest was struck on some other tree
+    left = out < 1.25 * np.percentile(out, 88)
+    low = max(bare * H, np.percentile(crown[:, 2], 3) - foot[2])
+    began = []
+    for _ in range(int(many * H)):
+        if left.sum() < 4:
+            break
+        # Toward whichever of the leaves that are not on a bough yet is about the furthest out
+        k = rng.choice(np.flatnonzero(left)[np.argsort(-out[left])[: max(1, left.sum() // 7)]])
+        end, reach = crown[k], max(out[k], 0.4)
+        h = end[2] - foot[2] - lift * reach + rng.normal(0, 0.25)
+        # No two of them leave from one place: those that would start too low are strung out over the first of the crown
+        if h < low:
+            h = low + 0.16 * H * rng.random()
+        h = min(h, H * 0.94)
+        for _ in range(8):
+            if all(abs(h - other) > 0.22 for other in began):
+                break
+            h = min(h + 0.23, H * 0.95)
+        began.append(h)
+        a = on_stem(h)
+        gap = np.linalg.norm(end - a)
+        if a[2] - end[2] > (0.4 if gap > 2 else 0.6) * gap:
+            # It would hang straight down
+            left &= np.linalg.norm(crown - end, axis=1) > 0.8
+            continue
+        middle = (a + end) / 2 + [0, 0, arch * gap] + rng.normal(0, 0.07 * gap, 3) * [1, 1, 0.5]
+        thick = min(0.02 + 0.0125 * gap, 0.5 * float(np.interp(h, steps, girth)))
+        line = bow(a, over(middle), over(np.array(end)), (thick, thick * 0.62, 0.012), tree)
+        # and whatever is close by is on side shoots of it
+        away_, at = cKDTree(line).query(crown)
+        mine = left & (away_ < (1.0 + 0.12 * gap))
+        shoots = np.flatnonzero(mine & (away_ > 0.35))
+        for j in rng.permutation(shoots)[: int(2 + 1.4 * gap)]:
+            # They leave it one after another, each some way back from what it reaches for
+            t = np.clip(at[j] / (len(line) - 1) - 0.4 * rng.random() - 0.08, 0.15, 0.92) * (len(line) - 1)
+            start = line[int(t)] + (line[int(t) + 1] - line[int(t)]) * (t % 1)
+            gap_ = np.linalg.norm(crown[j] - start)
+            # None of them hang straight down
+            if gap_ > 2.4 or start[2] - crown[j, 2] > 0.6 * gap_:
+                continue
+            bow(start, (start + crown[j]) / 2 + [0, 0, 0.10 * gap_] + rng.normal(0, 0.06 * gap_, 3), crown[j], (min(thick * 0.4, 0.034), 0.007), tree, 3)
+        left &= ~mine
+
+
 def grow(tree, crown):
     """Runs branches from the foot of a tree to the middle of each part of its crown."""
     tree["x"], tree["y"] = beside(np.array([tree["x"], tree["y"]]), 2.7)
     foot = np.array([tree["x"], tree["y"], float(height_at(tree["x"], tree["y"]))])
     name, H = tree["name"], tree["H"]
-    if name in ("cedar", "redwood"):
-        thick = 0.022 * H
-        top = foot + [0, 0, H * 0.97]
-        limbs.append((foot - [0, 0, 0.3], foot + [0, 0, H * 0.5], thick, thick * 0.62, tree))
-        limbs.append((foot + [0, 0, H * 0.5], top, thick * 0.62, 0.03, tree))
-        if tree["away"] < 100:
-            for p in crown[rng.permutation(len(crown))[: int(H * 3)]]:
-                at = foot + [0, 0, max(1.0, p[2] - foot[2] + 0.12 * np.hypot(*(p - foot)[:2]))]
-                limbs.append((at, p, 0.06, 0.02, tree))
+    if name in SPIRES:
+        grow_spire(tree, crown, foot)
         return
     if len(crown) < 4:
         return
@@ -533,12 +741,14 @@ print(len(limbs), "limbs")
 # ---- Fences
 
 boards = [curve(line, 2.6) if len(line) > 4 else np.array(line, float) for line in (BACK_FENCE, *SIDE_FENCES)]
+boards += [np.array(LineString(line).segmentize(2.6).coords) for line in arroyo.FENCES]
 fence_rows = [("board", line) for line in boards] + [("rail", np.array(RAILS, float))]
 
 # ---- Houses
 
 triangles = []
-ROOF, WALL, FLAT, TRIM, PLANKS = range(5)
+# In step with HOUSE_KINDS in structures.ts
+ROOF, WALL, FLAT, TRIM, PLANKS, GLASS, LIT, SKY, PALE, STAIN, SLAB, BRICK, IRON, HEDGE, TIN = range(15)
 
 
 def put(corners, what, tint):
@@ -602,13 +812,80 @@ def raise_house(polygon, yy, xx, tint):
         put(((*p, e - 0.2), (*q, e), (*p, e)), TRIM, tint)
 
 
+PARTS = {"roof": ROOF, "flat": FLAT, "wall": WALL, "trim": TRIM, "glass": GLASS, "lit": LIT, "sky": SKY, "pale": PALE,
+         "stain": STAIN, "slab": SLAB, "brick": BRICK, "iron": IRON, "hedge": HEDGE, "tin": TIN}
+# In step with the roofs and walls in land.wgsl
+ROOFS = ["light", "brown", "red", "grey", "tan", "black"]
+WALLS = ["cream", "clay", "mist", "white", "tan", "siding", "taupe", "slate"]
+on_house = (tall > 1.9) & (tall < 14) & (points[:, 4] == returns)
+struck = np.stack([x[on_house], y[on_house], z[on_house]], 1).astype(float)
+
+
+# What was built by hand, by a point inside each
+BY_HAND = [
+    (flat_top.HEART, flat_top.raise_house), (west_side.LONG, west_side.raise_long_house), (west_side.TILED, west_side.raise_tiled_house), (west_side.BOARDED, west_side.raise_boarded_house),
+    (peppertree.WHITE, peppertree.raise_white_house), (peppertree.PICKET, peppertree.raise_picket_house), (peppertree.RANCH, peppertree.raise_ranch)]
+BY_HAND = [(heart, parts, MultiPoint([c[:2] for _, corners in parts for c in corners]).convex_hull) for heart, parts in ((heart, make()) for heart, make in BY_HAND)]
+
+
+def on(shape):
+    """The points of the lidar that are over a shape."""
+    a, b, c, d = shape.bounds
+    q = struck[(struck[:, 0] > a) & (struck[:, 0] < c) & (struck[:, 1] > b) & (struck[:, 1] < d)]
+    return q[contains_xy(shape, q[:, 0], q[:, 1])]
+
+
 for p, yy, xx in shells:
     color = np.median(rgb[yy, xx], 0) if len(yy) else np.array([0.5, 0.5, 0.5])
     warm, light = float(color[0] - color[2]), float(color.mean())
-    # Light, brown, red or grey, in the first two bits, and then a number of its own
-    family = 0 if light > 0.62 else 2 if warm > 0.10 else 1 if warm > 0.035 else 3
-    raise_house(p, yy, xx, family * 64 + int(rng.integers(0, 64)))
-print(len(triangles), "triangles of houses")
+    roofing = "light" if light > 0.62 else "red" if warm > 0.10 else "brown" if warm > 0.035 else "grey"
+    own = int(rng.integers(0, 64))
+    walling = ["cream", "tan", "tan", "mist"][own % 4]
+    middle = p.centroid
+    for a, b, *known in arroyo.HOUSES:
+        if math.hypot(middle.x - a, middle.y - b) < 3:
+            roofing, walling = known
+    # The roof in the first three bits, the walls in the next three, and then a number of its own
+    tint = ROOFS.index(roofing) * 32 + WALLS.index(walling) * 4 + own // 4 % 3
+    parts = []
+    by_hand = [made for heart, made, _ in BY_HAND if p.contains(heart)]
+    if by_hand:
+        parts = by_hand[0]
+        tint |= 3
+    elif any(outline.contains(middle) for _, _, outline in BY_HAND):
+        # Some piece of one of those, which the map has apart from it
+        print("left out a roof of", round(p.area), "m2 at", round(middle.x), round(middle.y))
+        continue
+    elif arroyo.TOWN.contains(middle) and len(yy):
+        floor = float(np.percentile(ground[yy, xx], 30))
+        if p.contains(cedar_grove.HEART) or p.contains(cedar_grove.UPSTAIRS):
+            made, taken = cedar_grove.raise_church(on(cedar_grove.HEART.buffer(48)), 155.9)
+            parts = made if p.contains(cedar_grove.HEART) else []
+            # Its own windows are where they really are, so none are to be made up for it
+            tint |= 3
+            rest = p.buffer(1.4).difference(taken).buffer(-0.7).buffer(0.7)
+            rest = [part for part in getattr(rest, "geoms", [rest]) if part.area > 9]
+            print("Besides the church there are", [(round(part.centroid.x), round(part.centroid.y), round(part.area)) for part in rest])
+            for part in rest:
+                parts += roofs.raise_roof(on(part), part, floor)
+        else:
+            parts = roofs.raise_roof(on(p.buffer(1.4)), p, floor, rng)
+            tint |= 3
+    for what, corners in parts:
+        put(corners, PLANKS if what == "wall" and p.area < 45 else PARTS[what], tint)
+    if not parts:
+        raise_house(p, yy, xx, tint)
+# and what is in their yards
+yard = Parts(0)
+for line, wide, high in HEDGES:
+    yard.masonry(line, high - 0.2, height_at, wide - 0.35, "hedge", 1.6)
+for a, b, wide, high, foot in CLIPPED:
+    yard.ball(a, b, wide - 0.44, high - 0.2, foot + 0.2 if foot else 0, height_at)
+for lay in (west_side.build_wall, west_side.lay_tiled_yard, west_side.lay_boarded_yard, peppertree.lay_picket_yard, peppertree.lay_ranch_yard, peppertree.lay_corner):
+    yard += lay(height_at)
+for what, corners in yard:
+    put(corners, PARTS[what], 3)
+print(len(triangles), "triangles of houses, and", len(yard), "of them in the yards")
 tanks = []
 for i, t, p in ways:
     if t.get("man_made") == "storage_tank":
@@ -624,38 +901,38 @@ decks = []
 foot = [(*(np.array(FOOTBRIDGE[0]) * (1 - t) + np.array(FOOTBRIDGE[1]) * t), arch(t)) for t in np.linspace(0, 1, 11)]
 decks.append(dict(kind="foot", width=FOOTBRIDGE_WIDTH, points=foot))
 deck = kind == 17
-line = np.array([(38.5, -18), (47, -34), (56, -52), (64, -68), (68.5, -80)])
+line = np.array([(42.3, -25.5), (47.7, -36), (54.1, -48), (60.4, -60), (65.4, -69.5)])
 tree17 = cKDTree(np.stack([x[deck | bare], y[deck | bare]], 1))
 zs = z[deck | bare]
 levels = [float(np.percentile(zs[tree17.query_ball_point(p, 1.6)], 85)) for p in line]
-decks.append(dict(kind="road", width=17.0, points=[(*map(float, p), h) for p, h in zip(line, levels)]))
+decks.append(dict(kind="road", width=19.4, walks=(0.5, 2.3), points=[(*map(float, p), h) for p, h in zip(line, levels)]))
 print("decks", [[round(float(p[2]), 2) for p in d["points"]] for d in decks])
 
-# Stalls in the church lot, as they show in the photograph: from the foot of each line to its end
-stripes = [(111 + 2.9 * k, 152.7, 114.7 + 2.9 * k, 147.2) for k in range(4)] + [(121.5, 153, 128.5, 141)]
-for y, first, last, sides in ((119.2, 92.5, 117, ((5.2, -2.7), (-5.2, 2.7))), (137.0, 101, 112.5, ((5.2, 2.7), (-5.2, -2.7))), (103.0, 102, 118, ((5.2, 2.7),))):
-    stripes.append((first, y, last, y))
-    for a in np.arange(first, last + 0.1, 2.75):
-        stripes += [(a, y, a + dx, y + dy) for dy, dx in sides]
-stripes = [tuple(map(float, line)) for line in stripes]
-
-# The middles of the streets that have lines painted on them
-streets = []
+# Every line painted on a street. The ones the street map knows are twice yellow down the middle, and
+# white beside either bicycle lane.
+paint = list(arroyo.PAINT)
 for name in ("Arroyo Road", "South L Street", "College Avenue"):
     for p in named(name):
         if not near(p, 200):
             continue
-        line = LineString(p)
-        points = [line.interpolate(s) for s in np.arange(0, line.length, 4)] + [line.interpolate(line.length)]
-        points = [(q.x, q.y) for q in points if WEST + 2 < q.x < EAST - 2 and SOUTH + 2 < q.y < NORTH - 2]
-        if len(points) > 1:
-            streets.append(dict(width=WIDTHS[name], points=points))
+        line = LineString(p).intersection(box(WEST + 2, SOUTH + 2, EAST - 2, NORTH - 2))
+        if name != "College Avenue":
+            line = line.difference(box(-60, arroyo.SOUTH_END, 120, arroyo.NORTH_END))
+        lane = WIDTHS[name] / 2 - 1.7
+        for part in getattr(line, "geoms", [line]):
+            if part.length < 4:
+                continue
+            for color, wide, out in (("yellow", 0.1, -0.13), ("yellow", 0.1, 0.13), ("white", 0.12, -lane), ("white", 0.12, lane)):
+                paint.append((color, wide, None, list(part.offset_curve(out).coords)))
 
 # The street that cars are seen on, all in one line from the north to the south
 ends_of = [LineString(p) for name in ("South L Street", "Arroyo Road") for p in named(name)]
 through = linemerge(ends_of)
 through = max(getattr(through, "geoms", [through]), key=lambda line: line.length)
 through = np.array(through.coords)[::1 if through.coords[0][1] > through.coords[-1][1] else -1]
+# Halfway between the lanes, which on the stretch that was measured is a step east of the yellow line
+through = np.vstack([through[through[:, 1] > arroyo.NORTH_END + 8], arroyo.along(3, arroyo.NORTH_END, arroyo.SOUTH_END, step=8, out=0.3),
+                     through[through[:, 1] < arroyo.SOUTH_END - 8]])
 through = nd.gaussian_filter1d(curve(through, 2.0), 3, axis=0)
 through = through[(through[:, 1] > SOUTH + 3) & (through[:, 1] < NORTH - 3)][::2]
 print("Cars go", len(through) * 4, "m from", np.round(through[0]), "to", np.round(through[-1]))
@@ -713,9 +990,9 @@ corners = np.array([c for t in triangles for c in t[0]])
 shell["p"] = np.stack(packed(*corners.T), 1)
 shell["what"] = np.repeat([t[1] for t in triangles], 3)
 shell["tint"] = np.repeat([t[2] for t in triangles], 3)
-(OUT / "houses.bin").write_bytes(shell.tobytes())
+(RAW / "houses.bin").write_bytes(shell.tobytes())
 
-shaded = nd.gaussian_filter((canopy > 2).astype(np.float32), 1.6)
+shaded = nd.gaussian_filter(((canopy > 2) | drawn(arroyo.MULCH)).astype(np.float32), 1.6)
 fair = (ceiling < 0.5) & (canopy < 0.5) & (bright > 0.30) & ~solid
 
 
@@ -732,24 +1009,30 @@ def filled(image):
 tone = filled(((rgb - 0.14) / 0.60).clip(0, 1))
 lush = filled(green[..., None])[..., 0]
 lush = ((lush - 0.02) / 0.26).clip(0, 1)
-(RAW / "cover.bin").write_bytes(np.stack([edge(trail), edge(curb), edge(walk), edge(channel)], -1).astype(np.uint8).tobytes())
+lush = np.maximum(lush, nd.gaussian_filter(np.maximum(0.9 * drawn(arroyo.LAWNS), 0.6 * drawn(arroyo.YARDS)), 1.5))
+(RAW / "cover.bin").write_bytes(np.stack([edge(trail, trails), edge(curb, roads), edge(walk, walks), edge(channel)], -1).astype(np.uint8).tobytes())
 # These change slowly, so a point for every metre will do
 halved = lambda image: image.reshape(image.shape[0] // 2, 2, -1, 2).mean((1, 3))
 (RAW / "damp.bin").write_bytes(np.round(np.stack([halved(lush), halved(shaded)], -1) * 255).clip(0, 255).astype(np.uint8).tobytes())
 Image.fromarray(np.round(tone * 255).astype(np.uint8)).save(OUT / "tone.webp", quality=88, method=6)
 
+on_map = lambda line: [(round(float(a), 2), round(-float(b), 2)) for a, b in line]
 (OUT / "place.json").write_text(json.dumps(dict(
     area=dict(west=WEST, north=-NORTH, columns=len(grid_x), rows=len(grid_y), block=BLOCK),
-    route=[(round(float(a), 2), round(-float(b), 2)) for a, b in route],
-    decks=[dict(kind=d["kind"], width=d["width"], points=[game(a, b, h) for a, b, h in d["points"]]) for d in decks],
-    stripes=[(round(a, 2), round(-b, 2), round(c, 2), round(-d, 2)) for a, b, c, d in stripes],
-    streets=[dict(width=d["width"], points=[(round(float(a), 2), round(-float(b), 2)) for a, b in d["points"]]) for d in streets],
+    route=on_map(route),
+    decks=[dict(kind=d["kind"], width=d["width"], walks=d.get("walks"), points=[game(a, b, h) for a, b, h in d["points"]]) for d in decks],
+    paint=[dict(color=color, width=wide, points=on_map(line), **(dict(dash=dash) if dash else {})) for color, wide, dash, line in paint],
+    arrows=[(a, -b, round(math.radians(turn), 3)) for a, b, turn in arroyo.ARROWS],
+    curbs=[dict(isRed=color == "red", points=on_map(line)) for color, line in arroyo.CURBS],
+    agaves=[(a, -b, wide) for a, b, wide in peppertree.AGAVES],
+    lamps=[(a, -b, high, arm) for a, b, high, arm in arroyo.LAMPS],
+    hydrants=on_map(peppertree.HYDRANTS),
     creek=[(*game(a, b, h), round(float(w), 2)) for (a, b), h, w in zip(stream, water, half)],
-    traffic=[(round(float(a), 2), round(-float(b), 2)) for a, b in through],
+    traffic=on_map(through),
     fences=[dict(kind=kind, points=[game(a, b, height_at(a, b)) for a, b in line]) for kind, line in fence_rows],
     palms=[(*game(a, b, g), round(h, 2)) for a, b, g, h in palms],
     tanks=[(*game(a, b, g), round(r, 2), round(h, 2)) for a, b, g, r, h in tanks],
-    trunks=[(round(t["x"], 2), round(-t["y"], 2), round(0.016 * t["H"] + 0.04, 2)) for t in trees.values() if t["H"] > 5 and t["away"] < 40 and t["clumps"]],
+    trunks=[(round(float(t["x"]), 2), round(-float(t["y"]), 2), round(0.016 * t["H"] + 0.04, 2)) for t in trees.values() if t["H"] > 5 and t["away"] < 40 and t["clumps"]],
     leaves=leaf_blocks, limbs=limb_blocks), separators=(",", ":")))
 print({p.name: f"{p.stat().st_size // 1024} KB" for p in sorted(OUT.iterdir())})
 
@@ -757,7 +1040,7 @@ if len(sys.argv) > 1:
     # A map of all of it, to check by eye
     COLORS = dict(liveOak=(40, 90, 50), valleyOak=(150, 140, 50), sycamore=(220, 170, 60), cottonwood=(250, 210, 40), willow=(150, 200, 90), buckeye=(170, 110, 70),
                   walnut=(200, 200, 80), cedar=(20, 110, 110), redwood=(110, 50, 40), garden=(90, 150, 80), pistache=(230, 80, 40), coyoteBrush=(110, 130, 90),
-                  muleFat=(130, 170, 120), tamarisk=(200, 140, 160), elder=(120, 120, 180), hedge=(60, 130, 90))
+                  muleFat=(130, 170, 120), tamarisk=(200, 140, 160), elder=(120, 120, 180), hedge=(60, 130, 90), cypress=(0, 70, 40), sheoak=(130, 120, 60))
     view = (tone * 255).astype(np.uint8)
     view[trail] = (235, 225, 200)
     view[curb] = (90, 95, 105)

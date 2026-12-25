@@ -2,6 +2,7 @@ import { system } from 'koota';
 import { stroll, watchControls } from './actor/systems.ts';
 import { poseBody } from './body/systems.ts';
 import {
+  drawInBooms,
   extendBooms,
   followTargets,
   projectViews,
@@ -43,6 +44,7 @@ const steps = [
   followTargets,
   turnWithTargets,
   extendBooms,
+  drawInBooms,
   clearGround,
   updateLenses,
   shakeShots,

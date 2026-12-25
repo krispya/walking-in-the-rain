@@ -1,13 +1,31 @@
 import { vec3, type Vec3 } from 'math';
 import { mulberry32 } from 'math/random';
-import { HOUSE_BYTES, unpack, type PlaceMap } from '../../../place/load.ts';
+import type { PlaceMap } from '../../../place/load.ts';
 import { VERTEX_FLOATS } from '../gpu.ts';
 import type { Range } from '../scenery.ts';
 import { emptyBox, growBox } from '../sight.ts';
 import { createBuilder, type Builder, type Kind, type Mesh } from './builder.ts';
 
 /** What a corner of a house is, in the order build.py numbers them. */
-const HOUSE_KINDS: Kind[] = ['roof', 'stucco', 'flatRoof', 'trim', 'timber'];
+const HOUSE_KINDS: [kind: Kind, share: number][] = [
+  ['roof', 0],
+  ['stucco', 0],
+  ['flatRoof', 0],
+  ['trim', 0],
+  ['timber', 0],
+  // Glass with the dark behind it, with a lamp on, and with the sky in it, and pale metal
+  ['pane', 0],
+  ['pane', 0.5],
+  ['pane', 0.9],
+  ['trim', 0.9],
+  ['stain', 0],
+  ['concrete', 0],
+  // Brick, black iron, the dark inside of a hedge and bare steel
+  ['brick', 0],
+  ['steel', 0.9],
+  ['hedge', 0],
+  ['tank', 0],
+];
 
 const FENCE_HEIGHT = 1.83;
 const BOARD = 0.143;
@@ -25,7 +43,10 @@ export function buildStructures(place: PlaceMap): Mesh {
   addFences(builder, place, roll);
   addDecks(builder, place, roll);
   addCreek(builder, place);
-  addLines(builder, place);
+  addPaint(builder, place);
+  addCurbs(builder, place);
+  addLamps(builder, place);
+  addHydrants(builder, place);
   for (const [i, [x, y, z, radius, height]] of place.tanks.entries()) {
     builder.kind('tank', 0, i);
     builder.lathe(
@@ -70,6 +91,7 @@ export function buildStructures(place: PlaceMap): Mesh {
       18
     );
   }
+  addYards(builder, place, roll);
   return builder.build();
 }
 
@@ -108,19 +130,9 @@ export function sortByBlock({ vertices, indices }: Mesh, area: PlaceMap['area'])
   return { vertices, indices: sorted, blocks };
 }
 
-function addHouses(builder: Builder, { houses, area }: PlaceMap) {
-  const view = new DataView(houses);
-  for (let at = 0; at < view.byteLength; at += HOUSE_BYTES * 3) {
-    const corners = [0, 1, 2].map((k) => {
-      const from = at + k * HOUSE_BYTES;
-      return unpack(
-        area,
-        view.getUint16(from, true),
-        view.getUint16(from + 2, true),
-        view.getUint16(from + 4, true)
-      );
-    });
-    builder.kind(HOUSE_KINDS[view.getUint8(at + 6)]!, 0, view.getUint8(at + 7) / 256);
+function addHouses(builder: Builder, { houses }: PlaceMap) {
+  for (const { kind, tint, corners } of houses) {
+    builder.kind(...HOUSE_KINDS[kind]!, tint / 256);
     builder.polygon(corners);
   }
 }
@@ -216,7 +228,7 @@ function addFences(builder: Builder, { fences }: PlaceMap, roll: () => number) {
 }
 
 function addDecks(builder: Builder, { decks }: PlaceMap, roll: () => number) {
-  for (const { kind, points, width } of decks) {
+  for (const { kind, points, width, walks } of decks) {
     for (let i = 0; i < points.length - 1; i++) {
       const [a, b] = [points[i]!, points[i + 1]!];
       const length = Math.hypot(b[0] - a[0], b[2] - a[2]);
@@ -229,15 +241,22 @@ function addDecks(builder: Builder, { decks }: PlaceMap, roll: () => number) {
       ];
       const half = width / 2;
       if (kind === 'road') {
-        const curb = half - 1.75;
-        // Pale concrete over the creek, and asphalt where it comes back to the ground
-        builder.kind('road', i < points.length - 2 ? 0.6 : 0);
-        builder.box([length / 2, -0.35, 0], [length / 2 + 0.15, 0.36, curb], at);
+        const [west, east] = walks ?? [1.75, 1.75];
+        // Pale concrete, with a walk for people on the one side and hardly a curb on the other
+        builder.kind('road', 0.6);
+        builder.box(
+          [length / 2, -0.35, (east - west) / 2],
+          [length / 2 + 0.15, 0.36, half - (west + east) / 2],
+          at
+        );
         builder.kind('concrete');
-        for (const side of [-1, 1]) {
+        for (const [side, walk] of [
+          [1, west],
+          [-1, east],
+        ] as const) {
           builder.box(
-            [length / 2, -0.28, side * (half - 0.875)],
-            [length / 2 + 0.15, 0.42, 0.875],
+            [length / 2, -0.28, side * (half - walk / 2)],
+            [length / 2 + 0.15, 0.42, walk / 2],
             at
           );
           builder.box([length / 2, 0.45, side * (half + 0.1)], [length / 2 + 0.15, 0.62, 0.13], at);
@@ -323,50 +342,185 @@ function addCreek(builder: Builder, { creek }: PlaceMap) {
   }
 }
 
-/** Two yellow lines down the middle of each street, and a white one beside either bicycle lane. */
-function addLines(builder: Builder, { streets, stripes, floorHeight }: PlaceMap) {
-  builder.kind('paint');
-  for (const [x0, z0, x1, z1] of stripes) {
-    const length = Math.hypot(x1 - x0, z1 - z0);
-    const [dx, dz] = [((x1 - x0) / length) * 0.055, ((z1 - z0) / length) * 0.055];
-    const steps = Math.ceil(length);
-    for (let k = 0; k < steps; k++) {
-      const at = (step: number, side: number): Vec3 => {
-        const x = x0 + ((x1 - x0) * step) / steps - dz * side;
-        const z = z0 + ((z1 - z0) * step) / steps + dx * side;
-        return [x, floorHeight(x, z) + 0.022, z];
-      };
-      builder.polygon([at(k, -1), at(k + 1, -1), at(k + 1, 1), at(k, 1)], [0, 1, 0]);
+/** How far apart the points of a line are taken, for it to follow the ground. */
+const STEP = 1;
+/** What number the paint of each color goes by, in step with PAINT in land.wgsl. */
+const PAINT = { white: 0, yellow: 1, blue: 2 } as const;
+/** How far paint is over the asphalt. */
+const THICK = 0.022;
+
+type Flat = readonly [x: number, z: number];
+
+/** Points along a line no more than a step apart, each with which way the line goes there. */
+function pace(points: readonly Flat[], from = 0, to = Infinity) {
+  const places: { x: number; z: number; dx: number; dz: number }[] = [];
+  let start = 0;
+  for (let i = 0; i < points.length - 1; i++) {
+    const [[ax, az], [bx, bz]] = [points[i]!, points[i + 1]!];
+    const length = Math.hypot(bx - ax, bz - az);
+    const [first, last] = [Math.max(0, from - start), Math.min(length, to - start)];
+    start += length;
+    if (last <= first) continue;
+    const [dx, dz] = [(bx - ax) / length, (bz - az) / length];
+    const steps = Math.max(1, Math.ceil((last - first) / STEP));
+    for (let k = places.length ? 1 : 0; k <= steps; k++) {
+      const s = first + ((last - first) * k) / steps;
+      places.push({ x: ax + dx * s, z: az + dz * s, dx, dz });
     }
   }
-  for (const { points, width } of streets) {
-    const lane = width / 2 - 1.7;
-    for (const [out, wide, yellow] of [
-      [-0.13, 0.055, 1],
-      [0.13, 0.055, 1],
-      [-lane, 0.06, 0],
-      [lane, 0.06, 0],
-    ] as const) {
-      builder.kind('paint', 0, yellow);
+  return places;
+}
+
+const measure = (points: readonly Flat[]) =>
+  points.reduce((sum, [x, z], i) => {
+    const [px, pz] = points[Math.max(0, i - 1)]!;
+    return sum + Math.hypot(x - px, z - pz);
+  }, 0);
+
+/** Lines and arrows, where they are on the real streets and in the church lot. */
+function addPaint(builder: Builder, { paint, arrows, floorHeight }: PlaceMap) {
+  const corner = (x: number, z: number) =>
+    builder.vertex([x, floorHeight(x, z) + THICK, z], [0, 1, 0]);
+  for (const { color, width, dash, points } of paint) {
+    builder.kind('paint', 0, PAINT[color]);
+    const length = measure(points);
+    const [long, every] = dash ?? [length, length];
+    for (let from = 0; from < length; from += every) {
       let last: [number, number] | undefined;
-      for (let i = 0; i < points.length - 1; i++) {
-        const [ax, az] = points[i]!;
-        const [bx, bz] = points[i + 1]!;
-        const length = Math.hypot(bx - ax, bz - az);
-        const [dx, dz] = [(bx - ax) / length, (bz - az) / length];
-        const steps = Math.max(1, Math.ceil(length));
-        for (let k = i ? 1 : 0; k <= steps; k++) {
-          const s = (k / steps) * length;
-          const pair = [out - wide, out + wide].map((side) => {
-            const [x, z] = [ax + dx * s - dz * side, az + dz * s + dx * side];
-            return builder.vertex([x, floorHeight(x, z) + 0.022, z], [0, 1, 0]);
-          }) as [number, number];
-          if (last) {
-            builder.triangle(last[0], pair[0], last[1]);
-            builder.triangle(last[1], pair[0], pair[1]);
-          }
-          last = pair;
+      for (const { x, z, dx, dz } of pace(points, from, from + long)) {
+        const [across, down] = [(-dz * width) / 2, (dx * width) / 2];
+        const pair: [number, number] = [corner(x - across, z - down), corner(x + across, z + down)];
+        if (last) {
+          builder.triangle(last[0], pair[0], last[1]);
+          builder.triangle(last[1], pair[0], pair[1]);
         }
+        last = pair;
+      }
+    }
+  }
+  builder.kind('paint', 0, PAINT.white);
+  for (const [x, z, turn] of arrows) {
+    const [dx, dz] = [Math.cos(turn), -Math.sin(turn)];
+    const at = (along: number, out: number) =>
+      corner(x + dx * along - dz * out, z + dz * along + dx * out);
+    const [a, b, c, d] = [at(-1.1, -0.1), at(0.1, -0.1), at(0.1, 0.1), at(-1.1, 0.1)];
+    builder.triangle(a, c, b);
+    builder.triangle(a, d, c);
+    builder.triangle(at(0.1, -0.38), at(0.1, 0.38), at(1.1, 0));
+  }
+}
+
+/** How wide a curb is, how high at least, and how far it stands over what is behind it. */
+const CURB = { width: 0.18, height: 0.1, rise: 0.012 } as const;
+
+/** A step up from the asphalt to whatever is beside it. */
+function addCurbs(builder: Builder, { curbs, groundHeight }: PlaceMap) {
+  for (const { isRed, points } of curbs) {
+    builder.kind('concrete', isRed ? 0.9 : 0);
+    let last: { x: number; z: number; out: Flat; top: number; foot: number } | undefined;
+    const isRound = points[0]!.join() === points.at(-1)!.join();
+    const places = pace(points);
+    for (const [i, { x, z, dx, dz }] of places.entries()) {
+      const out: Flat = [(-dz * CURB.width) / 2, (dx * CURB.width) / 2];
+      const [one, other] = [-1, 1].map((side) => {
+        const away = side * CURB.width * 1.5;
+        return groundHeight(x - dz * away, z + dx * away);
+      });
+      const foot = Math.min(one!, other!);
+      // It comes down to the ground at either end, unless it goes all the way round
+      const isEnd = !isRound && (i === 0 || i === places.length - 1);
+      const top = isEnd
+        ? groundHeight(x, z)
+        : Math.max(Math.max(one!, other!) + CURB.rise, foot + CURB.height);
+      const next = { x, z, out, top, foot: foot - 0.1 };
+      if (last) {
+        const [a, b] = [last, next];
+        const at = (p: typeof next, side: number, y: number): Vec3 => [
+          p.x + p.out[0] * side,
+          y,
+          p.z + p.out[1] * side,
+        ];
+        builder.polygon(
+          [at(a, -1, a.top), at(a, 1, a.top), at(b, 1, b.top), at(b, -1, b.top)],
+          [0, 1, 0]
+        );
+        for (const side of [-1, 1])
+          builder.polygon(
+            [at(a, side, a.foot), at(b, side, b.foot), at(b, side, b.top), at(a, side, a.top)],
+            [-dz * side, 0, dx * side]
+          );
+      }
+      last = next;
+    }
+  }
+}
+
+/** Slim poles, each with a flat head on top, or at the end of an arm over the street. */
+function addLamps(builder: Builder, { lamps, groundHeight }: PlaceMap) {
+  for (const [x, z, height, arm] of lamps) {
+    const y = groundHeight(x, z);
+    builder.kind('steel', 0.9);
+    builder.lathe(
+      [x, y - 0.2, z],
+      [
+        [0, 0.16],
+        [0.5, 0.15],
+        [0.55, 0.085],
+        [height + 0.2, 0.06],
+      ],
+      10
+    );
+    const reach = arm === null ? 0 : 2.4;
+    const [dx, dz] = [Math.cos(arm ?? 0), -Math.sin(arm ?? 0)];
+    const top: Vec3 = [x, y + height, z];
+    const head: Vec3 = [x + dx * reach, y + height + reach * 0.12, z + dz * reach];
+    if (reach) addBeam(builder, top, head, 0.035, 0.035);
+    builder.box([0, 0, 0], [0.36, 0.05, 0.2], ([s, up, out]) => [
+      head[0] + dx * s - dz * out,
+      head[1] + up,
+      head[2] + dz * s + dx * out,
+    ]);
+  }
+}
+
+/** The hydrant that was modeled, wherever there is one. In step with CASTIRON in land.wgsl. */
+function addHydrants(builder: Builder, { hydrants, hydrant, groundHeight }: PlaceMap) {
+  const { positions, normals, open, stuff, indices } = hydrant;
+  for (const [x, z] of hydrants) {
+    const y = groundHeight(x, z);
+    const corners = positions.map((p, i) => {
+      builder.kind('castIron', (stuff[i]! + 0.5) / 4, open[i]);
+      return builder.vertex([x + p[0], y + p[1], z + p[2]], normals[i]!);
+    });
+    for (let i = 0; i < indices.length; i += 3)
+      builder.triangle(corners[indices[i]!]!, corners[indices[i + 1]!]!, corners[indices[i + 2]!]!);
+  }
+}
+
+/** The turn from each leaf to the next that keeps any two from lying over each other. */
+const GOLDEN = 2.4;
+
+/** Agaves and yuccas, whose stiff leaves stand all round like a star. */
+function addYards(builder: Builder, { agaves, groundHeight }: PlaceMap, roll: () => number) {
+  builder.kind('blade');
+  for (const [x, z, across] of agaves) {
+    const y = groundHeight(x, z);
+    for (let k = 0; k < 30; k++) {
+      // From those that lie nearly flat to the ones that stand up in the middle
+      const share = (k + 0.5) / 30;
+      const [turn, lift] = [k * GOLDEN, 0.14 + 1.29 * share];
+      const long = across * 0.56 * (1 - 0.12 * share) * (0.9 + 0.18 * roll());
+      const [dx, dz] = [Math.cos(turn), Math.sin(turn)];
+      // Widest near the middle, and folded along its rib
+      const at = (t: number, side: number): Vec3 => {
+        const out = 0.03 + long * Math.cos(lift) * t;
+        const half = side * across * 0.085 * [0.35, 0.44, 0][t * 2]!;
+        const up = long * Math.sin(lift) * t + Math.abs(half) * 0.5;
+        return [x + dx * out - dz * half, y + up, z + dz * out + dx * half];
+      };
+      for (const side of [-1, 1]) {
+        builder.polygon([at(0, side), at(0, 0), at(0.5, 0), at(0.5, side)]);
+        builder.polygon([at(0.5, side), at(0.5, 0), at(1, 0)]);
       }
     }
   }

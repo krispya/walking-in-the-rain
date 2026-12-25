@@ -5,6 +5,7 @@ import {
   createAnyCastShapeCollector,
   createDefaultCastRaySettings,
   createDefaultCastShapeSettings,
+  filter,
   type Vec3,
 } from 'tumble.js';
 import type { CharacterBody, PhysicsContext } from './context.ts';
@@ -43,3 +44,19 @@ export function createProbes({ world }: PhysicsContext, body: CharacterBody) {
   };
 }
 export type Probes = ReturnType<typeof createProbes>;
+
+/** Measures how much of the way from one place to another is clear of some bodies, from 0 to 1. */
+export function createSightline({ world }: PhysicsContext) {
+  const ray = createClosestCastRayCollector();
+  const settings = createDefaultCastRaySettings();
+  const bodies = filter.create(world);
+  return (from: Vec3, to: Vec3, blocks: ReadonlySet<number>) => {
+    const [x, y, z] = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+    const length = Math.hypot(x, y, z);
+    if (!length || !blocks.size) return 1;
+    bodies.bodyFilter = (id) => blocks.has(id);
+    ray.reset();
+    castRay(world, ray, settings, from, [x / length, y / length, z / length], length, bodies);
+    return ray.hit.status ? ray.hit.fraction : 1;
+  };
+}

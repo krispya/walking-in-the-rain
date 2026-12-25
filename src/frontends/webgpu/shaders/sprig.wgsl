@@ -7,9 +7,61 @@ struct Sprig {
   rib: f32,
 };
 
-/** Leaves along a stem to either side of it, cut out of a square. */
+/** The needles of a cedar: short shoots to either side of a bough, each a fuzzy taper, and palest at their tips. */
+fn sprayAt(p: vec2f, seed: f32, pixel: f32) -> Sprig {
+  const SHOOTS = 17;
+  var cover = 1.0 - smoothstep(0.0, max(pixel, 0.004), abs(p.y) - 0.014 * (1.0 - p.x));
+  var pick = 0.25;
+  for (var i = 0; i < SHOOTS; i++) {
+    let own = hash1(u32(seed * 65536.0) + u32(i) * 77u);
+    let t = (f32(i) + 0.6 * own) / f32(SHOOTS);
+    let hand = f32(i & 1) * 2.0 - 1.0;
+    let angle = select(hand * mix(0.88, 0.40, t) + (own - 0.5) * 0.45, 0.0, i == SHOOTS - 1);
+    let toward = vec2f(cos(angle), sin(angle));
+    let long = 0.40 * mix(0.55, 1.0, smoothstep(0.0, 0.3, t)) * mix(1.0, 0.45, t) * mix(0.6, 1.2, own);
+    let off = p - vec2f(0.03 + 0.76 * t, 0.0);
+    let q = vec2f(dot(off, toward), dot(off, vec2f(-toward.y, toward.x)) + 0.10 * hand * dot(off, off) / long);
+    if (q.x < 0.0 || q.x > long) { continue; }
+    let s = q.x / long;
+    // Tufts of needles stand off it all the way along
+    let tufts = 0.45 + 0.75 * abs(fract(s * 7.0 - abs(q.y) * 22.0 + own) * 2.0 - 1.0);
+    let half = 0.036 * sqrt(max(1.0 - s, 0.0)) * smoothstep(0.0, 0.1, s) * tufts;
+    let here = 1.0 - smoothstep(-0.5, 0.5, (abs(q.y) - half) / max(pixel, 0.003));
+    if (here > 0.4) { pick = 0.15 + 0.6 * s + 0.35 * (own - 0.5); }
+    cover = max(cover, here);
+  }
+  let blot = 1.0 - smoothstep(0.02, 0.10, abs(p.y) - 0.34 * sqrt(max(p.x * (1.0 - p.x), 0.0)) * (1.3 - 0.8 * p.x));
+  return Sprig(mix(cover, blot * 0.86, smoothstep(0.05, 0.14, pixel)), pick, 0.0);
+}
+
+/** The needles of a she-oak: a tassel of long threads that part toward their ends. */
+fn tasselAt(p: vec2f, seed: f32, pixel: f32) -> Sprig {
+  const THREADS = 19;
+  var cover = 0.0;
+  var pick = 0.4;
+  for (var i = 0; i < THREADS; i++) {
+    let own = hash1(u32(seed * 65536.0) + u32(i) * 91u);
+    let next = hash1(u32(seed * 65536.0) + u32(i) * 57u + 9u);
+    let side = (f32(i) + own) / f32(THREADS) * 2.0 - 1.0;
+    let start = 0.45 * own;
+    let end = mix(0.60, 0.99, next) - 0.14 * abs(side);
+    let s = (p.x - start) / (end - start);
+    if (s < 0.0 || s > 1.0) { continue; }
+    let lane = side * (0.03 + 0.20 * sqrt(p.x)) + 0.045 * sin(s * 3.5 + next * 6.0) * s;
+    let half = mix(0.017, 0.007, s) * smoothstep(0.0, 0.08, s);
+    let here = 1.0 - smoothstep(-0.5, 0.5, (abs(p.y - lane) - half) / max(pixel, 0.003));
+    if (here > 0.4) { pick = 0.2 + 0.6 * next; }
+    cover = max(cover, here);
+  }
+  let blot = 1.0 - smoothstep(0.0, 0.09, abs(p.y) - 0.21 * pow(max(p.x, 0.0), 0.6) * sqrt(max(1.0 - p.x, 0.0)) * 1.7);
+  return Sprig(mix(cover, blot * 0.86, smoothstep(0.03, 0.10, pixel)), pick, 0.0);
+}
+
+/** Leaves along a stem to either side of it, cut out of a square. The widest and the narrowest are needles. */
 fn sprigAt(p: vec2f, leaf: vec2f, pixel: f32) -> Sprig {
   let wide = leaf.x;
+  if (wide > 0.94) { return sprayAt(p, leaf.y, pixel); }
+  if (wide < 0.06) { return tasselAt(p, leaf.y, pixel); }
   // Broad leaves are fewer and larger
   let count = select(7, 4, wide > 0.8);
   let long = select(0.40, 0.56, wide > 0.8);

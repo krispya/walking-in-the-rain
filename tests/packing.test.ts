@@ -76,7 +76,7 @@ await test('a phone has little to download before it can draw the child on white
   const place = (names: string[]) => names.map((name) => `place/${name}`);
   const first = zipped([
     'child/child-light.bin',
-    ...place(['place.json', 'ground.bin', 'cover.bin', 'houses.bin']),
+    ...place(['place.json', 'ground.bin', 'cover.bin', 'houses.bin', 'hydrant.bin']),
   ]);
   const later = zipped(place(['leaves.bin', 'limbs.bin', 'damp.bin', 'tone.webp']));
   assert.ok(first < 900, `${first.toFixed(0)} KB before the first picture`);

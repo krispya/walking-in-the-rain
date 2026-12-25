@@ -4,7 +4,8 @@
 //
 //   node scripts/pack.ts
 //
-// Reads scripts/raw, which scripts/place/build.py, scripts/child.py and scripts/child-light.ts write,
+// Reads scripts/raw, which scripts/place/build.py, scripts/hydrant.py, scripts/child.py and
+// scripts/child-light.ts write,
 // and writes public/assets.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
@@ -81,7 +82,8 @@ const damp = new Uint8Array(read('place/damp.bin'));
 save(
   'place/damp.bin',
   [0, 1].map((k) => ({
-    values: field(damp, 2, k, over(4)),
+    // From 0 to 63, which the most of either still has to fit in
+    values: field(damp, 2, k, (v) => Math.min(63, Math.round(v / 4))),
     bytes: 1,
     guesses: [['around', columns - 1]],
   }))
@@ -131,6 +133,60 @@ save(
     { values: sort(field(words, 10, 3, over(8))), bytes: 2, guesses: plain },
     { values: sort(field(words, 10, 7, over(8))), bytes: 2, guesses: [['beside', 6], ...plain] },
     { values: sort(field(new Uint8Array(words.buffer), 20, 16)), bytes: 1, guesses: plain },
+  ]);
+}
+
+// ---- The houses: every corner once, and then the triangles between them
+{
+  const words = new Uint16Array(read('place/houses.bin'));
+  const bytes = new Uint8Array(words.buffer);
+  const places = new Map<string, number>();
+  const corners: number[][] = [[], [], []];
+  // How many corners back from the newest each one is, and 0 for a new one
+  const back = Array.from({ length: words.length / 4 }, (_, i) => {
+    const corner = words.subarray(i * 4, i * 4 + 3);
+    const known = places.get(corner.join());
+    if (known !== undefined) return places.size - known;
+    places.set(corner.join(), places.size);
+    corner.forEach((value, k) => corners[k]!.push(value));
+    return 0;
+  });
+  save('place/houses.bin', [
+    ...corners.map((values): Plan => ({ values, bytes: 2, guesses: plain })),
+    { values: back, bytes: 2, guesses: plain },
+    // What each triangle is of, and the colors of the house
+    ...[6, 7].map((at): Plan => ({ values: field(bytes, 24, at), bytes: 1, guesses: plain })),
+  ]);
+}
+
+// ---- The hydrant, to a tenth of a millimeter
+{
+  const file = read('street/hydrant.bin');
+  const [vertexCount, indexCount] = new Uint32Array(file, 0, 2) as unknown as [number, number];
+  const floats = new Float32Array(file, 8, vertexCount * 8);
+  const indices = new Uint32Array(file, 8 + vertexCount * 32, indexCount);
+  save('place/hydrant.bin', [
+    ...[0, 1, 2].map((k): Plan => ({
+      values: field(floats, 8, k, (v) => Math.round((v + 2) * 10000)),
+      bytes: 2,
+      guesses: plain,
+    })),
+    // Which way it faces, how open it is, and what it is made of
+    ...[3, 4, 5].map((k): Plan => ({
+      values: field(floats, 8, k, (v) => Math.round(v * 127) + 127),
+      bytes: 1,
+      guesses: plain,
+    })),
+    { values: field(floats, 8, 6, (v) => Math.round(v * 255)), bytes: 1, guesses: plain },
+    { values: field(floats, 8, 7), bytes: 1, guesses: plain },
+    {
+      values: indices,
+      bytes: 2,
+      guesses: [
+        ['before', 1],
+        ['before', 3],
+      ],
+    },
   ]);
 }
 

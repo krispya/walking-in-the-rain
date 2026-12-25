@@ -1,5 +1,5 @@
 import type { Vec3 } from 'math';
-import { readColumns } from './columns.ts';
+import { readColumns, type Column } from './columns.ts';
 
 /** A range of records in one block of ground: which block, the first record and how many. */
 export type Block = [block: number, first: number, count: number];
@@ -10,11 +10,29 @@ export type Survey = {
   area: { west: number; north: number; columns: number; rows: number; block: number };
   /** A point for every metre of the walk. */
   route: [x: number, z: number][];
-  decks: { kind: 'foot' | 'road'; width: number; points: Vec3[] }[];
-  /** Lines painted in the church lot, from one end to the other. */
-  stripes: [x0: number, z0: number, x1: number, z1: number][];
-  /** The middles of the streets with lines painted on them. */
-  streets: { width: number; points: [x: number, z: number][] }[];
+  /** The bridges, and on the one for cars how wide the walk is on the west and on the east. */
+  decks: {
+    kind: 'foot' | 'road';
+    width: number;
+    walks: [west: number, east: number] | null;
+    points: Vec3[];
+  }[];
+  /** Lines painted on the asphalt. A dash is how long each one is, and how far on the next begins. */
+  paint: {
+    color: 'white' | 'yellow' | 'blue';
+    width: number;
+    dash?: [long: number, every: number];
+    points: [x: number, z: number][];
+  }[];
+  /** Arrows on the asphalt, turned from the east toward the north. */
+  arrows: [x: number, z: number, turn: number][];
+  /** Low edges of concrete between the asphalt and what is beside it. */
+  curbs: { isRed: boolean; points: [x: number, z: number][] }[];
+  /** Lamps on poles, and which way the arm of one goes that hangs over the street. */
+  lamps: [x: number, z: number, height: number, arm: number | null][];
+  hydrants: [x: number, z: number][];
+  /** What is planted in a front yard, and how far across each is. */
+  agaves: [x: number, z: number, across: number][];
   /** The surface of the creek, and half its width. */
   creek: [x: number, y: number, z: number, half: number][];
   /** Boards to the height of a man, or white rails that can be seen through. */
@@ -33,10 +51,8 @@ export type Survey = {
 /** Reads a file of public/assets/place by its name. */
 export type ReadAsset = (name: string) => Promise<ArrayBuffer>;
 
-/** One corner of a wall or a roof, in metres. */
-export const HOUSE_BYTES = 8;
-export const HOUSE_WALL = 1;
-export const SHED_WALL = 4;
+/** The kinds of triangle that nobody can walk through: walls of plaster, of boards and of brick, and hedges. */
+export const WALLS: ReadonlySet<number> = new Set([1, 4, 11, 13]);
 
 /** A picture of the place from above, with so many bytes to a point of it. */
 export type Chart = {
@@ -56,6 +72,55 @@ export function unpack(area: Survey['area'], x: number, y: number, z: number): V
   return [area.west + x / 64, y / 256 - 10, area.north + z / 64];
 }
 
+/** The triangles of the houses: the corners of each, what it is of, and the colors of its house. */
+function readHouses(file: ArrayBuffer, area: Survey['area']) {
+  const [x, y, z, back, kinds, tints] = [...readColumns(file)] as [
+    Column,
+    Column,
+    Column,
+    Column,
+    Column,
+    Column,
+  ];
+  let newest = 0;
+  const at = Array.from(back, (count) => (count ? newest - count : newest++));
+  const corner = (i: number) => unpack(area, x[at[i]!]!, y[at[i]!]!, z[at[i]!]!);
+  return Array.from(kinds, (kind, i) => ({
+    kind,
+    tint: tints[i]!,
+    corners: [corner(i * 3), corner(i * 3 + 1), corner(i * 3 + 2)] as [Vec3, Vec3, Vec3],
+  }));
+}
+
+/** A thing modeled once, to stand wherever there is one like it. */
+export type Model = {
+  positions: Vec3[];
+  normals: Vec3[];
+  /** How much of the sky each corner sees, from 0 to 1, and which of its materials it is of. */
+  open: number[];
+  stuff: number[];
+  indices: Column;
+};
+
+function readModel(file: ArrayBuffer): Model {
+  const columns = [...readColumns(file)];
+  const [x, y, z, nx, ny, nz, open, stuff] = columns as [
+    ...[Column, Column, Column],
+    ...[Column, Column, Column],
+    Column,
+    Column,
+  ];
+  const meters = (v: number) => v / 10000 - 2;
+  const way = (v: number) => v / 127 - 1;
+  return {
+    positions: Array.from(x, (_, i) => [meters(x[i]!), meters(y[i]!), meters(z[i]!)]),
+    normals: Array.from(x, (_, i) => [way(nx[i]!), way(ny[i]!), way(nz[i]!)]),
+    open: Array.from(open, (v) => v / 255),
+    stuff: Array.from(stuff),
+    indices: columns[8]!,
+  };
+}
+
 /** Lays the columns of a file side by side, as a picture. The numbers in it go up to `most`. */
 function readChart(file: ArrayBuffer, width: number, most = 255): Chart {
   const columns = [...readColumns(file)];
@@ -73,11 +138,12 @@ export async function loadSurvey(read: ReadAsset) {
 
 /** Loads all that it takes to walk. The trees and the colors of the ground come later. */
 export async function loadPlace(read: ReadAsset, surveyed = loadSurvey(read)) {
-  const [survey, groundFile, coverFile, houses] = await Promise.all([
+  const [survey, groundFile, coverFile, housesFile, hydrantFile] = await Promise.all([
     surveyed,
     read('ground.bin'),
     read('cover.bin'),
     read('houses.bin'),
+    read('hydrant.bin'),
   ]);
   const { route, area, decks } = survey;
   const { west, north, columns, rows } = area;
@@ -163,8 +229,8 @@ export async function loadPlace(read: ReadAsset, surveyed = loadSurvey(read)) {
     cover: readChart(coverFile, (columns - 1) * 2),
     /** How green the ground is, and how deep in the shade of trees. Not there until loadGrowth is done. */
     damp: undefined as Chart | undefined,
-    /** Triangles of the houses, HOUSE_BYTES to a corner. */
-    houses,
+    houses: readHouses(housesFile, area),
+    hydrant: readModel(hydrantFile),
     groundHeight,
     floorHeight,
     pointAt,

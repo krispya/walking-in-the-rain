@@ -25,6 +25,13 @@ export const KINDS = [
   'headlamp',
   'taillamp',
   'plate',
+  // Of front yards: wood under a dark stain, the leaves of agaves, brick, and what is under the leaves of a hedge
+  'stain',
+  'blade',
+  'brick',
+  'hedge',
+  // The hydrant. Its shares are its materials, and its numbers how open it is.
+  'castIron',
 ] as const;
 export type Kind = (typeof KINDS)[number];
 

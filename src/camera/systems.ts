@@ -1,10 +1,14 @@
 import { basicMultiChannelPerlin, cameraState, damping } from '@pmndrs/klipp';
 import { createAdded, Global, R, system } from 'koota';
 import { mat4, quat, vec3 } from 'math';
+import type { PhysicsContext } from '../physics/context.ts';
+import { createSightline } from '../physics/queries.ts';
+import { BlocksView, Physics, RigidBody } from '../physics/traits.ts';
 import { Head } from '../player/traits.ts';
 import { Time } from '../time/traits.ts';
 import {
   Boom,
+  BoomState,
   Following,
   Lag,
   LagState,
@@ -24,6 +28,7 @@ const Added = createAdded();
 
 const _rotation = quat.create();
 const _reach = vec3.create();
+const _head = vec3.create();
 const _camera = mat4.create();
 const _view = mat4.create();
 const _projection = mat4.create();
@@ -68,6 +73,34 @@ export const extendBooms = system((world) => {
     vec3.transformQuat(_reach, [reach.$0, reach.$1, reach.$2], shot.quaternion);
     vec3.add(shot.position, shot.position, _reach);
   });
+});
+
+/** Metres a camera keeps from the wall behind it, and the seconds it takes to go back out. */
+const WALL_GAP = 0.3;
+const LET_OUT = 0.5;
+const sightlines = new WeakMap<PhysicsContext, ReturnType<typeof createSightline>>();
+
+/** Draws in each boom that would end on the far side of a wall, a fence or a hedge. */
+export const drawInBooms = system((world) => {
+  const physics = world.get(Physics);
+  if (!physics) return;
+  let measure = sightlines.get(physics);
+  if (!measure) sightlines.set(physics, (measure = createSightline(physics)));
+  const blocks = new Set<number>();
+  world.query(BlocksView, R(RigidBody)).each(({ id }) => blocks.add(id));
+  const heads = world.query(R(Head));
+  world
+    .query(Shot, BoomState, Following(Head), R(Boom, Global(Time)))
+    .each((shot, state, target, boom, time) => {
+      const head = heads.get(target).position.read(_head);
+      const { position } = shot;
+      const length = Math.hypot(boom.reach.$0, boom.reach.$1, boom.reach.$2);
+      const clear = measure(head, position, blocks);
+      const most = clear < 1 ? Math.max(0.2, clear - WALL_GAP / length) : 1;
+      const eased = 1 + (state.share - 1) * Math.exp(-Math.max(time.delta, 0) / LET_OUT);
+      state.share = Math.min(most, eased);
+      if (state.share < 0.999) vec3.lerp(position, head, position, state.share);
+    });
 });
 
 /** Eases each lens toward the FOV it is set to. */

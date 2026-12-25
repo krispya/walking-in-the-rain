@@ -27,7 +27,10 @@ fn landVertex(
   @location(1) normal: vec3f,
   @location(2) mark: vec2f
 ) -> LandOut {
-  return landAt(position, normal, mark);
+  // Where the leaves of a hedge make way for the eye, the dark inside of it sinks into the ground
+  var p = position;
+  if (u32(mark.x) == HEDGE) { p.y -= 3.0 * (1.0 - clearOfView(p)); }
+  return landAt(p, normal, mark);
 }
 
 /** The bare ground, a block of it at a time, over the heights of the survey. See indexGround. */
@@ -207,6 +210,53 @@ fn layGround(p: vec3f, n: vec3f, away: f32, footprint: f32) -> Ground {
   return out;
 }
 
+/** What build.py says of a house: its roof in the top three bits, its walls in the next, and a number of its own. */
+fn houseCode(mark: f32) -> u32 {
+  return u32(mark * 256.0 + 0.5);
+}
+
+/** Only the church is white under a grey roof. */
+fn isChurch(code: u32) -> bool {
+  return code >> 2u == 27u;
+}
+
+/** The church and the plain house across from it have dark boards along their edges. */
+fn hasDarkTrim(code: u32) -> bool {
+  return isChurch(code) || ((code >> 2u) & 7u) == 6u;
+}
+
+/** In the order of WALLS in build.py: cream, clay, mist, white, tan, siding, taupe and slate. */
+fn wallColor(code: u32) -> vec3f {
+  switch (code >> 2u) & 7u {
+    case 0u: { return srgb(0.80, 0.70, 0.56); }
+    case 1u: { return srgb(0.57, 0.41, 0.35); }
+    case 2u: { return srgb(0.62, 0.68, 0.66); }
+    case 3u: { return srgb(0.88, 0.86, 0.81); }
+    case 4u: { return srgb(0.68, 0.61, 0.51); }
+    case 5u: { return srgb(0.89, 0.87, 0.82); }
+    case 6u: { return srgb(0.60, 0.51, 0.40); }
+    default: { return srgb(0.40, 0.43, 0.45); }
+  }
+}
+
+/** White boards or gray ones, each lapped over the next one down. */
+fn isLapped(code: u32) -> bool {
+  let wall = (code >> 2u) & 7u;
+  return wall == 5u || wall == 7u;
+}
+
+/** In the order of ROOFS in build.py: light, brown, red, grey, tan and black. */
+fn roofColor(code: u32) -> vec3f {
+  switch code >> 5u {
+    case 0u: { return srgb(0.70, 0.68, 0.65); }
+    case 1u: { return srgb(0.43, 0.36, 0.32); }
+    case 2u: { return srgb(0.56, 0.31, 0.24); }
+    case 3u: { return srgb(0.36, 0.37, 0.41); }
+    case 4u: { return srgb(0.53, 0.47, 0.40); }
+    default: { return srgb(0.25, 0.27, 0.31); }
+  }
+}
+
 @fragment
 fn landFragment(in: LandOut) -> SceneOut {
   let p = in.world;
@@ -260,13 +310,31 @@ fn landFragment(in: LandOut) -> SceneOut {
     case STUCCO: {
       // Which house, and a color to go with its roof
       let house = in.mark.y;
-      let pick = fract(house * 7.31);
-      it.color = mix(srgb(0.80, 0.70, 0.56), srgb(0.70, 0.56, 0.44), step(0.35, pick));
-      it.color = mix(it.color, srgb(0.62, 0.68, 0.66), step(0.72, pick));
-      it.color *= mix(0.88, 1.06, grain);
-      // Windows along the walls, and a lamp on behind some of them
-      let along = dot(p, normalize(vec3f(-flat.z, 0.0, flat.x) + vec3f(1e-5, 0.0, 0.0)));
+      it.color = wallColor(houseCode(house)) * mix(0.88, 1.06, grain);
+      let along = dot(p, normalize(vec3f(-in.normal.z, 0.0, in.normal.x) + vec3f(1e-5, 0.0, 0.0)));
       let base = groundAt(p.xz);
+      // Some have panes of their own, where they really are
+      let isOwn = (houseCode(house) & 3u) == 3u;
+      if (isChurch(houseCode(house))) {
+        // Upright boards, with a groove between each and the next
+        let groove = 0.5 - abs(fract(along / 0.41) - 0.5);
+        it.color *= 1.0 - 0.2 * (1.0 - smoothstep(0.02, 0.05 + footprint * 2.0, groove)) * (1.0 - smoothstep(0.02, 0.09, footprint));
+        if (isOwn) { break; }
+        // Tall, narrow and dark, three to a group
+        let group = abs((fract(along / 6.4) - 0.5) * 6.4);
+        let q = vec2f(select(abs(group - 0.72), group, group < 0.36), p.y - base - 1.45);
+        let pane = step(q.x, 0.17) * step(abs(q.y), 0.95);
+        it.color = mix(it.color, srgb(0.12, 0.14, 0.18), pane);
+        gloss = pane * 0.35;
+        id += 0.8 * pane;
+        break;
+      }
+      if (isLapped(houseCode(house))) {
+        let lap = fract((p.y - base) / 0.19);
+        it.color *= 1.0 - 0.3 * (1.0 - smoothstep(0.03, 0.12 + footprint * 3.0, lap)) * (1.0 - smoothstep(0.03, 0.12, footprint));
+      }
+      if (isOwn) { break; }
+      // Windows along the walls, and a lamp on behind some of them
       let bay = along / 3.1 + house * 13.0;
       let q = vec2f(abs(fract(bay) - 0.5) * 3.1, p.y - base - 1.5);
       let seed = hashCell(i32(floor(bay)), i32(house * 4096.0));
@@ -280,19 +348,26 @@ fn landFragment(in: LandOut) -> SceneOut {
       }
     }
     case ROOF, FLATROOF: {
-      let family = floor(in.mark.y * 4.0);
-      let own = fract(in.mark.y * 4.0);
-      it.color = srgb(0.70, 0.68, 0.65);
-      if (family == 1.0) { it.color = srgb(0.43, 0.36, 0.32); }
-      if (family == 2.0) { it.color = srgb(0.56, 0.31, 0.24); }
-      if (family == 3.0) { it.color = srgb(0.36, 0.37, 0.41); }
+      let code = houseCode(in.mark.y);
+      let own = f32(code & 3u) / 3.0;
+      it.color = roofColor(code);
       // Rows of shingles, one shade and then another
       let row = p.y * 7.0 + 0.3 * own;
       it.color *= mix(0.84, 1.1, hashCell(i32(floor(row)), i32(floor((p.x + p.z) * 1.7 + 0.5 * floor(row))))) * mix(0.9, 1.1, own);
       gloss = 0.22;
     }
+    case PANE: {
+      // Dark by day, but for those with a lamp on behind them, and the roof lights that have the sky in them
+      let isLit = step(0.4, in.mark.x) * step(in.mark.x, 0.7);
+      let isSky = step(0.7, in.mark.x);
+      it.color = mix(srgb(0.11, 0.14, 0.18), srgb(0.55, 0.68, 0.74), isSky);
+      let rooms = noise(vec2f((p.x + p.z) * 1.3, p.y * 1.1));
+      glow = isLit * vec3f(1.05, 0.56, 0.20) * smoothstep(0.25, 0.8, rooms) * (0.5 + 0.7 * grain);
+      gloss = 0.45;
+      id += 0.9 * isLit;
+    }
     // Under the eaves, or whiter, the rails along the bank
-    case TRIM: { it.color = mix(srgb(0.80, 0.77, 0.72), srgb(0.90, 0.90, 0.87) * mix(0.8, 1.05, grain), step(0.5, in.mark.x)); }
+    case TRIM: { it.color = mix(select(srgb(0.80, 0.77, 0.72), srgb(0.20, 0.18, 0.18), hasDarkTrim(houseCode(in.mark.y))), srgb(0.90, 0.90, 0.87) * mix(0.8, 1.05, grain), step(0.5, in.mark.x)); }
     case FENCE: {
       // Redwood, red while it is new and silver in the end, and darker at the foot where it stays wet
       let board = floor(in.mark.y);
@@ -312,15 +387,60 @@ fn landFragment(in: LandOut) -> SceneOut {
       wet = 0.3 * saturate(it.n.y) * ripples(p.xz, 0.4, 900, footprint) * (1.0 - smoothstep(6.0, 18.0, away));
       id += in.mark.x * 1.2;
     }
-    // Left to rust, which keeps it from rusting through
-    case STEEL: { it.color = mix(srgb(0.30, 0.17, 0.12), srgb(0.50, 0.29, 0.18), grain); gloss = 0.1; }
+    // Left to rust, which keeps it from rusting through, or painted black for a lamp
+    case STEEL: { it.color = mix(mix(srgb(0.30, 0.17, 0.12), srgb(0.50, 0.29, 0.18), grain), srgb(0.13, 0.14, 0.16), step(0.5, in.mark.x)); gloss = 0.1; }
     case ROAD: {
       it.color = mix(mix(srgb(0.26, 0.27, 0.30), srgb(0.40, 0.40, 0.43), grain), srgb(0.58, 0.56, 0.53) * mix(0.84, 1.06, grain), step(0.5, in.mark.x));
       gloss = 0.3 * saturate(it.n.y) * (0.5 + grain);
       id = 0.0;
     }
-    case CONCRETE: { it.color = srgb(0.60, 0.59, 0.57) * mix(0.82, 1.08, grain); }
-    case PAINT: { it.color = mix(srgb(0.86, 0.86, 0.83), srgb(0.88, 0.62, 0.12), step(0.5, in.mark.y)) * mix(0.7, 1.0, grain); gloss = 0.3; id = 1.0; }
+    // Bare, or a curb that is painted red to keep cars from it
+    case CONCRETE: { it.color = mix(srgb(0.60, 0.59, 0.57), srgb(0.66, 0.20, 0.17), step(0.5, in.mark.x)) * mix(0.82, 1.08, grain); }
+    case CASTIRON: {
+      // Red paint that the sun has turned to pink, but not where it is sheltered, a pale ring, a dark top and worn nuts
+      let stuff = u32(in.mark.x * 4.0);
+      let open = in.mark.y;
+      let runs = noise(vec2f((p.x - p.z) * 34.0, p.y * 4.0)) * 0.6 + noise(p.xz * 60.0 + p.y * 45.0) * 0.4;
+      let faded = saturate(smoothstep(0.35, 0.95, open) * 0.85 + 0.25 * it.n.y + 0.7 * (runs - 0.5));
+      it.color = mix(srgb(0.55, 0.23, 0.19), srgb(0.83, 0.61, 0.55), faded);
+      if (stuff == 1u) { it.color = mix(srgb(0.66, 0.45, 0.38), srgb(0.88, 0.77, 0.69), faded); }
+      if (stuff == 2u) { it.color = srgb(0.16, 0.16, 0.18) * mix(0.8, 1.3, runs); }
+      if (stuff == 3u) { it.color = mix(srgb(0.33, 0.18, 0.13), srgb(0.66, 0.42, 0.35), faded); }
+      // Rust runs out of the seams
+      it.color = mix(it.color, srgb(0.34, 0.19, 0.13), 0.6 * smoothstep(0.55, 0.2, open) * f32(stuff != 2u));
+      it.open = open * open;
+      gloss = 0.4 * mix(0.5, 1.0, runs);
+      id += f32(stuff) * 0.7;
+    }
+    case PAINT: {
+      it.color = array<vec3f, 3>(srgb(0.86, 0.86, 0.83), srgb(0.88, 0.62, 0.12), srgb(0.24, 0.42, 0.72))[u32(in.mark.y + 0.5)] * mix(0.7, 1.0, grain);
+      gloss = 0.3;
+      id = 1.0;
+    }
+    case STAIN: {
+      it.color = mix(srgb(0.19, 0.16, 0.15), srgb(0.29, 0.25, 0.23), grain);
+      gloss = 0.15;
+    }
+    case BLADE: {
+      it.color = mix(srgb(0.27, 0.38, 0.25), srgb(0.50, 0.58, 0.40), grain) * mix(0.55, 1.05, smoothstep(0.0, 0.4, p.y - groundAt(p.xz)));
+      it.thin = 0.25;
+    }
+    case BRICK: {
+      // Courses of brick with pale mortar between them. Flat on the ground they lie the same way.
+      let isFlat = abs(in.normal.y) > 0.6;
+      let along = dot(p, normalize(vec3f(-in.normal.z, 0.0, in.normal.x) + vec3f(1e-5, 0.0, 0.0)));
+      var q = vec2f(along, p.y) / vec2f(0.215, 0.076);
+      if (isFlat) { q = p.xz / vec2f(0.215, 0.108); }
+      let course = floor(q.y);
+      q.x += 0.5 * (course - 2.0 * floor(course * 0.5));
+      let one = hashCell(i32(floor(q.x)), i32(course));
+      let near = 1.0 - smoothstep(0.02, 0.07, footprint);
+      let joint = max(smoothstep(0.44, 0.48, abs(fract(q.x) - 0.5)), smoothstep(0.36, 0.44, abs(fract(q.y) - 0.5)));
+      let baked = mix(srgb(0.36, 0.26, 0.23), srgb(0.56, 0.42, 0.36), mix(0.5, one, 0.3 + 0.7 * near)) * mix(0.84, 1.1, grain);
+      it.color = mix(baked, srgb(0.55, 0.50, 0.45), 0.7 * joint * near);
+      gloss = 0.2 * saturate(it.n.y);
+    }
+    case HEDGE: { it.color = mix(srgb(0.12, 0.20, 0.09), srgb(0.22, 0.33, 0.13), grain); it.open = 0.7; }
     case PALM: {
       // Diamonds where old leaves were cut, all the way up
       let turn = atan2(it.n.z, it.n.x) / TAU * 11.0;

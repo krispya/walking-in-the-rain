@@ -6,8 +6,12 @@ import { cameraActions } from '../src/camera/actions.ts';
 import { IsActive, Lens, LensState, NoiseOf, ShakenShot, Shot, View } from '../src/camera/traits.ts';
 import { MoveInput } from '../src/input/traits.ts';
 import { createPhysics } from '../src/physics/context.ts';
+import { Place } from '../src/place/traits.ts';
+import { playerActions } from '../src/player/actions.ts';
 import { Head, IsPlayer } from '../src/player/traits.ts';
 import { runSchedule } from '../src/schedule.ts';
+import { Transform } from '../src/spatial/traits.ts';
+import { walkActions } from '../src/walk/actions.ts';
 import { createWorld } from '../src/world.ts';
 import { readPlace } from './place.ts';
 
@@ -38,6 +42,37 @@ await test('a camera is moved only by the pieces it was built with', async () =>
     const eyes = world.queryFirst(View, IsActive)!.get(View)!.position;
     const away = Math.hypot(eyes[0] - head[0], eyes[1] - head[1], eyes[2] - head[2]);
     assert.ok(away > 3.8 && away < 4.8, `the camera is ${away} m from the child`);
+  } finally {
+    world.destroy();
+  }
+});
+
+await test('a camera stays on the near side of a hedge, and goes back out past it', async () => {
+  const { world, run } = await walkingWorld();
+  try {
+    const player = world.queryFirst(IsPlayer)!;
+    const away = () => {
+      const head = player.get(Head)!.position;
+      const eyes = world.queryFirst(View, IsActive)!.get(View)!.position;
+      return Math.hypot(eyes[0] - head[0], eyes[1] - head[1], eyes[2] - head[2]);
+    };
+    const turn = (yaw: number) => {
+      playerActions(world).teleport(player.get(Transform)!.position, yaw);
+      cameraActions(world).face(player, yaw);
+      run(150);
+    };
+    run(1);
+    // Beside the white house, with a tall hedge on one side and the street on the other
+    walkActions(world).goTo(682);
+    world.set(MoveInput, { y: 0 });
+    const ahead = world.get(Place)!.yawAt(682);
+    turn(ahead + Math.PI / 2);
+    const left = away();
+    turn(ahead - Math.PI / 2);
+    const right = away();
+    const [near, far] = [Math.min(left, right), Math.max(left, right)];
+    assert.ok(near > 0.8 && near < 3.6, `the hedge lets the camera ${near} m from the child`);
+    assert.ok(far > 3.8 && far < 4.8, `the street lets the camera ${far} m from the child`);
   } finally {
     world.destroy();
   }
