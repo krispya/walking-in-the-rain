@@ -37,6 +37,7 @@ import {
 import { writeShaders } from './shaders/index.ts';
 import { createSight } from './sight.ts';
 import { pressSprigs } from './sprigs.ts';
+import { layStrokes } from './strokes.ts';
 import { SHADES } from './sun.ts';
 import { createTargets, type Targets } from './targets.ts';
 
@@ -73,7 +74,12 @@ export type RendererContext = {
   sideGroups: GPUBindGroup[];
   scenery: Scenery;
   cars: Cars;
-  buffers: { frame: GPUBuffer; prints: GPUBuffer; child: MeshBuffers };
+  buffers: {
+    frame: GPUBuffer;
+    prints: GPUBuffer;
+    child: MeshBuffers;
+    strokes: MeshBuffers;
+  };
   samplers: { linear: GPUSampler };
   targets: Targets | null;
   /** The size the canvas ought to be, and when it came to be that. */
@@ -137,9 +143,10 @@ export async function createRenderer(
 ): Promise<RendererContext> {
   const childFile = readAsset(`child/${quality.child}`);
   const opening = existing ?? createGpu(canvas);
-  const [gpu, child, laid, compiled] = await Promise.all([
+  const [gpu, { child, strokes }, laid, compiled] = await Promise.all([
     opening,
-    childFile.then(readChild),
+    // The strokes are planned while the shaders compile, which takes longer
+    childFile.then(readChild).then((child) => ({ child, strokes: layStrokes(child, quality.brush) })),
     Promise.all([opening, place]).then(([gpu, place]) => layPlace(gpu, place, quality)),
     Promise.all([opening, survey]).then(async ([gpu, survey]) => {
       const layouts = createLayouts(gpu.device);
@@ -169,6 +176,7 @@ export async function createRenderer(
       usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
     }),
     child: uploads.uploadMesh('Child', child),
+    strokes: uploads.uploadMesh('Strokes', strokes),
   };
 
   const { shadeSize } = quality;
@@ -435,6 +443,21 @@ export function drawFrame(renderer: RendererContext, world: World) {
         drawFullscreen(pass);
       });
     }
+  }
+  // The brush is only out while the child is being painted
+  if (child > NOTHING && child < 1 - NOTHING) {
+    const { vertices, indices, count } = buffers.strokes;
+    const pass = encoder.beginRenderPass({
+      label: 'Strokes',
+      colorAttachments: [{ view: targets.strokes, loadOp: 'clear', storeOp: 'store' }],
+    });
+    pass.setPipeline(pipelines.strokes);
+    pass.setBindGroup(0, frameGroup);
+    pass.setBindGroup(1, targets.strokesGroup);
+    pass.setVertexBuffer(0, vertices);
+    pass.setIndexBuffer(indices, 'uint32');
+    pass.drawIndexed(count);
+    pass.end();
   }
   drawScreen('Paint', targets.painted, pipelines.paint, [frameGroup, targets.paintGroup]);
 

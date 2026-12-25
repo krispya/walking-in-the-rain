@@ -4,6 +4,7 @@ import { CHILD_LAYOUT } from './meshes/child.ts';
 import { FROND_LAYOUT, LEAF_LAYOUT, LIMB_LAYOUT, TILE_LAYOUT } from './meshes/plants.ts';
 import type { Quality } from './quality.ts';
 import type { Shaders } from './shaders/index.ts';
+import { STROKE_LAYOUT } from './strokes.ts';
 import { SHADES } from './sun.ts';
 
 export const HDR_FORMAT: GPUTextureFormat = 'rgba16float';
@@ -99,7 +100,11 @@ export function createLayouts(device: GPUDevice) {
       entries: [...pictures(4), { binding: 4, visibility: FRAGMENT, sampler: {} }],
     }),
     paint: device.createBindGroupLayout({
-      entries: [...pictures(4), { binding: 4, visibility: FRAGMENT, sampler: {} }],
+      entries: [...pictures(5), { binding: 5, visibility: FRAGMENT, sampler: {} }],
+    }),
+    /** The brush strokes look at the picture to know what color to be. */
+    strokes: device.createBindGroupLayout({
+      entries: [map(0), map(1), { binding: 2, visibility: VERTEX | FRAGMENT, sampler: {} }],
     }),
     rain: device.createBindGroupLayout({ entries: pictures(2) }),
     glow: device.createBindGroupLayout({
@@ -121,6 +126,7 @@ export async function createPipelines(
   const sceneModule = compile('Scene', shaders.scene);
   const mirrorModule = compile('Mirror', shaders.mirror);
   const nooksModule = compile('Nooks', shaders.nooks);
+  const strokesModule = compile('Strokes', shaders.strokes);
   const glowModule = compile('Glow', shaders.glow);
   const beamsModule = compile('Beams', shaders.beams);
   const paintModule = compile('Paint', shaders.paint);
@@ -237,6 +243,8 @@ export async function createPipelines(
     dstFactor: 'one-minus-src-alpha',
     operation: 'add',
   };
+  /** The same for a color that has been scaled by its cover already. */
+  const onTop: GPUBlendComponent = { ...over, srcFactor: 'one' };
   const drawBounce = (share: number) =>
     drawScreen(
       'Bounce',
@@ -274,6 +282,7 @@ export async function createPipelines(
     shrink,
     grow,
     beams,
+    strokes,
     paint,
     rain,
     present,
@@ -337,6 +346,18 @@ export async function createPipelines(
       layout(layouts.frame, layouts.glow),
       { format: HDR_FORMAT, blend: { color: add, alpha: add } }
     ),
+    device.createRenderPipelineAsync({
+      label: 'Strokes',
+      layout: layout(layouts.frame, layouts.strokes),
+      vertex: { module: strokesModule, entryPoint: 'strokeVertex', buffers: [STROKE_LAYOUT] },
+      fragment: {
+        module: strokesModule,
+        entryPoint: 'strokeFragment',
+        targets: [{ format: getPictureFormat(isLight), blend: { color: onTop, alpha: onTop } }],
+      },
+      // Half of them are on the far side of the child
+      primitive: { cullMode: 'back' },
+    }),
     drawScreen(
       'Paint',
       paintModule,
@@ -371,6 +392,7 @@ export async function createPipelines(
     shrink,
     grow,
     beams,
+    strokes,
     paint,
     burst,
     spray,

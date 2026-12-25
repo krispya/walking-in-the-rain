@@ -42,6 +42,7 @@ export function createTargets(renderer: RendererContext, width: number, height: 
   const lit = texture('Lit', HDR_FORMAT);
   const isLight = quality.steps.length > 0;
   const picture = texture('Picture', getPictureFormat(isLight));
+  const strokes = texture('Strokes', getPictureFormat(isLight));
   const painted = texture('Painted', getPaintedFormat(isLight));
   const depth = texture('Depth', DEPTH_FORMAT, samples);
   const scene = [color, surface, velocity, gloss].map(
@@ -77,6 +78,7 @@ export function createTargets(renderer: RendererContext, width: number, height: 
   });
   textures.push(nooks);
   const nooksView = nooks.createView();
+  const strokesView = strokes.createView();
 
   const group = (layout: GPUBindGroupLayout, resources: GPUBindingResource[]) =>
     device.createBindGroup({
@@ -145,6 +147,8 @@ export function createTargets(renderer: RendererContext, width: number, height: 
     depth: depth.createView(),
     /** The light and the colors of it, once the wet has picked them up. */
     lit: [litView, pictureView],
+    strokes: strokesView,
+    strokesGroup: group(layouts.strokes, [pictureView, surfaceView, linear]),
     painted: paintedView,
     glowViews,
     nooks: nooksView,
@@ -163,6 +167,7 @@ export function createTargets(renderer: RendererContext, width: number, height: 
       surfaceView,
       glow.createView({ baseMipLevel: 0, mipLevelCount: 1 }),
       pictureView,
+      strokesView,
       linear,
     ]),
     rainGroup: group(layouts.rain, [paintedView, surfaceView]),

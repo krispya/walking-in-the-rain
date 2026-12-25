@@ -4,7 +4,7 @@
  */
 export const LINES = [5, 26] as const;
 export const COLOR = [19, 64] as const;
-export const CHILD = [60, 88] as const;
+export const CHILD = [61, 70] as const;
 
 /** Where to stand in the walk to see each stage: white, drawn, coloured, and the child painted. */
 export const STAGES = [0, 23, 61, 90] as const;

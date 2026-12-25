@@ -8,7 +8,9 @@
 @group(1) @binding(2) var glows: texture_2d<f32>;
 // The finished colors, and how much of each pixel is the child
 @group(1) @binding(3) var pictures: texture_2d<f32>;
-@group(1) @binding(4) var bilinear: sampler;
+// The strokes that the child is being painted in, over nothing
+@group(1) @binding(4) var strokes: texture_2d<f32>;
+@group(1) @binding(5) var bilinear: sampler;
 
 const PAPER = vec3f(0.955, 0.950, 0.935);
 const PENCIL = vec3f(0.050, 0.060, 0.105);
@@ -206,27 +208,17 @@ fn paintFragment(in: PaintOut) -> @location(0) vec4f {
   // The child, who is only paper with the rain running round it until the very end
   let nearness = saturate(4.5 / max(surface.w, 0.5));
   let painted = frame.painting.z;
-  if (isByChild && (childHere > 0.0 || edges.outline > 0.0)) {
-    let body = p - frame.child.xyz;
-    let height = saturate(body.y / frame.child.w);
-    let across = dot(body.xz, vec2f(frame.steadyViewProjection[0].x, frame.steadyViewProjection[2].x));
-
+  let isWet = painted > 0.002 && painted < 0.998;
+  if (isByChild && (childHere > 0.0 || edges.outline > 0.0 || isWet)) {
     // Water finds its way down the outline in beads and breaks
     let fall = noise(vec2f(px.x * 0.11, px.y * 0.085 - time * 5.5));
     let beads = smoothstep(0.34, 0.62, fall + 0.25 * noise(px * 0.23 - vec2f(0.0, time * 9.0)));
-    let trickle = noise(vec2f(across * 21.0, body.y * 3.2 + time * 1.7));
-    let streams = smoothstep(0.70, 0.80, trickle) * 0.26;
-    let rain = saturate(edges.outline * (0.30 + 0.72 * beads) + edges.folds * 0.34 * beads + streams * childHere);
+    let rain = saturate(edges.outline * (0.30 + 0.72 * beads) + edges.folds * 0.34 * beads);
 
-    // Strokes laid on from the boots up, slanting as a right hand would
-    let slant = vec2f(across * 0.80 + body.y * 0.60, body.y * 0.80 - across * 0.60);
-    let strokes = 0.65 * noise(slant * vec2f(5.0, 34.0) + 3.0) + 0.35 * noise(slant * vec2f(11.0, 90.0));
-    let climb = 0.78 * height + 0.42 * strokes;
-    let outlined = smoothstep(0.0, 0.10, painted * 2.6 - climb);
-    let laid = painted * 1.62 - 0.36 - climb;
-    let brushed = smoothstep(0.0, 0.045, laid);
-    let dried = smoothstep(0.86, 1.0, painted);
-    let wetEdge = brushed * (1.0 - smoothstep(0.03, 0.17, laid)) * (1.0 - dried);
+    // The rain lets go of them as the brush comes near. When the last of the paint is dry it is the
+    // picture itself, and nothing hangs over the edges.
+    let outlined = smoothstep(0.0, 0.06, painted);
+    let dried = select(smoothstep(0.88, 1.0, painted), 1.0, painted >= 0.998);
 
     // The color of the child alone, without what is behind
     var sum = vec4f(0.0);
@@ -236,16 +228,19 @@ fn paintFragment(in: PaintOut) -> @location(0) vec4f {
       let w = c.a * select(0.25, 1.0, i == 0) + 0.0001;
       sum += vec4f(c.rgb * w, w);
     }
-    let density = 1.0 + 0.5 * (grain - 0.5) + 0.7 * (strokes - 0.5) + 0.7 * wetEdge;
-    let alone = sum.rgb / sum.w;
-    let clothes = mix(paper * pigment(alone, density), alone, dried);
-    let bare = PAPER * 1.03;
-    picture = mix(picture, mix(bare, clothes, brushed), childHere);
+    let finished = mix(picture, sum.rgb / sum.w, childHere);
+    picture = mix(picture, PAPER * 1.03, childHere);
 
     let wetLine = rain * (1.0 - outlined) * mix(0.75, 1.0, nearness);
     picture *= mix(vec3f(1.0), WET * 1.15, wetLine);
-    let penLine = saturate(edges.outline * 0.92 + edges.folds * 0.66) * outlined * (0.62 + 0.38 * pressure) * (1.0 - 0.52 * dried);
-    picture *= mix(vec3f(1.0), PENCIL + 0.05, penLine * 0.88);
+    // The pen goes on before the paint, which all but hides it
+    let penLine = saturate(edges.outline * 0.92 + edges.folds * 0.66) * outlined * (0.62 + 0.38 * pressure);
+    let pen = mix(vec3f(1.0), PENCIL + 0.05, penLine * 0.88);
+    if (isWet) {
+      let laid = textureSampleLevel(strokes, bilinear, in.uv, 0.0);
+      picture = picture * pen * (1.0 - laid.a) + laid.rgb * mix(vec3f(1.0), pen, 0.35);
+    }
+    picture = mix(picture, finished * mix(vec3f(1.0), PENCIL + 0.05, penLine * 0.42), dried);
   }
 
   // Bright light spills over what is next to it, in front of the child too once there is any color

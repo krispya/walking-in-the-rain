@@ -51,6 +51,8 @@ export type Quality = {
   drops: number;
   /** The file the child is in. A phone has one with a fifth of the triangles. */
   child: 'child.bin' | 'child-light.bin';
+  /** The seed of the strokes that child is painted in. See strokes.ts. */
+  brush: number;
   /**
    * How many frames go by between one drawing and the next of the shadows near the child, and of
    * what lies on each side of them. Neither is ever drawn in the same frame as the other, or as
@@ -83,6 +85,7 @@ export const FULL: Quality = {
   coarse: 1,
   drops: 9000,
   child: 'child.bin',
+  brush: 3,
   shadePace: 1,
   sidePace: 1,
   farShadePace: 4,
@@ -106,6 +109,7 @@ export const MOBILE: Quality = {
   coarse: 2.2,
   drops: 4000,
   child: 'child-light.bin',
+  brush: 13,
   shadePace: 2,
   sidePace: 4,
   farShadePace: 16,

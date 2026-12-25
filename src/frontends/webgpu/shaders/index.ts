@@ -26,6 +26,7 @@ import pressPass from './press.wgsl?raw';
 import rainPass from './rain.wgsl?raw';
 import sky from './sky.wgsl?raw';
 import sprig from './sprig.wgsl?raw';
+import strokesPass from './strokes.wgsl?raw';
 
 export type Shaders = ReturnType<typeof writeShaders>;
 
@@ -98,6 +99,7 @@ export function writeShaders(
       mirrorPass,
     ].join('\n'),
     nooks: [shared, nooksPass].join('\n'),
+    strokes: [shared, strokesPass].join('\n'),
     glow,
     press: [shared, sprigFacts, sprig, pressPass].join('\n'),
     beams: [shared, beams].join('\n'),
