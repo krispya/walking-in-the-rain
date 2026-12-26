@@ -16,6 +16,10 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="In the Rain" />
     <meta name="theme-color" content="#f9f8f6" />
+    <!-- In the page itself, for nothing is shown before it has come -->
+    <style>
+      @import './src/frontends/styles.css';
+    </style>
     <!-- What the first picture is made of, asked for before there is any code to ask for it -->
     <link rel="preload" as="fetch" crossorigin href="./assets/place/place.json" />
     <link rel="preload" as="fetch" fetchpriority="low" crossorigin href="./assets/place/ground.bin" />
@@ -46,7 +50,10 @@
     />
   </head>
   <body>
-    <div id="app"></div>
+    <!-- Here and not made by the script, which on a slow line takes seconds to come. See loading.ts. -->
+    <div id="app">
+      <div class="loading" role="progressbar"><i></i><span></span></div>
+    </div>
     <script type="module" src="./src/frontends/webgpu/main.ts"></script>
   </body>
 </html>

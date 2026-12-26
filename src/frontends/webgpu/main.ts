@@ -11,7 +11,6 @@ import { showLoading } from '../loading.ts';
 import { createPacer } from '../pace.ts';
 import { fillScreen } from '../screen.ts';
 import { attachStages } from '../stages.ts';
-import '../styles.css';
 import { createGovernor } from './governor.ts';
 import { keepPlaying } from './hot.ts';
 import { readPlaceFile } from './maps.ts';
@@ -25,7 +24,9 @@ const app = document.getElementById('app')!;
 
 async function start() {
   const canvas = document.createElement('canvas');
-  app.replaceChildren(canvas);
+  // Whatever was here goes, but for the spinner, which would start again if it was moved
+  for (const old of app.querySelectorAll(':scope > :not(.loading)')) old.remove();
+  app.prepend(canvas);
   // Before anything is sized by the canvas
   const leaveScreen = fillScreen();
   const loading = showLoading(app, 3);

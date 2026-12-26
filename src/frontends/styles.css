@@ -60,6 +60,11 @@ canvas {
   color: #4a556899;
 }
 
+/* Room for the percentage, so that the spinner stays put when it comes */
+.loading span {
+  height: 1em;
+}
+
 .loading i {
   width: 26px;
   aspect-ratio: 1;
