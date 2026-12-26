@@ -27,12 +27,13 @@ pnpm dev
 
 Every push to `main` is tested, built and published to GitHub Pages.
 
-The files in `public/assets` are made by the scripts in `scripts`. After `scripts/place/build.py`, `scripts/hydrant.py`, `scripts/child.py` or `scripts/child-light.ts`, run `node scripts/pack.ts` to pack what they made for the app.
+The files in `public/assets` are made by the scripts in `scripts`. After `scripts/place/build.py`, `scripts/place/hills.py`, `scripts/hydrant.py`, `scripts/child.py` or `scripts/child-light.ts`, run `node scripts/pack.ts` to pack what they made for the app.
 
 ## Where it comes from
 
 - **The map.** Streets, paths and buildings are from [OpenStreetMap](https://www.openstreetmap.org/copyright), © OpenStreetMap contributors, under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). What is derived from it, in `public/assets/place`, is available under the same license.
 - **The ground and the trees.** The trees stand where the [USGS 3D Elevation Program](https://www.usgs.gov/3d-elevation-program) lidar struck them. Along the street, those that were cut down since are put back from a USGS photograph from the air of June 1993. The color of the ground is from the USDA National Agriculture Imagery Program. All three are in the public domain. Along the creek, the eucalyptus and the willows that are gone are put back from photographs of 2010 and 2012.
+- **The hills.** They stand all the way round as they do in life, from the same two surveys, for 75 km. They are smoothed, and drawn three to eight times taller than they are, the lowest the most, or they would be lost behind the grass.
 - **The plants.** Which kinds grow where was told with the help of sightings on [iNaturalist](https://www.inaturalist.org).
 - **The child.** Modeled in Blender, with a head and hands from [MakeHuman](http://www.makehumancommunity.org) ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)).
 - **The sound.** Cut from [Freesound](https://freesound.org) recordings, all CC0, by jmbphilmes, nyoz, CAT-FOX_ALEX, NickTayloe, VKProduktion, audioninja001, Yuval, Whats_T, OBXJohn and launemax. `scripts/sound.py` lists each of them.

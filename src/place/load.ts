@@ -62,6 +62,17 @@ export type Chart = {
   data: Uint8Array<ArrayBuffer>;
 };
 
+/** The picture of the hills round the valley that scripts/place/hills.py takes, and the steps its skyline is in. */
+export const HILLS = { columns: 4096, rows: 64, steep: 50000 };
+
+/** The hills all the way round, clockwise from 30 degrees east of north. */
+export type Hills = {
+  /** The tangent of how high they stand over the horizon in each direction. */
+  skyline: Float32Array<ArrayBuffer>;
+  /** From there down to the horizon: how light they are, how far off, how wooded and how misty. */
+  picture: Chart;
+};
+
 /** The ground, the way over it, and where things stand. */
 export type PlaceMap = Awaited<ReturnType<typeof loadPlace>>;
 /** The files of the trees, which scenery.ts makes something of. */
@@ -130,6 +141,19 @@ function readChart(file: ArrayBuffer, width: number, most = 255): Chart {
     for (let i = 0; i < column.length; i++) data[i * channels + k] = (column[i]! * 255) / most;
   }
   return { width, height: columns[0]!.length / width, channels, data };
+}
+
+function readHills(file: ArrayBuffer): Hills {
+  const [skyline, ...layers] = [...readColumns(file)] as [Column, ...Column[]];
+  const { columns: width, rows: height, steep } = HILLS;
+  const channels = layers.length;
+  const data = new Uint8Array(width * height * channels);
+  for (const [k, layer] of layers.entries())
+    for (let i = 0; i < layer.length; i++) data[i * channels + k] = (layer[i]! * 255) / 63;
+  return {
+    skyline: Float32Array.from(skyline, (v) => v / steep),
+    picture: { width, height, channels, data },
+  };
 }
 
 export async function loadSurvey(read: ReadAsset) {
@@ -236,6 +260,8 @@ export async function loadPlace(read: ReadAsset, surveyed = loadSurvey(read)) {
     cover: readChart(coverFile, (columns - 1) * 2),
     /** How green the ground is, and how deep in the shade of trees. Not there until loadGrowth is done. */
     damp: undefined as Chart | undefined,
+    /** Not there until then either. */
+    hills: undefined as Hills | undefined,
     houses: readHouses(housesFile, area),
     hydrant: readModel(hydrantFile),
     groundHeight,
@@ -248,7 +274,10 @@ export async function loadPlace(read: ReadAsset, surveyed = loadSurvey(read)) {
 
 /** Loads what does not show until there is something on the paper. */
 export async function loadGrowth(read: ReadAsset, place: PlaceMap) {
-  const [leaves, limbs, damp] = await Promise.all(['leaves.bin', 'limbs.bin', 'damp.bin'].map(read));
+  const [leaves, limbs, damp, hills] = await Promise.all(
+    ['leaves.bin', 'limbs.bin', 'damp.bin', 'hills.bin'].map(read)
+  );
   place.damp = readChart(damp!, place.area.columns - 1, 63);
+  place.hills = readHills(hills!);
   return { leaves: leaves!, limbs: limbs! };
 }

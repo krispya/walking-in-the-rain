@@ -1,6 +1,6 @@
 # References
 
-What the walk was modeled from. Everything here is in the public domain. The pictures that belong to others, or that show where people live, are in `private`, which git leaves out: this repository is public.
+What the walk was modeled from. Everything here is in the public domain, but for the photographs of the hills, which are under the licenses given with them. The pictures that belong to others, or that show where people live, are in `private`, which git leaves out: this repository is public.
 
 ## Photographs from the air
 
@@ -10,6 +10,17 @@ What the walk was modeled from. Everything here is in the public domain. The pic
 | [2012](aerial/2012-05-20-naip-street-and-church.jpg), [2014](aerial/2014-06-06-naip-street-and-church.jpg), [2024](aerial/2024-05-15-naip-street-and-church.jpg) | USDA National Agriculture Imagery Program, by way of [Microsoft Planetary Computer](https://planetarycomputer.microsoft.com/dataset/naip)                                                                                                                                                                                  | What changed on the street, and when                                                    |
 | [The creek in 2012](aerial/2012-05-20-naip-creek.jpg), [in 2018](aerial/2018-07-25-naip-creek.jpg)                                                               | The same program                                                                                                                                                                                                                                                                                                           | The willows and the eucalyptus that are gone, and what each tree is                     |
 | [The whole walk](aerial/naip-whole-walk.jpg), [in infrared](aerial/naip-whole-walk-infrared.jpg)                                                                 | The same program, by way of [the USGS](https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer)                                                                                                                                                                                                      | The color of the ground, and what is alive on it                                        |
+
+## The hills
+
+Their shapes are from the elevation of the ground for 75 km round, by the [USGS 3D Elevation Program](https://www.usgs.gov/3d-elevation-program), and the oaks on them from the National Agriculture Imagery Program. `scripts/place/hills.py` fetches both. How they look is from these photographs, each made smaller:
+
+| Picture                                                       | By                                                                                                                                                     | Used for                                                    |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------- |
+| [From town, with snow](hills/snow-on-the-hills-from-town.jpg) | [Mrfoogles](https://commons.wikimedia.org/wiki/File:Snow_on_Livermore_hills.jpg), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)      | The treetops, then the soft hills, then the long blue ridge |
+| [Rolling hills](hills/rolling-hills.jpg)                      | [Jay Huang](https://commons.wikimedia.org/wiki/File:Rolling_Hills_-_Flickr_-_Jaykhuang.jpg), [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | How round they are, and how they overlap                    |
+| [Mist between the hills](hills/mist-between-the-hills.jpg)    | [Ken Xu](https://commons.wikimedia.org/wiki/File:Green_hill_and_fog_-_Flickr_-_kenxu78.jpg), [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | Where the mist lies                                         |
+| [Oaks on Brushy Peak](hills/oaks-on-brushy-peak.jpg)          | [Mx. Granger](https://commons.wikimedia.org/wiki/File:Brushy_Peak.jpg), [CC0](https://creativecommons.org/publicdomain/zero/1.0/)                      | The oaks against the gold grass                             |
 
 ## Lidar
 

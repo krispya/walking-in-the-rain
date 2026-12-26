@@ -121,7 +121,7 @@ function layPlace({ device }: Gpu, place: PlaceMap, quality: Quality) {
   const grow = async () => {
     try {
       const [growth, tone] = await Promise.all([loadGrowth(readPlaceFile, place), loadTone()]);
-      maps.color(place.damp!, tone);
+      maps.color(place.damp!, place.hills!, tone);
       await scenery.plant(growth);
     } catch (error) {
       console.error('The walk goes on without its trees.', error);
@@ -203,7 +203,7 @@ export async function createRenderer(
       entries: [
         { binding: 0, resource: { buffer } },
         ...mapViews.map((resource, i) => ({ binding: i + 1, resource })),
-        { binding: 5, resource: mapSampler },
+        { binding: 7, resource: mapSampler },
       ],
     });
 

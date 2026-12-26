@@ -1,4 +1,4 @@
-import type { Chart, PlaceMap, ReadAsset } from '../../place/load.ts';
+import { HILLS, type Chart, type Hills, type PlaceMap, type ReadAsset } from '../../place/load.ts';
 
 /** How many times to ask for a file before giving up on it, and how long to wait in between. */
 const TRIES = 4;
@@ -37,12 +37,16 @@ export function createMaps(device: GPUDevice, { area, heights, cover }: PlaceMap
   const damps = map('Damp', 'rg8unorm', [area.columns - 1, area.rows - 1]);
   // An image is drawn into its texture, not copied
   const tones = map('Tone', 'rgba8unorm', [cover.width, cover.height], RENDER_ATTACHMENT);
+  const skyline = map('Skyline', 'r32float', [HILLS.columns, 1]);
+  const slopes = map('Hills', 'rgba8unorm', [HILLS.columns, HILLS.rows]);
   return {
     /** In the order the shaders bind them. */
-    all: [ground, covers, damps, tones],
-    /** Fills in the two that are only wanted once there is some color. */
-    color(damp: Chart, tone: ImageBitmap) {
+    all: [ground, covers, damps, tones, skyline, slopes],
+    /** Fills in those that are only wanted once there is something on the paper. */
+    color(damp: Chart, hills: Hills, tone: ImageBitmap) {
       fill(damps, damp.data, damp.channels);
+      fill(skyline, hills.skyline, 4);
+      fill(slopes, hills.picture.data, hills.picture.channels);
       device.queue.copyExternalImageToTexture({ source: tone }, { texture: tones }, [
         tone.width,
         tone.height,

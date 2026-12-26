@@ -49,6 +49,9 @@ await test('the trees have a record for each that the survey counts', async () =
   }
   assert.equal(place.damp!.data.length, place.damp!.width * place.damp!.height * 2);
   assert.ok(place.damp!.data.some((v) => v > 250));
+  const { skyline, picture } = place.hills!;
+  assert.equal(skyline.length, picture.width);
+  assert.equal(picture.data.length, picture.width * picture.height * picture.channels);
 });
 
 await test('either child is whole, and as tall as the other', () => {
@@ -78,7 +81,7 @@ await test('a phone has little to download before it can draw the child on white
     'child/child-light.bin',
     ...place(['place.json', 'ground.bin', 'cover.bin', 'houses.bin', 'hydrant.bin']),
   ]);
-  const later = zipped(place(['leaves.bin', 'limbs.bin', 'damp.bin', 'tone.webp']));
+  const later = zipped(place(['leaves.bin', 'limbs.bin', 'damp.bin', 'hills.bin', 'tone.webp']));
   assert.ok(first < 900, `${first.toFixed(0)} KB before the first picture`);
-  assert.ok(later < 2800, `${later.toFixed(0)} KB while the paper is white`);
+  assert.ok(later < 2950, `${later.toFixed(0)} KB while the paper is white`);
 });

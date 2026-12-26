@@ -47,7 +47,7 @@ def local(lat, lon):
 
 
 def get(url):
-    request = Request(url, headers={"User-Agent": "walking-in-the-rain-survey/1.0"})
+    request = Request(url, headers={"User-Agent": "place-survey/1.0"})
     for attempt in range(4):
         try:
             return urlopen(request, timeout=90).read()

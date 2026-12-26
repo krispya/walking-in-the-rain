@@ -4,12 +4,11 @@
 //
 //   node scripts/pack.ts
 //
-// Reads scripts/raw, which scripts/place/build.py, scripts/hydrant.py, scripts/child.py and
-// scripts/child-light.ts write,
-// and writes public/assets.
+// Reads scripts/raw, which scripts/place/build.py, scripts/place/hills.py, scripts/hydrant.py,
+// scripts/child.py and scripts/child-light.ts write, and writes public/assets.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
-import type { Survey } from '../src/place/load.ts';
+import { HILLS, type Survey } from '../src/place/load.ts';
 import { writeColumns, type Plan } from './columns.ts';
 
 const raw = new URL('raw/', import.meta.url);
@@ -88,6 +87,30 @@ save(
     guesses: [['around', columns - 1]],
   }))
 );
+
+// ---- The hills: how high the skyline is, in steps too small to see, and then a picture
+// of how light, how far, how wooded and how misty they are, from 0 to 63 but in no more steps than show
+{
+  const file = read('place/hills.bin');
+  const [wide, tall] = new Uint32Array(file, 0, 2) as unknown as [number, number];
+  const floats = new Float32Array(file, 8);
+  const picture = floats.subarray(wide);
+  save('place/hills.bin', [
+    {
+      values: Array.from(floats.subarray(0, wide), (v) => Math.round(v * HILLS.steep)),
+      bytes: 2,
+      guesses: plain,
+    },
+    ...[1, 1, 7, 3].map((step, k): Plan => ({
+      values: Array.from(
+        picture.subarray(k * wide * tall, (k + 1) * wide * tall),
+        (v) => Math.round((v * 63) / step) * step
+      ),
+      bytes: 1,
+      guesses: [['around', wide]],
+    })),
+  ]);
+}
 
 // ---- Clumps of leaves, to the nearest sixteenth of a meter
 {

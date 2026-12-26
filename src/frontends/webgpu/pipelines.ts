@@ -68,7 +68,9 @@ export function createLayouts(device: GPUDevice) {
         map(2),
         map(3),
         map(4),
-        { binding: 5, visibility: VERTEX | FRAGMENT, sampler: {} },
+        map(5, 'unfilterable-float'),
+        map(6),
+        { binding: 7, visibility: VERTEX | FRAGMENT, sampler: {} },
       ],
     }),
     shades: device.createBindGroupLayout({
