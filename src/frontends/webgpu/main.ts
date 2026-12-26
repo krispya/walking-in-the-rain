@@ -82,7 +82,7 @@ async function start() {
     void renderer.grown.then(() => governor.rest(120));
   }
 
-  const sound = attachSound(world);
+  const sound = attachSound(world, app);
   const awake = keepAwake();
   /** What a first tap starts: both are only allowed to begin inside one. */
   const engage = () => {

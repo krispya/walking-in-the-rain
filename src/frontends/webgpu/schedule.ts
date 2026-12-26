@@ -1,6 +1,13 @@
 import { system } from 'koota';
 import { playFootsteps, updateListener, updateRain, updateScape } from '../audio/systems.ts';
-import { governResolution, holdPainting, renderWorld, resizeViewport, runApp } from './systems.ts';
+import {
+  governResolution,
+  holdPainting,
+  markPainted,
+  renderWorld,
+  resizeViewport,
+  runApp,
+} from './systems.ts';
 
 const steps = [
   // The step decides the size of the drawing buffer, so it is chosen before the resize.
@@ -9,6 +16,7 @@ const steps = [
   resizeViewport,
   holdPainting,
   runApp,
+  markPainted,
   updateListener,
   updateRain,
   updateScape,

@@ -14,6 +14,7 @@ import {
   TAKES,
 } from '../src/frontends/audio/samples.ts';
 import { createCalls } from '../src/frontends/audio/scape.ts';
+import { createSwitch } from '../src/frontends/audio/switch.ts';
 import { bubble, emptiness, tap } from '../src/frontends/audio/synth.ts';
 import { PLACES } from '../src/walk/config.ts';
 import { readPlace } from './place.ts';
@@ -146,6 +147,23 @@ await test('a new opening clears a pending call and leaves the coat alone', () =
   assert.equal(call(134, 1, early), 0);
   assert.equal(call(500, 1, early), 1);
   assert.equal(call(500.1, 1, early), undefined);
+});
+
+await test('touching the picture starts the sound, unless it was turned off by hand', () => {
+  const sound = createSwitch();
+  assert.equal(sound.isOn, false);
+  sound.touch();
+  assert.equal(sound.isOn, true);
+  sound.press(true);
+  sound.touch();
+  assert.equal(sound.isOn, false);
+  sound.press(false);
+  assert.equal(sound.isOn, true);
+  // On, but the browser kept it back: one press is enough to try again, and a touch still may
+  sound.press(false);
+  assert.equal(sound.isOn, true);
+  sound.touch();
+  assert.equal(sound.isOn, true);
 });
 
 await test('every recording is there, and small enough to fetch while walking', () => {

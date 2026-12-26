@@ -10,9 +10,11 @@ The child can leave the path, go down to the edge of the creek and up to the fen
 
 ## Controls
 
-On a computer, click to take control. Move with WASD or the arrow keys, look with the mouse, and hold Shift to run. Press Escape to release the mouse. Press M to turn the sound off and on. The number keys go to the stages of the picture, from 1 for white paper to 4 for the finished painting, and the ones after that to places along the walk.
+On a computer, click to take control and start the sound. Move with WASD or the arrow keys, look with the mouse, and hold Shift to run. Press Escape to release the mouse. The number keys go to the stages of the picture, from 1 for white paper to 4 for the finished painting, and the ones after that to places along the walk.
 
-On a phone, touch anywhere and drag to walk. Swipe with a second finger to look around. To run, push up to the runner above the stick and hold there until it turns gold. The sound starts after your first touch.
+On a phone, touch anywhere and drag to walk. Swipe with a second finger to look around. To run, push up to the runner above the stick and hold there until it turns gold. The sound starts with your first touch.
+
+The walk starts without sound. The loudspeaker in the top right corner turns it on and off, and so does M. Turned off by hand, it stays off. It grows fainter when you leave it alone.
 
 The screen stays on while the walk is open, once you have touched it. To play with no browser round the picture, add the page to your home screen: in Safari, Share and then Add to Home Screen.
 

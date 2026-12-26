@@ -48,6 +48,15 @@ export const governResolution = system((world, now: number) => {
   if (governor) world.get(WebGPURenderer)!.step = governor.frame(now);
 });
 
+/** How much color there is by the time it has reached the top of the screen. */
+const PAINTED = 0.7;
+
+/** Tells the page when there is color behind what lies over the picture, for that to show up on it. */
+export const markPainted = system((world) => {
+  const page = world.get(WebGPURenderer)!.gpu.canvas.parentElement;
+  page?.classList.toggle('painted', world.get(Painting)!.color > PAINTED);
+});
+
 /** Lets the picture go no further than there is something to paint, while the rest is on its way. */
 export const holdPainting = system((world) => {
   const [x, , z] = world.queryFirst(IsPlayer)!.get(Transform)!.position;
