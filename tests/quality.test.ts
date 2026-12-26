@@ -1,7 +1,14 @@
 /// <reference types="node" />
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { LEAST_LEAF_DABS, leafDabs } from '../src/frontends/webgpu/detail.ts';
+import {
+  bladeLevel,
+  bladesAt,
+  bladeShare,
+  LAST_BLADE,
+  LEAST_LEAF_DABS,
+  leafDabs,
+} from '../src/frontends/webgpu/detail.ts';
 import { createGovernor } from '../src/frontends/webgpu/governor.ts';
 import {
   FULL,
@@ -47,6 +54,21 @@ await test('a phone draws fewer dabs of leaf than a desk does, as far off', () =
     assert.ok(leafDabs(MOBILE.leaves, away * MOBILE.coarse) < leafDabs(FULL.leaves, away));
     assert.ok(leafDabs(MOBILE.leaves, away * MOBILE.coarse) >= LEAST_LEAF_DABS);
   }
+});
+
+await test('no blade of grass is left out while there is still some of it to see', () => {
+  const most = FULL.tile ** 2 * FULL.blades;
+  const [{ thins = 0, reach }] = FULL.lawns as [(typeof FULL.lawns)[number]];
+  let last = most;
+  for (let away = 0; away <= reach; away += 0.25) {
+    const drawn = bladesAt(bladeLevel(away, thins), most);
+    assert.ok(drawn >= Math.min(most, most * LAST_BLADE * bladeShare(away, thins)), `at ${away} m`);
+    assert.ok(drawn <= last);
+    last = drawn;
+  }
+  assert.ok(last < most / 40);
+  // Where it does not thin out it is all there
+  assert.equal(bladesAt(bladeLevel(60, Infinity), most), most);
 });
 
 await test('each step of the mobile ladder is less work than the one before', () => {

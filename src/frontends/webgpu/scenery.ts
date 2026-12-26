@@ -4,6 +4,9 @@ import { readColumns, type Column } from '../../place/columns.ts';
 import { unpack, type Growth, type PlaceMap } from '../../place/load.ts';
 import { gatherMasses, LEAST_MASS_DABS, MASS_DABS } from './crowns.ts';
 import {
+  BLADE_LEVELS,
+  bladeLevel,
+  bladesAt,
   clumpShare,
   FAR_SHADE_SHARE,
   finestLimb,
@@ -29,7 +32,7 @@ import {
   PINNAE,
 } from './meshes/plants.ts';
 import { buildStructures, sortByBlock } from './meshes/structures.ts';
-import { TILE, type Pipelines } from './pipelines.ts';
+import type { Pipelines } from './pipelines.ts';
 import type { Lawn, Quality } from './quality.ts';
 import { awayFrom, emptyBox, growBox, type Box, type Sight } from './sight.ts';
 import { SHADES } from './sun.ts';
@@ -49,8 +52,8 @@ const SPELL = 4;
 /** A limb leaves no mark in a shadow if its radius is less than this share of a pixel of it. */
 const TWIG = 0.3;
 /** How many tiles of grass could be in sight. */
-const countTiles = (lawns: readonly Lawn[]) =>
-  lawns.reduce((sum, { cell, reach }) => sum + (Math.ceil((2 * reach) / (cell * TILE)) + 1) ** 2, 0);
+const countTiles = (lawns: readonly Lawn[], tile: number) =>
+  lawns.reduce((sum, { cell, reach }) => sum + (Math.ceil((2 * reach) / (cell * tile)) + 1) ** 2, 0);
 
 export type MeshBuffers = { vertices: GPUBuffer; indices: GPUBuffer; count: number };
 export type Scenery = Awaited<ReturnType<typeof createScenery>>;
@@ -271,8 +274,9 @@ export function createScenery(uploads: Uploads, place: PlaceMap, quality: Qualit
   });
   const levels = indexGround(area.block);
   const limb = indexLimbs();
-  const laid = new Int16Array(countTiles(quality.lawns) * 2);
+  const laid = new Int16Array(countTiles(quality.lawns, quality.tile) * 2);
   const structures = sortByBlock(buildStructures(place), area);
+  const tufts = quality.tile ** 2;
   return {
     place,
     ground: {
@@ -290,14 +294,17 @@ export function createScenery(uploads: Uploads, place: PlaceMap, quality: Qualit
     fronds: upload('Fronds', growFronds(place), VERTEX),
     trees: undefined as
       (Awaited<ReturnType<typeof growLeaves>> & Awaited<ReturnType<typeof growLimbs>>) | undefined,
-    quads: upload('Quads', indexQuads(Math.max(quality.leaves, MASS_DABS, TILE * TILE)), INDEX),
+    quads: upload('Quads', indexQuads(Math.max(quality.leaves, MASS_DABS, tufts)), INDEX),
     leaflets: upload('Leaflets', indexFrond(), INDEX),
     limb: { indices: upload('Limb', limb.indices, INDEX), ranges: limb.ranges },
-    blades: upload('Blades', indexBlades(TILE * TILE * quality.blades), INDEX),
+    blades: upload('Blades', indexBlades(tufts * quality.blades), INDEX),
     /** Where the tiles of grass in sight are, for each of the lawns one after another. */
     tiles: upload('Tiles', laid, VERTEX | COPY_DST),
     laid,
+    /** The same tiles while they are sorted by how many blades each needs. */
+    levels: Array.from({ length: BLADE_LEVELS }, (): number[] => []),
     lawns: quality.lawns,
+    tile: quality.tile,
     mostLeaves: [quality.leaves, quality.shadeLeaves],
     mostBlades: quality.blades,
     twigs: measureTwigs(quality),
@@ -447,54 +454,66 @@ export function countThicker(girths: Uint16Array, first: number, count: number, 
   return low;
 }
 
-/** Finds the tiles of each lawn that are in sight, for the GPU. Returns how many of each. */
+/** Tiles of one lawn, one after another, that are drawn with as many blades or cards each. */
+export type Mown = { lawn: number; first: number; count: number; tufts: number };
+
+/** Finds the tiles of each lawn that are in sight, for the GPU. */
 export function layGrass(
   queue: GPUQueue,
-  { place, lawns, laid: tiles, tiles: buffer }: Scenery,
+  { place, lawns, tile, mostBlades, levels, laid: tiles, tiles: buffer }: Scenery,
   sight: Sight,
   eye: ArrayLike<number>
 ) {
+  const mown: Mown[] = [];
   let laid = 0;
-  const counts = lawns.map(({ cell, inner, reach }) => {
-    const before = laid;
-    const wide = cell * TILE;
+  for (const [lawn, { cell, inner, reach, thins = Infinity, isCards }] of lawns.entries()) {
+    const wide = cell * tile;
+    const half = wide / 2;
     const [x0, z0] = [Math.floor((eye[0]! - reach) / wide), Math.floor((eye[2]! - reach) / wide)];
     const [x1, z1] = [Math.floor((eye[0]! + reach) / wide), Math.floor((eye[2]! + reach) / wide)];
     for (let j = z0; j <= z1; j++) {
       for (let i = x0; i <= x1; i++) {
         const [x, z] = [(i + 0.5) * wide, (j + 0.5) * wide];
         const [dx, dz] = [Math.abs(x - eye[0]!), Math.abs(z - eye[2]!)];
-        const half = wide / 2;
-        if (Math.hypot(Math.max(0, dx - half), Math.max(0, dz - half)) > reach) continue;
+        const away = Math.hypot(Math.max(0, dx - half), Math.max(0, dz - half));
+        if (away > reach) continue;
         if (Math.hypot(dx + half, dz + half) < inner) continue;
         // Room for a slope, and for the grass on it to stand up and lean over
         const y = place.groundHeight(x, z);
         const [rise, room] = [half * 1.2 + 1, half + Math.max(0.6, cell * 1.1)];
         if (!sight([x - room, y - rise, z - room, x + room, y + rise, z + room])) continue;
-        tiles[laid * 2] = i;
-        tiles[laid * 2 + 1] = j;
-        laid++;
+        levels[bladeLevel(away, thins)]!.push(i, j);
       }
     }
-    return laid - before;
-  });
+    // The nearest have the most blades and come first, to hide those behind
+    for (const [level, found] of levels.entries()) {
+      if (!found.length) continue;
+      const most = tile * tile * (isCards ? 1 : mostBlades);
+      tiles.set(found, laid * 2);
+      mown.push({ lawn, first: laid, count: found.length / 2, tufts: bladesAt(level, most) });
+      laid += found.length / 2;
+      found.length = 0;
+    }
+  }
   if (laid) queue.writeBuffer(buffer, 0, tiles, 0, laid * 2);
-  return counts;
+  return mown;
 }
 
 export function drawGrass(
   pass: GPURenderPassEncoder,
   { grass }: Pipelines,
-  { blades, quads, tiles, lawns, mostBlades }: Scenery,
-  counts: readonly number[]
+  { blades, quads, tiles, lawns }: Scenery,
+  mown: readonly Mown[]
 ) {
   pass.setVertexBuffer(0, tiles);
-  let first = 0;
-  for (const [i, count] of counts.entries()) {
-    const { isCards } = lawns[i]!;
-    pass.setPipeline(grass[i]!);
-    pass.setIndexBuffer(isCards ? quads : blades, 'uint16');
-    if (count) pass.drawIndexed(TILE * TILE * (isCards ? 6 : mostBlades * 9), count, 0, 0, first);
-    first += count;
+  let last: number | undefined;
+  for (const { lawn, first, count, tufts } of mown) {
+    const { isCards } = lawns[lawn]!;
+    if (lawn !== last) {
+      pass.setPipeline(grass[lawn]!);
+      pass.setIndexBuffer(isCards ? quads : blades, 'uint16');
+      last = lawn;
+    }
+    pass.drawIndexed(tufts * (isCards ? 6 : 9), count, 0, 0, first);
   }
 }

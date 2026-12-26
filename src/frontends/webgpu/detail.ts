@@ -50,6 +50,27 @@ export const limbSides = (away: number, sparse: number) =>
 export const groundLevel = (away: number, sparse: number) =>
   away < sparse ? 0 : away < 2.2 * sparse ? 1 : away < 4.5 * sparse ? 2 : 3;
 
+/**
+ * How many blades of grass there are to go round, of all that stand close by. It is more than one
+ * where every blade is there with room to spare. See stays in grassVertex.
+ */
+export const bladeShare = (away: number, thins: number) => (thins / Math.max(away, 0.1)) ** 1.7;
+
+/** How many times that share a blade can be from the first and still show a little. */
+export const LAST_BLADE = 1.35;
+
+/**
+ * Tiles of grass are drawn together with others that need about as many blades. Each level has fewer
+ * than the one before, by the square root of two.
+ */
+export const BLADE_LEVELS = 16;
+export const bladeLevel = (away: number, thins: number) =>
+  Math.min(
+    BLADE_LEVELS - 1,
+    Math.max(0, Math.floor(-2 * Math.log2(LAST_BLADE * bladeShare(away, thins))))
+  );
+export const bladesAt = (level: number, most: number) => Math.ceil(most * 2 ** (-level / 2));
+
 /** The order to draw things in so that however few are drawn, they are spread evenly. */
 export function spreadOrder(count: number) {
   const bits = Math.ceil(Math.log2(Math.max(count, 2)));

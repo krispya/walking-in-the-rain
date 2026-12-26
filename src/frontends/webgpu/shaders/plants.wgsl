@@ -483,6 +483,10 @@ fn frondVertex(
 
 // ---- Grass, in rings round the eye. Each square of ground has a tuft of its own, so walking on
 // only brings up new ones at the far edge.
+//
+// A ring can also thin out as it goes, blade by blade. Two rings that change places do it at a line
+// that keeps ahead of whoever walks, however soft it is. A blade that is there from far off to close
+// by, a little narrower with every step, is not seen to do anything.
 
 override CELL: f32 = 0.3;
 // How far off a lawn starts to come up and is all there, and where it starts to go and is all gone
@@ -490,12 +494,29 @@ override INNER: f32 = 0.0;
 override FULL: f32 = 0.0;
 override FADES: f32 = 6.0;
 override REACH: f32 = 10.0;
+// Where the blades begin to thin out. In step with bladeShare in detail.ts.
+override THINS: f32 = 1e6;
 
 /** How far up a tuft is, by a number of its own. They come and go one by one, and not at a line. */
 fn rise(away: f32, own: f32) -> f32 {
   let comes = select(1.0, saturate((1.4 * (away - INNER) / max(FULL - INNER, 0.01) - own) / 0.4), INNER > 0.0);
   let goes = saturate((1.4 * (REACH - away) / (REACH - FADES) - own) / 0.4);
   return min(comes, goes);
+}
+
+/**
+ * The square a blade stands in, by its place in the order they go in, and how wide the square is, in
+ * cells. The first few of a tile have most of it each and the last have a cell, so that however many
+ * are left they are spread as evenly.
+ */
+fn plotOf(order: u32) -> vec3u {
+  var plot = vec3u(0u, 0u, TILE);
+  for (var rest = order % (TILE * TILE); rest > 0u; rest >>= 2u) {
+    plot.z >>= 1u;
+    plot += vec3u(vec2u(rest & 1u, (rest >> 1u) & 1u) * plot.z, 0u);
+  }
+  if (order >= TILE * TILE) { plot.z = 1u; }
+  return plot;
 }
 
 struct Stand {
@@ -556,18 +577,21 @@ fn grassVertex(
   @location(0) tile: vec2i,
   @builtin(vertex_index) index: u32
 ) -> PlantOut {
-  let tuft = index / (5u * BLADES);
-  let i = tile * i32(TILE) + vec2i(vec2u(tuft % TILE, tuft / TILE));
-  let cell = vec2f(i);
-  let blade = (index / 5u) % BLADES;
+  let order = index / 5u;
   let corner = index % 5u;
-  let salt = i32(blade) * 53;
-  let root = (cell + vec2f(hashCell(i.x + salt, i.y), hashCell(i.x, i.y + salt + 7))) * CELL;
+  let plot = plotOf(order);
+  let i = tile * i32(TILE) + vec2i(plot.xy);
+  let salt = i32(order / (TILE * TILE)) * 53;
+  let root = (vec2f(i) + vec2f(hashCell(i.x + salt, i.y), hashCell(i.x, i.y + salt + 7)) * f32(plot.z)) * CELL;
   let ray = root - frame.camera.xz;
   let away = length(ray);
+  // From where it begins to narrow, it is gone in half as far again
+  let share = pow(THINS / max(away, 0.1), 1.7);
+  let rank = (f32(order) + hashCell(i.x + salt + 31, i.y + 47)) / f32(TILE * TILE * BLADES);
+  let stays = saturate((LAST_BLADE * share - rank) / (0.7 * share));
   // Nothing that another ring draws
   let up = rise(away, hashCell(i.x + salt + 57, i.y + 23));
-  if (up <= 0.0) { return hidden(); }
+  if (min(stays, up) <= 0.0) { return hidden(); }
 
   let seed = hashCell(i.x + salt + 19, i.y + 91);
   // Some of it is oats gone to seed, thin at the foot and heavy at the top
@@ -588,7 +612,8 @@ fn grassVertex(
   let t = array<f32, 5>(0.0, 0.0, 0.55, 0.55, 1.0)[corner] + select(0.0, 0.22, (corner == 2u || corner == 3u) && oat > 0.0);
   let hand = array<f32, 5>(-1.0, 1.0, -1.0, 1.0, 0.0)[corner];
   let stout = mix(mix(1.0, 0.75, t), mix(0.45, 1.5, step(0.5, t)), oat);
-  let width = 0.0054 * (CELL / 0.17) * stout * mix(1.0, 1.4, seed) * mix(1.0, 0.8, lawn);
+  // Those that are left cover for the ones that are gone
+  let width = 0.0054 * stout * mix(1.0, 1.4, seed) * mix(1.0, 0.8, lawn) * stays * inverseSqrt(min(1.0, share));
   let across = normalize(vec2f(-ray.y, ray.x) / max(away, 0.01) + lean * 0.5);
   let p = vec3f(root.x + bow.x * t * t + across.x * hand * width, y0 + tall * t * (1.0 - 0.18 * t) - 0.01, root.y + bow.y * t * t + across.y * hand * width);
 

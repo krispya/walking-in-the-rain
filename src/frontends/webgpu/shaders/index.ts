@@ -3,10 +3,10 @@ import type { Survey } from '../../../place/load.ts';
 import { CAR_LENGTH, CAR_WIDTH } from '../../../traffic/config.ts';
 import { RAINED, STANDING } from '../frame.ts';
 import { faceAround, LEAST_MASS_DABS, MASS_DABS } from '../crowns.ts';
-import { FAR_SHADE_SHARE, LEAST_LEAF_DABS } from '../detail.ts';
+import { FAR_SHADE_SHARE, LAST_BLADE, LEAST_LEAF_DABS } from '../detail.ts';
 import { kindConstants } from '../meshes/builder.ts';
 import { LEAFLET_ORDER, LIMB_SIDES, PINNAE } from '../meshes/plants.ts';
-import { BURST_SIDE, TILE } from '../pipelines.ts';
+import { BURST_SIDE } from '../pipelines.ts';
 import type { Quality } from '../quality.ts';
 import { SPRIGS, TUFTS, WIDTHS } from '../sprigs.ts';
 import beams from './beams.wgsl?raw';
@@ -33,7 +33,7 @@ export type Shaders = ReturnType<typeof writeShaders>;
 /** Tells the shaders all that is known about the place and the tier before they are compiled. */
 export function writeShaders(
   { area, decks }: Survey,
-  { samples, shadeSize, leaves, shadeLeaves, blades, steps }: Quality,
+  { samples, shadeSize, leaves, shadeLeaves, blades, tile, steps }: Quality,
   /** The radius of a limb too thin to leave a mark on each of the shadow maps. */
   twigs: readonly number[]
 ) {
@@ -64,7 +64,8 @@ export function writeShaders(
     `const SHADE_SIZE: f32 = ${shadeSize}.0;`,
     `const LEAVES: u32 = ${leaves}u;`,
     `const BLADES: u32 = ${blades}u;`,
-    `const TILE: u32 = ${TILE}u;`,
+    `const TILE: u32 = ${tile}u;`,
+    `const LAST_BLADE: f32 = ${LAST_BLADE};`,
     `const BLOCK: u32 = ${area.block}u;`,
     `const TWIGS = ${vector([0, ...twigs])};`,
     `const LEAFLET_RANK = array<u32, ${PINNAE}>(${LEAFLET_ORDER.map((_, pair) => `${LEAFLET_ORDER.indexOf(pair)}u`).join(', ')});`,

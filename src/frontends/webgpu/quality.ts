@@ -9,6 +9,11 @@ export type Lawn = {
   full: number;
   fades: number;
   reach: number;
+  /**
+   * Metres past which there are fewer and fewer blades, and wider ones. Each stands where it did and
+   * goes at a distance of its own, so that nobody sees where.
+   */
+  thins?: number;
   /** Whether a tuft is a card with a picture of a whole clump on it, and not blades. */
   isCards?: boolean;
 };
@@ -55,6 +60,8 @@ export type Quality = {
   blades: number;
   /** The grass in rings round the eye, coarser further out. */
   lawns: readonly Lawn[];
+  /** Tufts along each side of the squares it is drawn in. A power of two. */
+  tile: 8 | 16;
   /** Metres past which plants and ground are drawn with less and less. See detail.ts. */
   sparse: number;
   /**
@@ -98,11 +105,8 @@ export const FULL: Quality = {
   leaves: 26,
   shadeLeaves: 13,
   blades: 8,
-  lawns: [
-    { cell: 0.17, inner: 0, full: 0, fades: 8.2, reach: 8.8 },
-    { cell: 0.36, inner: 8.2, full: 8.8, fades: 22.5, reach: 23.5 },
-    { cell: 1, inner: 22.5, full: 23.5, fades: 70, reach: 75 },
-  ],
+  lawns: [{ cell: 0.17, inner: 0, full: 0, fades: 50, reach: 80, thins: 6 }],
+  tile: 16,
   sparse: Infinity,
   coarse: 1,
   drops: 9000,
@@ -134,6 +138,7 @@ export const MOBILE: Quality = {
     { isCards: true, cell: 0.38, inner: 5, full: 9, fades: 17, reach: 27 },
     { isCards: true, cell: 0.8, inner: 15, full: 23, fades: 60, reach: 85 },
   ],
+  tile: 8,
   sparse: 40,
   coarse: 2.2,
   drops: 4000,

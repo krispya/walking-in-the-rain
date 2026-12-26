@@ -28,9 +28,6 @@ export const PRINT_FLOATS = 8;
 /** Squares of ground to a side in which drops are seen to burst. */
 export const BURST_SIDE = 92;
 
-/** Tufts of grass along each side of the squares they are drawn in. */
-export const TILE = 8;
-
 /** Whatever has the same shape in the picture and in the sun's shadow maps. */
 export const SOLIDS = ['child', 'land', 'leaf', 'mass', 'limb', 'frond', 'car'] as const;
 export type Solid = (typeof SOLIDS)[number];
@@ -293,10 +290,18 @@ export async function createPipelines(
     ),
     Promise.all(SHADES.map((_, view) => Promise.all(SOLIDS.map((name) => drawShade(name, view))))),
     Promise.all(
-      lawns.map(({ isCards, cell, inner, full, fades, reach }) =>
+      lawns.map(({ isCards, cell, inner, full, fades, reach, thins = 1e6 }) =>
         drawScene(isCards ? 'swath' : 'grass', [TILE_LAYOUT], {
           fragment: isCards ? 'swath' : 'plant',
-          constants: { CELL: cell, INNER: inner, FULL: full, FADES: fades, REACH: reach },
+          constants: {
+            CELL: cell,
+            INNER: inner,
+            FULL: full,
+            FADES: fades,
+            REACH: reach,
+            // Safari refuses a pipeline that sets what its shader never reads
+            ...(!isCards && { THINS: thins }),
+          },
         })
       )
     ),
