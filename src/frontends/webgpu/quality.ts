@@ -1,3 +1,18 @@
+export type Lawn = {
+  /** Metres to a tuft. */
+  cell: number;
+  /**
+   * How far from the eye it starts to come up and is all there, and where it starts to go and is all
+   * gone. Each lawn comes up while the one before goes. See rise() in plants.wgsl.
+   */
+  inner: number;
+  full: number;
+  fades: number;
+  reach: number;
+  /** Whether a tuft is a card with a picture of a whole clump on it, and not blades. */
+  isCards?: boolean;
+};
+
 /**
  * How much of the picture a device is asked to draw. The tier is chosen once, when the page
  * loads, and decides everything that is built into a pipeline or an asset. Within a tier
@@ -38,6 +53,8 @@ export type Quality = {
   /** The same in the shadow map near the child. */
   shadeLeaves: number;
   blades: number;
+  /** The grass in rings round the eye, coarser further out. */
+  lawns: readonly Lawn[];
   /** Metres past which plants and ground are drawn with less and less. See detail.ts. */
   sparse: number;
   /**
@@ -81,6 +98,11 @@ export const FULL: Quality = {
   leaves: 26,
   shadeLeaves: 13,
   blades: 8,
+  lawns: [
+    { cell: 0.17, inner: 0, full: 0, fades: 8.2, reach: 8.8 },
+    { cell: 0.36, inner: 8.2, full: 8.8, fades: 22.5, reach: 23.5 },
+    { cell: 1, inner: 22.5, full: 23.5, fades: 70, reach: 75 },
+  ],
   sparse: Infinity,
   coarse: 1,
   drops: 9000,
@@ -104,7 +126,14 @@ export const MOBILE: Quality = {
   sprigSize: 128,
   leaves: 9,
   shadeLeaves: 3,
-  blades: 4,
+  blades: 6,
+  // So few blades leave the ground bare far off. Nobody sees round a clump there, and a card of one
+  // costs less than they do.
+  lawns: [
+    { cell: 0.17, inner: 0, full: 0, fades: 6, reach: 11 },
+    { isCards: true, cell: 0.38, inner: 5, full: 9, fades: 17, reach: 27 },
+    { isCards: true, cell: 0.8, inner: 15, full: 23, fades: 60, reach: 85 },
+  ],
   sparse: 40,
   coarse: 2.2,
   drops: 4000,

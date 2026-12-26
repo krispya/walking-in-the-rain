@@ -92,3 +92,42 @@ fn sprigAt(p: vec2f, leaf: vec2f, pixel: f32) -> Sprig {
   cover = mix(cover, blot * 0.86, smoothstep(0.07, 0.17, pixel));
   return Sprig(cover, pick, rib);
 }
+
+/**
+ * A clump of grass from the side, its feet along the bottom of the square: how much of the pixel there
+ * is grass in, a number for the blade, how far to the front it is, and whether it is new and green. Low
+ * down there is always more grass behind.
+ */
+fn tuftAt(p: vec2f, seed: u32, pixel: f32) -> vec4f {
+  const STALKS = 30;
+  let round = smoothstep(0.0, 0.2, p.x) * smoothstep(0.0, 0.2, 1.0 - p.x);
+  let ragged = (0.16 + 0.30 * noise(vec2f(p.x * 19.0, f32(seed)))) * mix(0.2, 1.0, round);
+  // Its feet are not in a line, for those in front stand lower down
+  let hem = 0.16 * noise(vec2f(p.x * 26.0, f32(seed) + 4.0)) + 0.12 * (1.0 - round);
+  let behind = min(ragged - p.y, p.y - hem);
+  var out = vec4f(smoothstep(-0.5, 0.5, behind / max(pixel, 0.02)), noise(vec2f(p.x * 30.0, f32(seed) + 9.0)), 0.2, 0.0);
+  for (var i = 0; i < STALKS; i++) {
+    let own = hash1(seed + u32(i) * 77u);
+    let next = hash1(seed + u32(i) * 57u + 9u);
+    let depth = f32(i) / f32(STALKS);
+    // Those at the back are the tallest
+    let foot = mix(0.10, 0.90, fract(f32(i) * 0.618 + 0.25 * own));
+    let edge = smoothstep(0.0, 0.3, min(foot, 1.0 - foot));
+    let tall = mix(0.55, 1.0, next) * mix(1.0, 0.60, depth) * mix(0.6, 1.0, edge);
+    let start = 0.13 * (1.0 - depth);
+    let s = (p.y - start) / (tall - start);
+    if (s < 0.0 || s > 1.0) { continue; }
+    let lane = foot + (own - 0.5) * 0.44 * s * s * tall;
+    // Some of it is oats gone to seed, thin at the foot and heavy at the top
+    let stout = select(1.0 - 0.3 * s, mix(0.5, 1.5, smoothstep(0.5, 0.66, s)), next > 0.62);
+    let half = 0.019 * stout * pow(1.0 - s, 0.55);
+    let here = 1.0 - smoothstep(-0.5, 0.5, (abs(p.x - lane) - half) / max(pixel, 0.004));
+    if (here > 0.4) {
+      out = vec4f(out.x, own, mix(0.45, 1.0, depth), step(0.72, hash1(seed + u32(i) * 31u + 3u)));
+    }
+    out.x = max(out.x, here);
+  }
+  let blot = 1.0 - smoothstep(-0.12, 0.12, p.y - (0.48 + 0.24 * noise(vec2f(p.x * 7.0, f32(seed)))) * mix(0.35, 1.0, round));
+  out.x = mix(out.x, blot, smoothstep(0.03, 0.10, pixel));
+  return out;
+}

@@ -344,17 +344,17 @@ fn pressed(p: vec2f, leaf: vec2f) -> Sprig {
   return Sprig(found.r, found.g, found.b);
 }
 
+/** Which samples of a pixel are painted, by how much of it is covered. */
+fn coverMask(cover: f32) -> u32 {
+  if (SAMPLES == 1u) { return select(0u, 1u, cover > 0.5); }
+  return array<u32, 5>(0u, 1u, 9u, 7u, 15u)[u32(saturate(cover) * 4.0 + 0.5)];
+}
+
 @fragment
 fn leafFragment(in: PlantOut) -> LeafOut {
   let sprig = pressed(in.sprig, in.leaf);
-  let cover = sprig.cover;
-
   var out: LeafOut;
-  if (SAMPLES == 1u) {
-    out.mask = select(0u, 1u, cover > 0.5);
-  } else {
-    out.mask = array<u32, 5>(0u, 1u, 9u, 7u, 15u)[u32(saturate(cover) * 4.0 + 0.5)];
-  }
+  out.mask = coverMask(sprig.cover);
   if (out.mask == 0u) { discard; }
   var it: Lit;
   it.color = in.color.rgb * mix(0.80, 1.20, sprig.pick) * (1.0 + 0.18 * sprig.rib);
@@ -485,8 +485,64 @@ fn frondVertex(
 // only brings up new ones at the far edge.
 
 override CELL: f32 = 0.3;
+// How far off a lawn starts to come up and is all there, and where it starts to go and is all gone
 override INNER: f32 = 0.0;
+override FULL: f32 = 0.0;
+override FADES: f32 = 6.0;
 override REACH: f32 = 10.0;
+
+/** How far up a tuft is, by a number of its own. They come and go one by one, and not at a line. */
+fn rise(away: f32, own: f32) -> f32 {
+  let comes = select(1.0, saturate((1.4 * (away - INNER) / max(FULL - INNER, 0.01) - own) / 0.4), INNER > 0.0);
+  let goes = saturate((1.4 * (REACH - away) / (REACH - FADES) - own) / 0.4);
+  return min(comes, goes);
+}
+
+struct Stand {
+  // Nothing where nothing grows
+  tall: f32,
+  // From green to gold, how much of a mown lawn it is, and how deep in the shade of trees
+  dry: f32,
+  lawn: f32,
+  shade: f32,
+  // Metres from the edge of whatever is paved or trodden
+  room: f32,
+};
+
+/** The grass at a point, by a number of its own, and whether it is oats, which stand taller. */
+fn standAt(root: vec2f, seed: f32, oat: f32) -> Stand {
+  var out: Stand;
+  let uv = mapUv(root);
+  let cover = fromEdge(textureSampleLevel(covers, smoothly, uv, 0.0));
+  let damp = textureSampleLevel(damps, smoothly, uv, 0.0).rg;
+  let patches = cloudy(root * 0.21 + 3.0);
+  let paved = max(cover.y, cover.z);
+  let inside = max(cover.x, paved);
+  let bed = cover.w;
+  out.lawn = smoothstep(0.45, 0.62, damp.r);
+  out.dry = 1.0 - smoothstep(0.30, 0.62, damp.r + (patches - 0.5) * 0.3);
+  out.shade = damp.g;
+  out.room = -inside;
+  if (inside > 0.02 - 0.3 * seed || paved > -0.05) { return out; }
+  if (bed > -0.4 + seed || seed < 0.75 * damp.g - 0.12) { return out; }
+
+  let near = smoothstep(-1.5, 0.05, inside);
+  var tall = mix(0.24, 0.72, smoothstep(0.30, 0.72, patches)) * mix(0.65, 1.25, seed) * mix(1.0, 0.42, near);
+  tall = mix(tall * mix(1.0, 1.22, oat), 0.075, out.lawn);
+  // Short on the edge of the bank, where the water shows over it
+  tall *= mix(1.0, 0.4, smoothstep(-3.9, -1.0, bed));
+  // and mown along a street
+  out.tall = tall * mix(1.0, 0.3, smoothstep(-3.6, -2.4, paved));
+  return out;
+}
+
+/** The color of a blade so far up it, by a number of its own. */
+fn grassColor(t: f32, seed: f32, dry: f32, sprouts: f32) -> vec3f {
+  let gold = mix(srgb(0.46, 0.35, 0.20), mix(srgb(0.86, 0.75, 0.52), srgb(0.76, 0.60, 0.36), seed), t);
+  // The first rain has brought up new grass between the old
+  let fresh = mix(srgb(0.17, 0.29, 0.11), mix(srgb(0.44, 0.56, 0.20), srgb(0.33, 0.49, 0.17), seed), t);
+  return mix(fresh, gold, dry * (1.0 - 0.8 * sprouts));
+}
 
 @vertex
 fn grassVertex(
@@ -504,26 +560,17 @@ fn grassVertex(
   let ray = root - frame.camera.xz;
   let away = length(ray);
   // Nothing that another ring draws
-  if (away < INNER || away > REACH) { return hidden(); }
+  let up = rise(away, hashCell(i.x + salt + 57, i.y + 23));
+  if (up <= 0.0) { return hidden(); }
 
-  let uv = mapUv(root);
-  let cover = fromEdge(textureSampleLevel(covers, smoothly, uv, 0.0));
-  let damp = textureSampleLevel(damps, smoothly, uv, 0.0).rg;
-  let patches = cloudy(root * 0.21 + 3.0);
   let seed = hashCell(i.x + salt + 19, i.y + 91);
-  let inside = max(cover.x, max(cover.y, cover.z));
-  let bed = cover.w;
-  let lawn = smoothstep(0.45, 0.62, damp.r);
-  if (inside > 0.02 - 0.3 * seed || max(cover.y, cover.z) > -0.05) { return hidden(); }
-  if (bed > -0.4 + seed || seed < 0.75 * damp.g - 0.12) { return hidden(); }
-
-  let near = smoothstep(-1.5, 0.05, inside);
-  var tall = mix(0.24, 0.72, smoothstep(0.30, 0.72, patches)) * mix(0.65, 1.25, seed) * mix(1.0, 0.42, near);
-  tall = mix(tall * mix(1.0, 1.22, step(0.62, hashCell(i.x + salt + 71, i.y + 13))), 0.075, lawn);
-  // Short on the edge of the bank, where the water shows over it
-  tall *= mix(1.0, 0.4, smoothstep(-3.9, -1.0, bed));
-  // and mown along a street
-  tall *= mix(1.0, 0.3, smoothstep(-3.6, -2.4, max(cover.y, cover.z)));
+  // Some of it is oats gone to seed, thin at the foot and heavy at the top
+  let oats = step(0.62, hashCell(i.x + salt + 71, i.y + 13));
+  let stand = standAt(root, seed, oats);
+  if (stand.tall <= 0.0) { return hidden(); }
+  let tall = stand.tall * up;
+  let lawn = stand.lawn;
+  let oat = oats * (1.0 - lawn);
   let turn = hashCell(i.x + salt + 3, i.y + 5) * TAU;
   let lean = vec2f(cos(turn), sin(turn));
   let y0 = groundAt(root);
@@ -532,11 +579,8 @@ fn grassVertex(
   let aside = root - frame.child.xz;
   let pushed = normalize(aside + vec2f(1e-4, 0.0)) * 0.5 * exp(-dot(aside, aside) * 7.0);
   let bow = (lean * mix(0.35, 0.15, lawn) + wind.xz * 0.62 + pushed) * tall;
-  // Some of it is oats gone to seed, thin at the foot and heavy at the top
-  let oat = step(0.62, hashCell(i.x + salt + 71, i.y + 13)) * (1.0 - lawn);
   let t = array<f32, 5>(0.0, 0.0, 0.55, 0.55, 1.0)[corner] + select(0.0, 0.22, (corner == 2u || corner == 3u) && oat > 0.0);
   let hand = array<f32, 5>(-1.0, 1.0, -1.0, 1.0, 0.0)[corner];
-  // Wider further off, for as much of the ground to be covered by fewer
   let stout = mix(mix(1.0, 0.75, t), mix(0.45, 1.5, step(0.5, t)), oat);
   let width = 0.0054 * (CELL / 0.17) * stout * mix(1.0, 1.4, seed) * mix(1.0, 0.8, lawn);
   let across = normalize(vec2f(-ray.y, ray.x) / max(away, 0.01) + lean * 0.5);
@@ -546,13 +590,71 @@ fn grassVertex(
   out.world = p;
   out.clip = project(p);
   out.previous = frame.previousViewProjection * vec4f(p, 1.0);
-  out.normal = vec4f(normalize(vec3f(lean.x * 0.5, 1.2, lean.y * 0.5)), mix(0.42, 1.0, t) * (1.0 - 0.3 * damp.g));
-  let dry = 1.0 - smoothstep(0.30, 0.62, damp.r + (patches - 0.5) * 0.3);
-  let gold = mix(srgb(0.46, 0.35, 0.20), mix(srgb(0.86, 0.75, 0.52), srgb(0.76, 0.60, 0.36), seed), t);
-  // The first rain has brought up new grass between the old
-  let fresh = mix(srgb(0.17, 0.29, 0.11), mix(srgb(0.44, 0.56, 0.20), srgb(0.33, 0.49, 0.17), seed), t);
+  out.normal = vec4f(normalize(vec3f(lean.x * 0.5, 1.2, lean.y * 0.5)), mix(0.42, 1.0, t) * (1.0 - 0.3 * stand.shade));
   let sprouts = step(0.72, hashCell(i.x + 40, i.y + salt + 40));
-  out.color = vec4f(mix(fresh, gold, dry * (1.0 - 0.8 * sprouts)), 0.52 * t);
+  out.color = vec4f(grassColor(t, seed, stand.dry, sprouts), 0.52 * t);
   out.id = 0.7;
+  return out;
+}
+
+/** A clump of grass too far off to see round: a card that faces the eye, more or less. See tuftAt. */
+@vertex
+fn swathVertex(@location(0) tile: vec2i, @builtin(vertex_index) index: u32) -> PlantOut {
+  let tuft = index >> 2u;
+  let i = tile * i32(TILE) + vec2i(vec2u(tuft % TILE, tuft / TILE));
+  let root = (vec2f(i) + vec2f(hashCell(i.x, i.y), hashCell(i.x, i.y + 7))) * CELL;
+  let ray = root - frame.camera.xz;
+  let away = length(ray);
+  let up = rise(away, hashCell(i.x + 57, i.y + 23));
+  if (up <= 0.0) { return hidden(); }
+  let seed = hashCell(i.x + 19, i.y + 91);
+  let stand = standAt(root, seed, 1.0);
+  if (stand.tall <= 0.0) { return hidden(); }
+
+  let hand = f32(index & 1u) - 0.5;
+  let t = f32((index >> 1u) & 1u);
+  let turn = atan2(ray.x, -ray.y) + (hashCell(i.x + 3, i.y + 5) - 0.5) * 1.1;
+  // About as wide as it is tall, for its blades to look like the ones close by, but no wider than
+  // there is room for beside the path
+  let width = min(max(CELL, stand.tall * mix(1.3, 1.8, hashCell(i.x + 83, i.y))), 2.0 * max(stand.room, 0.0) + 0.3);
+  let foot = root + vec2f(cos(turn), sin(turn)) * hand * width;
+  let y0 = groundAt(foot);
+  // Only the tallest of its blades reach the top of the card
+  let tall = stand.tall * 1.25 * up;
+  let bow = windAt(vec3f(root.x, y0, root.y)).xz * 0.45 * tall * t;
+  let p = vec3f(foot.x + bow.x, y0 + tall * t - 0.02, foot.y + bow.y);
+
+  var out: PlantOut;
+  out.world = p;
+  out.clip = project(p);
+  out.previous = frame.previousViewProjection * vec4f(p, 1.0);
+  out.normal = vec4f(0.0, 1.0, 0.0, 1.0 - 0.3 * stand.shade);
+  out.color = vec4f(vec3f(stand.dry), 1.0);
+  out.id = 0.7;
+  // Turned over as often as not, for twice as many
+  out.sprig = vec2f(select(0.5 + hand, 0.5 - hand, seed > 0.5), t);
+  out.leaf = vec2f(floor(hashCell(i.x + 29, i.y + 61) * f32(TUFTS)), seed);
+  return out;
+}
+
+@fragment
+fn swathFragment(in: PlantOut) -> LeafOut {
+  let tuft = textureSample(sprigs, smoothly, in.sprig, WIDTHS * SPRIGS + u32(in.leaf.x));
+  var out: LeafOut;
+  out.mask = coverMask(tuft.r);
+  if (out.mask == 0u) { discard; }
+  let own = saturate(tuft.g * 0.8 + in.leaf.y * 0.2);
+  let t = in.sprig.y;
+  var it: Lit;
+  it.color = grassColor(t, own, in.color.r, tuft.a) * mix(0.82, 1.18, tuft.g);
+  it.n = normalize(vec3f(tuft.g - 0.5, 1.2, in.leaf.y - 0.5));
+  it.open = in.normal.w * mix(0.56, 1.0, t) * mix(0.75, 1.0, tuft.b);
+  it.thin = 0.52 * t;
+  it.wander = own;
+  it.sun = sunOnLeaf(in.world);
+  out.color = vec4f(haze(lightUp(in.world, it), in.world), 0.0);
+  out.surface = vec4f(it.n.xz, in.id, 1.0 / in.clip.w);
+  out.velocity = motionVector(in.clip.xy, in.previous);
+  out.gloss = vec2f(0.0);
   return out;
 }

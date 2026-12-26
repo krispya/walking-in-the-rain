@@ -31,13 +31,6 @@ export const BURST_SIDE = 92;
 /** Tufts of grass along each side of the squares they are drawn in. */
 export const TILE = 8;
 
-/** Grass, coarser further out: metres to a tuft, and how near and how far from the eye it goes. */
-export const LAWNS = [
-  { cell: 0.17, inner: 0, reach: 8.8 },
-  { cell: 0.36, inner: 8.2, reach: 23.5 },
-  { cell: 1, inner: 22.5, reach: 75 },
-];
-
 /** Whatever has the same shape in the picture and in the sun's shadow maps. */
 export const SOLIDS = ['child', 'land', 'leaf', 'mass', 'limb', 'frond', 'car'] as const;
 export type Solid = (typeof SOLIDS)[number];
@@ -118,7 +111,7 @@ export type Pipelines = Awaited<ReturnType<typeof createPipelines>>;
 export async function createPipelines(
   { device, format }: Gpu,
   layouts: Layouts,
-  { samples, upscaling, steps }: Quality,
+  { samples, upscaling, steps, lawns }: Quality,
   shaders: Shaders
 ) {
   const isLight = steps.length > 0;
@@ -298,10 +291,10 @@ export async function createPipelines(
     ),
     Promise.all(SHADES.map((_, view) => Promise.all(SOLIDS.map((name) => drawShade(name, view))))),
     Promise.all(
-      LAWNS.map(({ cell, inner, reach }) =>
-        drawScene('grass', [TILE_LAYOUT], {
-          fragment: 'plant',
-          constants: { CELL: cell, INNER: inner, REACH: reach },
+      lawns.map(({ isCards, cell, inner, full, fades, reach }) =>
+        drawScene(isCards ? 'swath' : 'grass', [TILE_LAYOUT], {
+          fragment: isCards ? 'swath' : 'plant',
+          constants: { CELL: cell, INNER: inner, FULL: full, FADES: fades, REACH: reach },
         })
       )
     ),

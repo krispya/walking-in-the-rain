@@ -8,7 +8,7 @@ import { kindConstants } from '../meshes/builder.ts';
 import { LEAFLET_ORDER, LIMB_SIDES, PINNAE } from '../meshes/plants.ts';
 import { BURST_SIDE, TILE } from '../pipelines.ts';
 import type { Quality } from '../quality.ts';
-import { SPRIGS, WIDTHS } from '../sprigs.ts';
+import { SPRIGS, TUFTS, WIDTHS } from '../sprigs.ts';
 import beams from './beams.wgsl?raw';
 import bounce from './bounce.wgsl?raw';
 import cars from './cars.wgsl?raw';
@@ -77,7 +77,11 @@ export function writeShaders(
     `const LEAST_MASS_DABS: u32 = ${LEAST_MASS_DABS}u;`,
     `const DAB_WAYS = array<vec3f, MASS_DABS>(${faceAround().map(vector).join(', ')});`,
   ].join('\n');
-  const sprigFacts = [`const WIDTHS = ${WIDTHS}u;`, `const SPRIGS = ${SPRIGS}u;`].join('\n');
+  const sprigFacts = [
+    `const WIDTHS = ${WIDTHS}u;`,
+    `const SPRIGS = ${SPRIGS}u;`,
+    `const TUFTS = ${TUFTS}u;`,
+  ].join('\n');
   return {
     scene: [
       shared,
