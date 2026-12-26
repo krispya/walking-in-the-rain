@@ -1,19 +1,24 @@
 import wasm from 'tumble.js/tumble.wasm?url';
 import { paintingActions } from '../../painting/actions.ts';
+import { Painting } from '../../painting/traits.ts';
 import { createPhysics } from '../../physics/context.ts';
 import { loadOpening, loadSurvey, loadWhole, type ReadAsset } from '../../place/load.ts';
 import { createLine, readAsset, readFile, tidyAssets } from '../../stream/assets.ts';
 import { createBreather, finish, workInSpells } from '../../stream/breather.ts';
 import { walkActions } from '../../walk/actions.ts';
+import { START } from '../../walk/config.ts';
+import { Walk } from '../../walk/traits.ts';
 import { fillWorld, openWorld } from '../../world.ts';
 import { attachSound } from '../audio/attach.ts';
 import { keepAwake } from '../awake.ts';
 import { attachControls } from '../controls.ts';
 import { showLoading } from '../loading.ts';
 import { createPacer } from '../pace.ts';
+import { isRestarted, restart, takeUpWalk } from '../restart.ts';
 import { fillScreen } from '../screen.ts';
 import { attachStages } from '../stages.ts';
 import { createGovernor } from './governor.ts';
+import { DeviceError, LOST } from './gpu.ts';
 import { keepPlaying } from './hot.ts';
 import { getStepCost, pickQuality } from './quality.ts';
 import { createRenderer, destroyRenderer, type Sources } from './renderer.ts';
@@ -22,6 +27,8 @@ import { createStats } from './stats.ts';
 import { FramePacer, ResolutionGovernor, WebGPURenderer } from './traits.ts';
 
 const app = document.getElementById('app')!;
+/** Where the walk was when the page had to load itself again. */
+const from = takeUpWalk();
 
 async function start() {
   const canvas = document.createElement('canvas');
@@ -47,8 +54,8 @@ async function start() {
   const sources: Sources = { survey, place, whole, child, read, breathe };
 
   // The address can start the walk further along, as in ?at=585 for so many metres, where there is
-  // nothing to stand on yet
-  const at = params.get('at');
+  // nothing to stand on yet. So can a walk that goes on.
+  const at = from?.along ?? params.get('at');
   const [renderer, physics, ground] = await Promise.all([
     track(createRenderer(canvas, sources, quality)),
     track(engine.then(createPhysics)),
@@ -63,13 +70,18 @@ async function start() {
 
   // It can start the picture further along too, as in ?stage=3
   paintingActions(world).showStage(Number(params.get('stage') ?? 1) - 1);
+  if (from) paintingActions(world).goTo(from.walked);
   const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
   const filled = whole.then((place) => {
     if (at === null) return workInSpells(fillWorld(world, place), frame);
   });
   void Promise.all([renderer.grown, filled]).then(
     () => tidyAssets(wasm),
-    (error: unknown) => console.error('The picture stays as it is.', error)
+    (error: unknown) => {
+      // Losing the device on purpose has it all begin again
+      if (error instanceof DeviceError) renderer.gpu.device.destroy();
+      else console.error('The picture stays as it is.', error);
+    }
   );
 
   world.add(WebGPURenderer(renderer), FramePacer(createPacer()));
@@ -79,7 +91,10 @@ async function start() {
     // is for longer than any count of frames, so nothing is judged until they are all here.
     const governor = createGovernor(steps.map(getStepCost), step, Infinity);
     world.add(ResolutionGovernor(governor));
-    void renderer.grown.then(() => governor.rest(120));
+    void renderer.grown.then(
+      () => governor.rest(120),
+      () => {}
+    );
   }
 
   const sound = attachSound(world, app);
@@ -109,6 +124,7 @@ async function start() {
     try {
       if (!live.halted) renderFrame(world, now);
     } catch (error) {
+      if (error instanceof DeviceError) return renderer.gpu.device.destroy();
       if (!import.meta.hot) throw error;
       // A broken system should report once and resume on the next save.
       console.error(error);
@@ -119,8 +135,12 @@ async function start() {
   }
   let frameId = requestAnimationFrame(drawNext);
 
-  void renderer.gpu.device.lost.then(() => {
+  void renderer.gpu.device.lost.then(async () => {
     cancelAnimationFrame(frameId);
+    const { along } = world.get(Walk)!;
+    const { walked } = world.get(Painting)!;
+    // Hardly begun, it had better begin again: that is there much sooner than the middle of it
+    if (await restart(along > START + 5 ? { along, walked } : undefined)) return;
     live.detachControls();
     live.detachStages();
     live.sound.detach();
@@ -128,7 +148,7 @@ async function start() {
     leaveScreen();
     destroyRenderer(renderer);
     world.destroy();
-    showError(new Error('The graphics device was lost. Reload to try again.'));
+    showError(new Error(LOST));
   });
   return live;
 }
@@ -143,9 +163,15 @@ function showError(error: Error) {
   app.replaceChildren(message);
 }
 
+/** Has another go if it is the device that failed, or if this was one and it went no better. */
+async function fail(error: Error) {
+  if ((error instanceof DeviceError || isRestarted()) && (await restart(from))) return;
+  showError(error);
+}
+
 if (import.meta.hot) {
   import.meta.hot.accept();
-  void keepPlaying(import.meta.hot, start).catch(showError);
+  void keepPlaying(import.meta.hot, start).catch(fail);
 } else {
-  void start().catch(showError);
+  void start().catch(fail);
 }

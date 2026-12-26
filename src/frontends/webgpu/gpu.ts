@@ -16,10 +16,9 @@ export const VERTEX_LAYOUT: GPUVertexBufferLayout = {
   ],
 };
 
-/** How many times a device is asked for before the page gives up on one that works. */
-const TRIES = 3;
-/** Milliseconds between one try and the next. */
-const PAUSE = 400;
+/** Says that the device is gone or out of memory, and nothing is wrong with what was asked of it. */
+export class DeviceError extends Error {}
+export const LOST = 'The graphics device was lost. Reload to try again.';
 
 /**
  * The room in a buffer that was made mapped. Safari gives none at all to a buffer it could not
@@ -30,7 +29,7 @@ export function openBuffer(buffer: GPUBuffer) {
   const room = buffer.getMappedRange();
   if (room.byteLength < buffer.size) {
     const what = buffer.label || 'a buffer';
-    throw new Error(`The graphics device has no room for ${what}. Reload to try again.`);
+    throw new DeviceError(`The graphics device has no room for ${what}. Reload to try again.`);
   }
   return room;
 }
@@ -47,20 +46,6 @@ function isAlive(device: GPUDevice) {
   return isMade;
 }
 
-/** Waits a moment, and for as long after it as the page is out of sight. */
-async function pause() {
-  await new Promise((resolve) => setTimeout(resolve, PAUSE));
-  if (document.visibilityState === 'visible') return;
-  await new Promise<void>((resolve) => {
-    const see = () => {
-      if (document.visibilityState !== 'visible') return;
-      document.removeEventListener('visibilitychange', see);
-      resolve();
-    };
-    document.addEventListener('visibilitychange', see);
-  });
-}
-
 async function openDevice() {
   const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
   if (!adapter) throw new Error('No WebGPU adapter is available.');
@@ -73,18 +58,15 @@ async function openDevice() {
 
 export async function createGpu(canvas: HTMLCanvasElement): Promise<Gpu> {
   if (!('gpu' in navigator)) throw new Error('This browser has no WebGPU.');
-  // A phone that is short of memory, or has the page out of sight, can hand over a device that is
-  // lost already. Another one asked for a moment later is often whole.
-  let device = await openDevice();
-  for (let tries = 1; !isAlive(device); tries++) {
-    device.destroy();
-    if (tries === TRIES) throw new Error('The graphics device was lost. Reload to try again.');
-    await pause();
-    device = await openDevice();
-  }
+  const device = await openDevice();
+  // A phone that is short of memory, or has the page out of sight, can hand over one that is lost already
+  if (!isAlive(device)) throw new DeviceError(LOST);
   device.addEventListener('uncapturederror', (event) => {
     console.error('WebGPU:', event.error.message);
   });
+  // Safari holds on to all that a page had on the GPU until well after the next one has begun. On a
+  // reload that is this same page, and a phone may have no room for it twice.
+  window.addEventListener('pagehide', () => device.destroy(), { once: true });
 
   const context = canvas.getContext('webgpu');
   if (!context) throw new Error('The canvas has no WebGPU context.');

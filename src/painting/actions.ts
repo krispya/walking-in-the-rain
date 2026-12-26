@@ -8,6 +8,8 @@ export const paintingActions = createActions((world) => ({
     const walked = STAGES[stage];
     if (walked !== undefined) world.set(Painting, { walked });
   },
+  /** Goes to where the picture is after so many metres. */
+  goTo: (walked: number) => world.set(Painting, { walked }),
   /** Holds the picture to what it is after so many metres, however far the child walks. */
   hold: (until: number) => world.set(Painting, { until }),
 }));
