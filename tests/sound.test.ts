@@ -6,12 +6,14 @@ import { cloudy, createGround, noise } from '../src/frontends/audio/ground.ts';
 import { mixRain } from '../src/frontends/audio/mix.ts';
 import {
   chooseTake,
+  loopSeconds,
   LOOPS,
   SLOT,
   SURFACES,
   takeOffset,
   TAKES,
 } from '../src/frontends/audio/samples.ts';
+import { createCalls } from '../src/frontends/audio/scape.ts';
 import { bubble, emptiness, tap } from '../src/frontends/audio/synth.ts';
 import { PLACES } from '../src/walk/config.ts';
 import { readPlace } from './place.ts';
@@ -104,8 +106,50 @@ await test('drops sing higher the smaller they are, and all of them die away', (
   }
 });
 
+await test('rain loops use the whole recording between margins even with decoder padding', () => {
+  for (const seconds of [20, 27, 29, 31]) {
+    assert.equal(loopSeconds(seconds + 0.4), seconds);
+    assert.equal(loopSeconds(seconds + 0.4 + 1152 / 44100), seconds);
+  }
+});
+
+await test('distant calls vary in time and skip the last three phrases', () => {
+  const call = createCalls();
+  let seed = 27;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const played: number[] = [];
+  const gaps = new Set<number>();
+  let last = 0;
+  for (let now = 0; now < 1800; now++) {
+    const take = call(now, 1, random);
+    if (take === undefined) continue;
+    const gap = now - last;
+    if (!played.length) assert.ok(gap >= 14 && gap <= 36);
+    else {
+      assert.ok(gap >= 38 && gap <= 84);
+      gaps.add(gap);
+    }
+    assert.ok(!played.slice(-3).includes(take));
+    played.push(take);
+    last = now;
+  }
+  assert.ok(gaps.size > 5);
+  assert.deepEqual(new Set(played), new Set([0, 1, 2, 3, 4]));
+});
+
+await test('a new opening clears a pending call and leaves the coat alone', () => {
+  const call = createCalls();
+  const early = () => 0;
+  assert.equal(call(0, 1, early), undefined);
+  assert.equal(call(14, 0, early), undefined);
+  assert.equal(call(120, 1, early), undefined);
+  assert.equal(call(134, 1, early), 0);
+  assert.equal(call(500, 1, early), 1);
+  assert.equal(call(500.1, 1, early), undefined);
+});
+
 await test('every recording is there, and small enough to fetch while walking', () => {
-  for (const name of [...LOOPS, ...SURFACES, 'splash']) {
+  for (const name of [...LOOPS, ...SURFACES, 'splash', 'calls']) {
     const { size } = statSync(new URL(`../public/assets/sound/${name}.mp3`, import.meta.url));
     assert.ok(size > 20 * 1024 && size < 380 * 1024, `${name} is ${size} bytes`);
   }

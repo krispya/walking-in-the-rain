@@ -1,7 +1,6 @@
 // In step with scripts/sound.py, which cuts these out of field recordings.
 
-/** Seconds that a loop goes on for before it repeats, and how much more of it there is at either end. */
-export const LOOP = 20;
+/** Extra sound at either end of a loop, in seconds. */
 const MARGIN = 0.2;
 /** Seconds from one footstep in a recording to the next, and how many there are. */
 export const SLOT = 0.5;
@@ -10,7 +9,7 @@ export const TAKES = 8;
 export const LOOPS = ['pavement', 'leaves', 'raincoat', 'hood', 'creek'] as const;
 export const SURFACES = ['path', 'paving', 'grass', 'bridge'] as const;
 export type Surface = (typeof SURFACES)[number];
-const NAMES = [...LOOPS, ...SURFACES, 'splash'] as const;
+const NAMES = [...LOOPS, ...SURFACES, 'splash', 'calls'] as const;
 export type SampleName = (typeof NAMES)[number];
 export type Samples = Partial<Record<SampleName, AudioBuffer>>;
 
@@ -43,6 +42,9 @@ export function chooseTake(previous: number, random: number) {
 export const takeOffset = (take: number, duration: number) =>
   take * SLOT + Math.max(0, duration - TAKES * SLOT) / 2;
 
+/** The recordings run for whole seconds between margins. Ignore any decoder padding. */
+export const loopSeconds = (duration: number) => Math.round(duration - 2 * MARGIN);
+
 /**
  * Plays a loop for good. It goes round from inside one margin to inside the other, so it has no seam
  * even where a decoder has shifted it a little.
@@ -57,7 +59,7 @@ export function startLoop(
   source.buffer = buffer;
   source.loop = true;
   source.loopStart = MARGIN;
-  source.loopEnd = MARGIN + LOOP;
+  source.loopEnd = MARGIN + loopSeconds(buffer.duration);
   source.playbackRate.value = rate;
   source.connect(out);
   source.start(0, MARGIN + at);

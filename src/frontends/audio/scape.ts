@@ -16,6 +16,30 @@ const CAR_SPEED = 13;
 
 export type Scape = ReturnType<typeof createScape>;
 
+/** Five three-second phrases cut from the same field recording as the hood. */
+const CALLS = [0, 1, 2, 3, 4];
+const CALL_SECONDS = 3;
+
+/** Keep the opening close to the child. Once outside, leave long, uneven stretches of rain alone. */
+export function createCalls() {
+  const recent: number[] = [];
+  let next: number | undefined;
+  return (now: number, color: number, random = Math.random) => {
+    if (color < 0.2) {
+      next = undefined;
+      return;
+    }
+    next ??= now + 14 + 22 * random();
+    if (now < next) return;
+    next = now + 38 + 46 * random();
+    const available = CALLS.filter((i) => !recent.includes(i));
+    const take = available[Math.floor(random() * available.length)]!;
+    recent.push(take);
+    if (recent.length > 3) recent.shift();
+    return take;
+  };
+}
+
 function makePanner(context: BaseAudioContext, near: number, rolloff: number) {
   const panner = context.createPanner();
   panner.panningModel = 'HRTF';
@@ -72,7 +96,28 @@ export function createScape({ context, world, hiss }: Desk) {
     return { panner, wash, level, car: undefined as Entity | undefined };
   });
 
-  return { creek, wind, rustle, fronds, cars };
+  return { creek, wind, rustle, fronds, cars, calls: createCalls() };
+}
+
+/** Each phrase comes from one place for its whole length. */
+export function hearCalls(
+  { context, samples, scape, world }: Desk & { scape: Scape },
+  color: number
+) {
+  const buffer = samples.calls;
+  if (!buffer) return;
+  const now = context.currentTime;
+  const take = scape.calls(now, color);
+  if (take === undefined) return;
+  const source = context.createBufferSource();
+  source.buffer = buffer;
+  source.playbackRate.value = 0.96 + 0.08 * Math.random();
+  const side = context.createStereoPanner();
+  side.pan.value = 1.5 * Math.random() - 0.75;
+  const level = makeGain(context, color * (0.011 + 0.009 * Math.random()));
+  source.connect(side).connect(level).connect(world);
+  const padding = Math.max(0, buffer.duration - CALL_SECONDS * CALLS.length) / 2;
+  source.start(now, padding + take * CALL_SECONDS, CALL_SECONDS);
 }
 
 const place3d = (panner: PannerNode, x: number, y: number, z: number, now: number) => {

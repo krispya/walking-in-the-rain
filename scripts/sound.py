@@ -1,4 +1,4 @@
-"""Cuts field recordings into the loops and single footsteps of the walk.
+"""Cuts field recordings into rain, creek water, distant calls and footsteps.
 
 Every recording is from Freesound and in the public domain (CC0), which asks for no credit. These are
 the previews that Freesound serves to anyone, kept in node_modules/.cache/sound.
@@ -6,7 +6,7 @@ the previews that Freesound serves to anyone, kept in node_modules/.cache/sound.
 - pavement: 664162, soft rain drops.wav, by bruno.auzet
 - leaves: 818347, RAIN_Late Spring.Residential Area.Lawn.Under The Shade Of Trees.Drops On Vegetation 1_EM, by newlocknew
 - raincoat: 760054, Light Rain on Umbrella Canvas, by Colonnades
-- hood: 521017, Light rain under umbrella, by richwise
+- hood and calls: 521017, Light rain under umbrella, by richwise
 - creek: 231536, Creek 06 (loop), by VKProduktion
 - path: 455061, footsteps-wet-dirt-and-leaves, by audioninja001
 - paving: 205817, footsteps pavement street, by Yuval
@@ -23,7 +23,8 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 
 import numpy as np
-from scipy.signal import butter, find_peaks, sosfiltfilt
+from scipy.ndimage import gaussian_filter, uniform_filter1d
+from scipy.signal import butter, find_peaks, istft, sosfiltfilt, stft
 
 ROOT = Path(__file__).resolve().parent.parent
 CACHE = ROOT / "node_modules/.cache/sound"
@@ -85,14 +86,55 @@ def save(name, x, kilobits):
     print(f"{name}: {len(x) / RATE:.2f} s, {x.shape[1]} ch, {20 * np.log10(level(x)):.1f} dB, {path.stat().st_size // 1024} KB")
 
 
-def loop(name, number, uploader, channels, low, loudness, kilobits, trim=0.5, since=0.0, is_mono=False):
+def save_loop(name, y, loudness, kilobits):
+    margin = int(MARGIN * RATE)
+    y *= 10 ** (loudness / 20) / level(y)
+    save(name, np.concatenate([y[-margin:], y, y[:margin]]), kilobits)
+
+
+def rain(name, x, passages, kilobits):
+    """Join quiet stretches away from the calls and ringing metal. Crossfade the last into the first too."""
+    fade = round(0.8 * RATE)
+    t = np.linspace(0, np.pi / 2, fade)[:, None]
+    cuts = []
+    for start, seconds in passages:
+        a = round(start * RATE)
+        cut = x[a : a + seconds * RATE + fade]
+        cuts.append(cut / level(cut))
+    for i, cut in enumerate(cuts):
+        cut[:fade] = cut[:fade] * np.sin(t) + cuts[i - 1][-fade:] * np.cos(t)
+    y = np.concatenate([cut[:-fade] for cut in cuts])
+    if name == "pavement":
+        # A few drops hit metal hard enough to mark time. Ease just those peaks down in both ears.
+        power = uniform_filter1d(np.mean(y ** 2, axis=1), round(0.018 * RATE), mode="wrap")
+        gain = np.maximum(1, power / (6 * power.mean())) ** -0.35
+        y *= uniform_filter1d(gain, round(0.012 * RATE), mode="wrap")[:, None]
+    save_loop(name, y, -31, kilobits)
+
+
+def calls(x):
+    """Separate five calls from the patter on the umbrella, each in a three-second slot."""
+    takes = []
+    for start in [0, 21.35, 24.65, 31.8, 39]:
+        a = round(start * RATE)
+        # The calls hold a pitch across several frames. Rain spreads across many pitches at once.
+        f, _, z = stft(x[a : a + 3 * RATE], fs=RATE, nperseg=1764, noverlap=1323)
+        power = abs(z) ** 2
+        local = gaussian_filter(power, (0.6, 1.8))
+        floor = gaussian_filter(power, (12, 1.8))
+        mask = np.clip((local / (floor + 1e-16) - 1.7) / 3, 0, 1)
+        mask[(f < 1700) | (f > 3650)] = 0
+        _, call = istft(z * gaussian_filter(mask, (1, 1.8)), fs=RATE, nperseg=1764, noverlap=1323)
+        edge = np.arange(len(call)) / RATE
+        call *= np.sin(np.pi / 2 * np.minimum(1, np.minimum(edge, edge[::-1]) / 0.32)) ** 2
+        takes.append(call * (10 ** (-31 / 20) / level(call)))
+    save("calls", np.concatenate(takes)[:, None], 80)
+
+
+def loop(name, number, uploader, channels, low, loudness, kilobits, trim=0.5):
     """The steadiest stretch, melted into itself, with a little more of it at either end."""
-    x = above(load(number, uploader, channels), low)[int((trim + since) * RATE) : -int(trim * RATE)]
-    if is_mono:
-        # Each ear hears another part of it, so that it is all round
-        half = len(x) // 2
-        x = np.stack([x[:half, 0], x[half : 2 * half, 0]], 1)
-    long, fade, margin = (int(s * RATE) for s in (LOOP, FADE, MARGIN))
+    x = above(load(number, uploader, channels), low)[int(trim * RATE) : -int(trim * RATE)]
+    long, fade = (int(s * RATE) for s in (LOOP, FADE))
     beat = RATE // 2
     loud = np.array([level(x[i : i + beat]) for i in range(0, len(x) - beat, beat)])
     span = (long + fade) // beat + 1
@@ -109,8 +151,7 @@ def loop(name, number, uploader, channels, low, loudness, kilobits, trim=0.5, si
         rms = np.sqrt(np.mean(seconds**2, axis=(1, 2)))
         gain = np.minimum(1.6, (level(y) / np.maximum(rms, 1e-9)) ** 0.65)
         y *= np.interp(np.arange(long) / RATE, np.arange(len(gain)) + 0.5, gain, period=LOOP)[:, None]
-    y *= 10 ** (loudness / 20) / level(y)
-    save(name, np.concatenate([y[-margin:], y, y[:margin]]), kilobits)
+    save_loop(name, y, loudness, kilobits)
 
 
 def path_steps():
@@ -166,10 +207,13 @@ def save_steps(name, chosen):
     save(name, y[:, None], 80)
 
 
-loop("pavement", 664162, 11519060, 2, 140, -31, 112)
-loop("leaves", 818347, 5828667, 2, 150, -31, 112)
+# Start and length in seconds. Keep whole-second loops of different lengths.
+rain("pavement", above(load(664162, 11519060, 2), 140), [(7.6, 9), (51.1, 9), (87.1, 11)], 96)
+rain("leaves", above(load(818347, 5828667, 2), 150), [(10, 9), (48, 10), (76, 8)], 112)
+umbrella = load(521017, 1481531, 2)
+rain("hood", above(umbrella, 140), [(42, 16), (5, 15)], 96)
+calls(umbrella[:, 0])
 loop("raincoat", 760054, 11666191, 2, 140, -31, 112, 0.3)
-loop("hood", 521017, 1481531, 2, 140, -31, 112, since=8)
 loop("creek", 231536, 4034520, 1, 160, -23, 80)
 path_steps()
 steps("paving", 205817, 770707, 70, 0.35, 44)

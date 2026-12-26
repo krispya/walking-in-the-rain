@@ -14,7 +14,7 @@ import { gustAt, noise } from './ground.ts';
 import { mixRain } from './mix.ts';
 import { levelRain, shed } from './rain.ts';
 import { ease } from './rig.ts';
-import { hearCars, hearCreek, hearWind, type Passing } from './scape.ts';
+import { hearCalls, hearCars, hearCreek, hearWind, type Passing } from './scape.ts';
 import { Audio } from './traits.ts';
 
 /** How loud everything is together, and how high the child's ears are, in metres. */
@@ -89,6 +89,7 @@ export const updateScape = system((world) => {
   const gust = gustAt(x, z, world.get(Time)!.elapsed);
   hearCreek(rig, place, x, z, color);
   hearWind(rig, place, { x, z, gust, canopy: rig.ground?.canopyAt(x, z) ?? 0, color });
+  hearCalls(rig, color);
   const passing: Passing[] = [];
   world.query(R(Transform, Drive), Self).each(({ position }, { speed }, car) => {
     passing.push({ car, x: position.$0, y: position.$1, z: position.$2, speed });
