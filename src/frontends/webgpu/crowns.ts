@@ -1,4 +1,5 @@
 import type { Vec3 } from 'math';
+import { SPECIES } from '../../place/species.ts';
 
 /**
  * The dark inside of the crowns. A few leaves over something solid look thicker than many with the sky
@@ -14,6 +15,8 @@ const HEIGHT_STEPS = 256;
 const CUBE = 1.9;
 /** Fewer clumps than this in a cube are loose twigs, with nothing dark about them. */
 const FEWEST = 3;
+/** Dead stalks have nothing dark within them either. */
+const WEEDS = SPECIES.indexOf('weeds');
 /** The radius of a mass next to how far its clumps lie from its middle, for them to be outside it. */
 const WITHIN = 0.8;
 /** and next to how much there is of them, for a few thin ones not to have more inside than they hide. */
@@ -28,6 +31,7 @@ export function gatherMasses(words: Uint16Array, first: number, count: number) {
   const cubes = new Map<number, Cube>();
   for (let i = first; i < first + count; i++) {
     const at = i * WORDS;
+    if ((words[at + 3]! & 255) === WEEDS) continue;
     const cell = (k: number, steps: number) => Math.floor(words[at + k]! / (CUBE * steps));
     // Only the leaves of one tree go together, for each has a color of its own
     const tree = words[at + 6]! & 255;

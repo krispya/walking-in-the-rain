@@ -8,6 +8,7 @@ What the walk was modeled from. Everything here is in the public domain. The pic
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | [1993, the whole walk](aerial/1993-06-12-usgs-whole-walk.jpg), [the street and the church](aerial/1993-06-12-usgs-street-and-church.jpg)                         | [USGS digital orthophoto](https://www.usgs.gov/centers/eros/science/usgs-eros-archive-aerial-photography-digital-orthophoto-quadrangle-doqs) of Livermore, southeast quarter, flown June 12, 1993. From [the archive of California](https://gisarchive.cnra.ca.gov/iso/ImageryBaseMapsLandCover/DOQQ/), file `o37121f7se`. | The trees that were cut down since, the young trees in the church lot, walks and drives |
 | [2012](aerial/2012-05-20-naip-street-and-church.jpg), [2014](aerial/2014-06-06-naip-street-and-church.jpg), [2024](aerial/2024-05-15-naip-street-and-church.jpg) | USDA National Agriculture Imagery Program, by way of [Microsoft Planetary Computer](https://planetarycomputer.microsoft.com/dataset/naip)                                                                                                                                                                                  | What changed on the street, and when                                                    |
+| [The creek in 2012](aerial/2012-05-20-naip-creek.jpg), [in 2018](aerial/2018-07-25-naip-creek.jpg)                                                               | The same program                                                                                                                                                                                                                                                                                                           | The willows and the eucalyptus that are gone, and what each tree is                     |
 | [The whole walk](aerial/naip-whole-walk.jpg), [in infrared](aerial/naip-whole-walk-infrared.jpg)                                                                 | The same program, by way of [the USGS](https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer)                                                                                                                                                                                                      | The color of the ground, and what is alive on it                                        |
 
 ## Lidar
@@ -17,20 +18,29 @@ Drawn from the survey of Alameda County of 2021 by the [USGS 3D Elevation Progra
 - [The ground and the trees](lidar/ground-and-trees.jpg)
 - [The roof of the church](lidar/church-roof.jpg)
 - [The footbridge from the side](lidar/footbridge-from-the-side.jpg)
-- [Trees from the side](lidar/trees-from-the-side.jpg), to tell their kinds by
+- [Trees from the side](lidar/trees-from-the-side.jpg), to tell their kinds by, and [those by the creek](lidar/creek-trees-from-the-side.jpg): the first is a fan palm and the second a eucalyptus
 
 ## Kept out of git
 
 | Folder                       | What it is                                                                                            | Whose                                                                             |
 | ---------------------------- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | `private/street`             | The nine views of the houses, of September 2007 and April 2011, and one of the tan house as it is now | Google Street View                                                                |
-| `private/aerial-esri`        | The street and the church in 2010 and in recent years                                                 | [Esri World Imagery Wayback](https://livingatlas.arcgis.com/wayback/)             |
+| `private/aerial-esri`        | The street, the church and the creek in 2010 and in recent years                                      | [Esri World Imagery Wayback](https://livingatlas.arcgis.com/wayback/)             |
 | `private/church`             | The church from a drone and from the ground                                                           | [Cedar Grove Community Church](https://cedargrove.org/)                           |
-| `private/footbridge`         | The footbridge and the trail in 2005                                                                  | [eLivermore](https://elivermore.com/photos/bike_lvr1.htm)                         |
+| `private/footbridge`         | The footbridge, the eucalyptus and the willows in 2005                                                | [eLivermore](https://elivermore.com/photos/bike_lvr1.htm)                         |
 | `private/mixtape`            | The look: screenshots of Mixtape (2025)                                                               | Beethoven and Dinosaur, from [Steam](https://store.steampowered.com/app/2582320/) |
 | `private/jacket`             | The Lands' End Squall of the 1990s, front and back                                                    | Whoever sold it                                                                   |
 | `private/maps`               | The route, drawn on a map, and the path behind the park                                               | Google Maps                                                                       |
 | `private/1993-usgs-original` | The photograph of 1993 as it was published. In the public domain, but 48 MB.                          | USGS                                                                              |
+
+## How the trees by the creek were told apart
+
+- **The path** runs on the track in every picture from 2010 to 2026, to within a meter or two.
+- **Live oaks** are dark in March. **Valley oaks** are bare then, and round and dark in July.
+- **The eucalyptus** on the north bank stood until after July of 2018 and was gone by May of 2021. One of them is left, by the footbridge.
+- **The willows** along the water and in the bend were green in May of 2012, and have been washed out or cleared.
+- **Elms** by the footbridge, by a photograph of their leaves, and the shape and seasons of the rest.
+- **Less sure:** which of the trees by the water are cottonwood, sycamore, walnut or willow.
 
 ## To read
 

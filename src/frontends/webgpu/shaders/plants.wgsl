@@ -44,8 +44,8 @@ fn foliage(kind: u32) -> Foliage {
     case 2u: { return Foliage(srgb(0.74, 0.47, 0.16), srgb(0.60, 0.53, 0.20), 0.39, 0.88, 0.35, 0.1, 0.25); }
     // Cottonwood: clear yellow
     case 3u: { return Foliage(srgb(0.90, 0.68, 0.14), srgb(0.72, 0.65, 0.20), 0.27, 0.92, 0.45, 0.0, 0.18); }
-    // Willow: long, thin and hanging
-    case 4u: { return Foliage(srgb(0.55, 0.57, 0.23), srgb(0.70, 0.63, 0.24), 0.46, 0.17, 0.75, 0.0, 0.05); }
+    // Arroyo willow, a thicket of twigs that stand up: long and thin, grey under, and thinning out
+    case 4u: { return Foliage(srgb(0.45, 0.47, 0.26), srgb(0.66, 0.57, 0.27), 0.40, 0.19, 0.10, 0.0, 0.20); }
     // Buckeye: brown since the summer
     case 5u: { return Foliage(srgb(0.45, 0.29, 0.17), srgb(0.55, 0.38, 0.22), 0.30, 0.40, 0.80, 0.0, 0.55); }
     // Walnut
@@ -70,6 +70,14 @@ fn foliage(kind: u32) -> Foliage {
     case 16u: { return Foliage(srgb(0.13, 0.24, 0.13), srgb(0.22, 0.33, 0.17), 0.30, 0.20, -0.9, 0.0, 0.0); }
     // She-oak: olive needles as fine as hair, hanging
     case 17u: { return Foliage(srgb(0.27, 0.32, 0.18), srgb(0.45, 0.47, 0.25), 0.58, TASSEL, 1.30, 0.0, 0.0); }
+    // Eucalyptus: grey-green sickles, hanging
+    case 18u: { return Foliage(srgb(0.27, 0.35, 0.25), srgb(0.46, 0.50, 0.32), 0.44, 0.16, 0.95, 0.0, 0.06); }
+    // Elm: small leaves, half of them turned
+    case 19u: { return Foliage(srgb(0.46, 0.48, 0.18), srgb(0.72, 0.65, 0.21), 0.27, 0.54, 0.30, 0.1, 0.12); }
+    // Fan palm
+    case 20u: { return Foliage(srgb(0.24, 0.35, 0.16), srgb(0.44, 0.50, 0.23), 0.85, 0.15, 0.30, 0.0, 0.0); }
+    // Mustard, hemlock and thistle, dead since the summer: stalks that stand up
+    case 21u: { return Foliage(srgb(0.47, 0.37, 0.25), srgb(0.66, 0.55, 0.37), 0.74, 0.08, -2.2, 0.0, 0.10); }
     default: { return Foliage(srgb(0.20, 0.33, 0.17), srgb(0.33, 0.43, 0.20), 0.21, 0.62, 0.00, 0.0, 0.0); }
   }
 }
@@ -292,7 +300,13 @@ fn plantFragment(in: PlantOut) -> SceneOut {
     }
     let patches = smoothstep(0.50, 0.56, cloudy(vec2f(p.x + p.z, p.y) * 3.4 + round * 0.6));
     it.wander = ridges;
-    it.color *= select(mix(0.72, 1.18, ridges), mix(1.08, 0.55, patches), in.leaf.x == 2.0);
+    if (in.leaf.x == 18.0) {
+      // Smooth, with long strips on it that have not come off yet
+      let strips = smoothstep(0.50, 0.60, noise(vec2f(round * 2.4 + 0.2 * p.y, p.y * 0.32 + dot(p.xz, vec2f(0.7, 0.9)))));
+      it.color *= mix(vec3f(1.08), vec3f(0.80, 0.62, 0.50), strips);
+    } else {
+      it.color *= select(mix(0.72, 1.18, ridges), mix(1.08, 0.55, patches), in.leaf.x == 2.0);
+    }
   }
   it.sun = sunOnLeaf(in.world);
   var out: SceneOut;
@@ -408,6 +422,9 @@ fn limbVertex(
   if (kind == 7u) { bark = srgb(0.31, 0.26, 0.23); }
   if (kind == 8u) { bark = srgb(0.40, 0.26, 0.19); }
   if (kind == 17u) { bark = srgb(0.54, 0.49, 0.43); }
+  // A eucalyptus is smooth and pale where its bark has come off
+  if (kind == 18u) { bark = srgb(0.72, 0.65, 0.55); }
+  if (kind == 20u) { bark = srgb(0.45, 0.39, 0.33); }
   out.color = vec4f(bark * mix(0.8, 1.15, noise(vec2f(angle * 4.0, at.y * 5.0))), 0.0);
   out.id = 36.0;
   out.leaf = vec2f(f32(kind), f32(foot.w) / 8192.0);

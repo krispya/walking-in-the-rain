@@ -27,6 +27,13 @@ export const clumpShare = (away: number, sparse: number) =>
 /** Whether a sprig is so far off that a plain dab will do for it, with nothing cut out. */
 export const isDab = (away: number, sparse: number) => away > 2 * sparse;
 
+/**
+ * The same for the dark inside the crowns. Where every leaf is drawn they hide the edges of it from
+ * close by, and what a plain dab hides costs nothing to paint. On a phone there are too few of them.
+ */
+export const isMassDab = (away: number, sparse: number) =>
+  Number.isFinite(sparse) ? isDab(away, sparse) : away > 12;
+
 /** Pairs of leaflets along the frond of a palm. */
 export const leafletCount = (most: number, away: number, sparse: number) =>
   Math.min(most, Math.max(7, (most * sparse * 0.6) / Math.max(away, 1)));

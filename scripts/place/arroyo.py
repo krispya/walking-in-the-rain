@@ -212,7 +212,7 @@ TREES = [
     ("sheoak", 39.5, 74.5, 37.8, 74.8), ("sheoak", 45.9, 53.9, 44.9, 49.0), ("sheoak", 16.7, -1.2, 16.9, -0.4),
     ("redwood", 10.6, 45.8), ("redwood", 121.3, 78.8), ("redwood", 11.4, 203.4), ("redwood", -20.2, 23.2), ("redwood", 95.6, 20.4),
     ("liveOak", 47.1, 10.9), ("liveOak", 40.8, 4.5), ("liveOak", 53.1, 1.9), ("liveOak", 20.0, -21.2), ("liveOak", 23.1, -13.2), ("liveOak", 11.1, 152.8),
-    ("liveOak", -4.0, 156.0), ("valleyOak", 32.9, -35.0), ("valleyOak", 22.2, -33.9), ("valleyOak", 199.1, 138.9), ("valleyOak", 199.4, 128.7), ("valleyOak", 177.0, 72.5),
+    ("liveOak", -4.0, 156.0), ("valleyOak", 32.9, -35.0), ("valleyOak", 199.1, 138.9), ("valleyOak", 199.4, 128.7), ("valleyOak", 177.0, 72.5),
     ("garden", 2.2, 58.4), ("garden", 13.7, 74.8), ("pistache", 57, 47), ("cedar", 89.7, 167.7), ("cedar", 87.1, 188.9), ("cedar", 76.8, 176.4),
     # Behind the house across from the church, and beside it, brown at this time of year
     ("valleyOak", -17.0, 106.5), ("valleyOak", -9.0, 107.0), ("valleyOak", 8.0, 131.0)]

@@ -31,6 +31,7 @@ from skimage.segmentation import watershed
 
 sys.path.insert(0, str(Path(__file__).parent))
 import arroyo  # noqa: E402
+import arroyo_mocho  # noqa: E402
 import cedar_grove  # noqa: E402
 import flat_top  # noqa: E402
 import peppertree  # noqa: E402
@@ -51,7 +52,8 @@ rng = np.random.default_rng(7)
 
 # In step with SPECIES in src/place/species.ts
 SPECIES = ["liveOak", "valleyOak", "sycamore", "cottonwood", "willow", "buckeye", "walnut", "cedar", "redwood",
-           "garden", "pistache", "coyoteBrush", "muleFat", "tamarisk", "elder", "hedge", "cypress", "sheoak"]
+           "garden", "pistache", "coyoteBrush", "muleFat", "tamarisk", "elder", "hedge", "cypress", "sheoak",
+           "eucalyptus", "elm", "fanPalm", "weeds"]
 KIND = {name: i for i, name in enumerate(SPECIES)}
 
 # The walk, along the ways on the street map, moved onto the middle of the track in the photograph
@@ -319,6 +321,7 @@ for a, b in PALMS:
     heads = canopy[r - 3:r + 4, c - 3:c + 4]
     top = np.percentile(np.where(heads < 20.5, heads, 16), 90)
     palms.append((a, b, float(ground[r, c]), float(top)))
+palms += [(a, b, float(ground[cells(a, b)]), float(top)) for a, b, top in arroyo_mocho.PALMS]
 palm_tree = cKDTree(np.array(palms)[:, :2])
 print(len(palms), "palms, tops at", np.round(sorted(p[3] for p in palms), 1))
 near_palm, which = palm_tree.query(np.stack([x[plant], y[plant]], 1), distance_upper_bound=6.6)
@@ -378,6 +381,10 @@ KNOWN = {"Quercus agrifolia": "liveOak", "Quercus lobata": "valleyOak", "Platanu
          "Tamarix": "tamarisk", "Tamarix parviflora": "tamarisk", "Tamarix ramosissima": "tamarisk", "Sambucus cerulea": "elder",
          "Sambucus nigra": "elder", "Aesculus californica": "buckeye"}
 trees = {}
+# Where the ground is under a tree, and where it was only under one that is left out
+shading, bared = canopy > 2, np.zeros((ROWS, COLS), bool)
+# The fan palm is put back by hand, and what else is here was not here yet
+left_out = cKDTree([*arroyo_mocho.GROWN_SINCE, arroyo_mocho.FAN_PALM[:2]])
 ids = np.unique(label[label > 0])
 slices = nd.find_objects(label)
 # Points along each side of the creek that the public walks, not somebody's yard
@@ -397,6 +404,9 @@ for k in ids:
     cy = NORTH - (s[0].start + (r * w).sum() / w.sum() + 0.5) * CELL
     H, area = float(np.percentile(h, 98)), len(h) * CELL**2
     if area < 0.8 or H < 0.7 or H < 4 and mown[cells(cx, cy)]:
+        continue
+    if H > 2.8 and left_out.query([cx, cy])[0] < 1:
+        shading[s][m], bared[s][m] = False, True
         continue
     # What is left between two palms is the ends of their fronds
     if palm_tree.query([cx, cy])[0] < 7.2 and area < 16 and H > 3:
@@ -441,7 +451,8 @@ for name, p in seen:
         trees[k].update(name=species, seen=True)
 # and what was looked at one by one beats that
 nearest_tree = lambda a, b: min((math.hypot(t["x"] - a, t["y"] - b), k) for k, t in trees.items() if t["name"] != "cypress" and t["H"] > 2.8)
-for name, a, b, *trunk in arroyo.TREES:
+by_the_creek = [(name, a, b) for name, spots in arroyo_mocho.KINDS.items() for a, b in spots]
+for name, a, b, *trunk in by_the_creek + arroyo.TREES:
     d, k = nearest_tree(a, b)
     if d > 4:
         print("no", name, "within 4 m of", (a, b), "but one at", round(d, 1))
@@ -548,10 +559,15 @@ for line, wide, high in HEDGES:
 clumps = np.concatenate(clumps)
 # What was cut down looked like whichever tree of its kind is most like it now
 struck_trees, many = [k for k, t in trees.items() if not t.get("planted")], np.bincount(clumps[:, 8].astype(int), minlength=max(trees) + 1)
-for name, a, b, high, wide in arroyo.PLANTED:
+# and one bush has the shape of another, whatever they are
+BUSHES = ("willow", "muleFat", "coyoteBrush", "elder")
+in_thicket = [(name, *bush) for name, bushes in arroyo_mocho.THICKET.items() for bush in bushes]
+planted = [clumps]
+for name, a, b, high, wide in arroyo.PLANTED + in_thicket:
     k, base = plant_one(name, a, b, high, wide)
     alike = lambda t: abs(math.log(t["H"] / high)) + 0.6 * abs(math.log(t["R"] / t["H"] * high / wide)) + 0.004 * abs(t["away"] - trees[k]["away"])
-    model = min((j for j in struck_trees if trees[j]["name"] == name and many[j] > 9 * high * wide), key=lambda j: alike(trees[j]))
+    kin = BUSHES if name in BUSHES else (name,)
+    model = min((j for j in struck_trees if trees[j]["name"] in kin and many[j] > 9 * high * wide), key=lambda j: alike(trees[j]))
     leaves, tree = clumps[clumps[:, 8] == model].copy(), trees[model]
     heart, turn = np.median(leaves[:, :2], 0), rng.random() * 6.283
     turned = np.array([[math.cos(turn), -math.sin(turn)], [math.sin(turn), math.cos(turn)]])
@@ -560,8 +576,72 @@ for name, a, b, high, wide in arroyo.PLANTED:
     leaves[:, 2] = base + (leaves[:, 2] - height_at(tree["x"], tree["y"])) * high / tree["H"]
     leaves[:, 3:5] = leaves[:, 3:5] @ turned.T
     leaves[:, 8], leaves[:, 9] = k, leaves[:, 9] * high / tree["H"]
-    clumps = np.concatenate([clumps, leaves])
-    print("a", name, "at", (a, b), "after the one at", (round(float(tree["x"])), round(float(tree["y"]))), len(leaves), "clumps")
+    if trees[k]["away"] > 20 and leaves[0, 7] < 1:
+        # Fewer and larger ones, where nobody comes close
+        leaves = leaves[rng.random(len(leaves)) < 0.5]
+        leaves[:, 7] *= 1.35
+    planted.append(leaves)
+print(len(planted) - 1, "after others of their kind,", sum(len(p) for p in planted[1:]), "clumps")
+
+
+def tuft(k, base, at, wide, size, tall=0.75):
+    """Leaves all round the end of a branch."""
+    count = max(5, round(5.5 * (wide / size) ** 2))
+    rise = 1 - 2 * (np.arange(count) + 0.5) / count
+    turn = np.arange(count) * 2.39996 + rng.random() * 6.283
+    way_out = np.stack([np.cos(turn) * np.sqrt(1 - rise**2), np.sin(turn) * np.sqrt(1 - rise**2), rise], 1)
+    p = at + way_out * [1, 1, tall] * wide * (0.62 + 0.3 * rng.random((count, 1)))
+    column = np.ones(count)
+    return np.c_[p, way_out * 0.92, 0.62 + 0.3 * rise, column * size, column * k, p[:, 2] - base]
+
+
+# A eucalyptus is a bare trunk that parts in two or three on the way up, with its leaves in tufts at the
+# ends of thin boughs and the sky between them
+for a, b, high, wide in arroyo_mocho.GUMS:
+    k, base = plant_one("eucalyptus", a, b, high, wide)
+    foot = np.array([a, b, base])
+    parting = high * rng.uniform(0.28, 0.5)
+    lean = rng.normal(0, 0.03 * high, 2)
+    crotch = foot + [*(lean * 0.5), parting]
+    first, stems, boughs = rng.random() * 6.283, [], []
+    for i in range(count := rng.choice([1, 2, 2, 2, 3])):
+        turn = first + i * 6.283 / count + rng.normal(0, 0.3)
+        way = np.array([math.cos(turn), math.sin(turn)])
+        top = foot + [*(lean + way * wide * (0.45 if count > 1 else 0.1)), high * rng.uniform(0.86, 0.96)]
+        t = np.linspace(0, 1, 6)[:, None]
+        # Apart at first, and then straight up
+        middle = (crotch + top) / 2 + [*(way * 0.12 * wide), 0]
+        stem = (1 - t) ** 2 * crotch + 2 * t * (1 - t) * middle + t * t * top
+        stems.append(stem)
+        boughs.append((None, top))
+        for h in np.arange(0.12 if count > 1 else 0.3, 0.97, 1.9 / (high - parting)):
+            start = np.array([np.interp(h, t[:, 0], stem[:, j]) for j in range(3)])
+            turn = turn + 2.4 + rng.normal(0, 0.4)
+            reach = wide * rng.uniform(0.35, 0.72) * (1 - 0.45 * h)
+            boughs.append((start, start + [math.cos(turn) * reach, math.sin(turn) * reach, reach * rng.uniform(0.5, 1.1)]))
+    trees[k]["gum"] = (foot, crotch, stems, boughs)
+    planted += [tuft(k, base, end, rng.uniform(1.2, 2.0), 1.35) for _, end in boughs]
+
+# The leaves of a fan palm go every way from one point
+a, b, high, wide = arroyo_mocho.FAN_PALM
+k, base = plant_one("fanPalm", a, b, high, wide)
+planted += [tuft(k, base, np.array([a, b, base + high - wide]), wide * 1.05, 0.8, 0.9), tuft(k, base, np.array([a, b, base + high - wide * 0.9]), wide * 0.6, 0.8, 0.9)]
+
+# Dead weeds, in drifts
+for patch in arroyo_mocho.WEEDS:
+    west, south, east, north = patch.bounds
+    k, _ = plant_one("weeds", *patch.centroid.coords[0], 1.5, 0)
+    a, b = np.meshgrid(np.arange(west, east, 0.95), np.arange(south, north, 0.95))
+    a, b = (v.ravel() + rng.uniform(-0.45, 0.45, v.size) for v in (a, b))
+    drift = 0.5 + 0.27 * np.sin(a * 0.41 + 1.7 * np.sin(b * 0.23)) + 0.27 * np.sin(b * 0.52 + 1.3 * np.sin(a * 0.19))
+    r, c = cells(a, b)
+    grows = contains_xy(patch, a, b) & (drift > 0.4) & (canopy[r, c] < 3) & (from_creek[r, c] > 4)
+    a, b, drift = a[grows], b[grows], drift[grows]
+    size = 0.62 + 0.4 * drift + rng.uniform(-0.12, 0.12, len(a))
+    column = np.ones(len(a))
+    planted.append(np.c_[a, b, height_at(a, b) + 0.42 * size, column * 0, column * 0, column, 0.8 * column, size, k * column, 0.42 * size])
+shading |= drawn([Point(a, b).buffer(0.8 * wide) for a, b, _, wide in arroyo_mocho.GUMS + [bush for bushes in arroyo_mocho.THICKET.values() for bush in bushes if bush[2] > 3]])
+clumps = np.concatenate(planted)
 clumps = clumps[np.isin(clumps[:, 8], list(trees))]
 # Whoever looks after the path keeps it clear for people to walk under
 way = np.concatenate([np.linspace(a, b, 5)[:-1] for a, b in zip(route[:-1], route[1:])])
@@ -679,6 +759,22 @@ def grow_spire(tree, crown, foot):
         left &= ~mine
 
 
+def grow_gum(tree):
+    """The trunk of a eucalyptus, what it parts into, and the boughs out to the tufts."""
+    foot, crotch, stems, boughs = tree["gum"]
+    stout = 0.013 * tree["H"]
+    limbs.append((foot - [0, 0, 0.4], foot + [0, 0, 0.9], stout * 1.5, stout * 1.08, tree))
+    bow(foot + [0, 0, 0.9], (foot + crotch) / 2, crotch, (stout * 1.08, stout * 0.86), tree, 4)
+    for stem in stems:
+        girth = np.linspace(stout * 0.86 / math.sqrt(len(stems)) ** 0.7, 0.03, len(stem))
+        for i in range(len(stem) - 1):
+            limbs.append((stem[i], stem[i + 1], girth[i], girth[i + 1], tree))
+    for start, end in boughs:
+        if start is not None:
+            gap = np.linalg.norm(end - start)
+            bow(start, (start + end) / 2 - [0, 0, 0.12 * gap], end, (0.03 + 0.012 * gap, 0.015), tree, 3)
+
+
 def grow(tree, crown):
     """Runs branches from the foot of a tree to the middle of each part of its crown."""
     tree["x"], tree["y"] = beside(np.array([tree["x"], tree["y"]]), 2.7)
@@ -686,6 +782,16 @@ def grow(tree, crown):
     name, H = tree["name"], tree["H"]
     if name in SPIRES:
         grow_spire(tree, crown, foot)
+        return
+    if name == "fanPalm":
+        steps = np.linspace(0, H - tree["R"], 9)
+        stem = foot + np.c_[0.10 * np.sin(steps * 0.3), 0.06 * steps**1.2 * 0.2, steps]
+        girth = 0.15 + 0.16 * np.exp(-steps / 0.7)
+        for i in range(len(steps) - 1):
+            limbs.append((stem[i], stem[i + 1], girth[i], girth[i + 1], tree))
+        return
+    if "gum" in tree:
+        grow_gum(tree)
         return
     if len(crown) < 4:
         return
@@ -992,8 +1098,10 @@ shell["what"] = np.repeat([t[1] for t in triangles], 3)
 shell["tint"] = np.repeat([t[2] for t in triangles], 3)
 (RAW / "houses.bin").write_bytes(shell.tobytes())
 
-shaded = nd.gaussian_filter(((canopy > 2) | drawn(arroyo.MULCH)).astype(np.float32), 1.6)
-fair = (ceiling < 0.5) & (canopy < 0.5) & (bright > 0.30) & ~solid
+shaded = nd.gaussian_filter((shading | drawn(arroyo.MULCH)).astype(np.float32), 1.6)
+# Crowns reach a little further in the photograph than in the lidar, and make lawn of the dry ground by the creek
+rims = nd.binary_dilation((canopy > 2) & (wild | park), iterations=3) | nd.binary_dilation(bared, iterations=6)
+fair = (ceiling < 0.5) & (canopy < 0.5) & (bright > 0.30) & ~solid & ~rims
 
 
 def filled(image):
@@ -1040,7 +1148,8 @@ if len(sys.argv) > 1:
     # A map of all of it, to check by eye
     COLORS = dict(liveOak=(40, 90, 50), valleyOak=(150, 140, 50), sycamore=(220, 170, 60), cottonwood=(250, 210, 40), willow=(150, 200, 90), buckeye=(170, 110, 70),
                   walnut=(200, 200, 80), cedar=(20, 110, 110), redwood=(110, 50, 40), garden=(90, 150, 80), pistache=(230, 80, 40), coyoteBrush=(110, 130, 90),
-                  muleFat=(130, 170, 120), tamarisk=(200, 140, 160), elder=(120, 120, 180), hedge=(60, 130, 90), cypress=(0, 70, 40), sheoak=(130, 120, 60))
+                  muleFat=(130, 170, 120), tamarisk=(200, 140, 160), elder=(120, 120, 180), hedge=(60, 130, 90), cypress=(0, 70, 40), sheoak=(130, 120, 60),
+                  eucalyptus=(150, 170, 190), elm=(210, 220, 60), fanPalm=(0, 255, 120), weeds=(190, 160, 110))
     view = (tone * 255).astype(np.uint8)
     view[trail] = (235, 225, 200)
     view[curb] = (90, 95, 105)

@@ -9,6 +9,7 @@ import {
   finestLimb,
   groundLevel,
   isDab,
+  isMassDab,
   LEAST_LEAF_DABS,
   leafDabs,
   leafletCount,
@@ -362,7 +363,7 @@ export function drawScenery(
       pass.setVertexBuffer(0, trees.massBuffer);
       pass.setIndexBuffer(scenery.quads, 'uint16');
       for (const { away, first, count } of inSight(trees.masses)) {
-        const next = !isShade && isDab(away, sparse) ? pipelines.dabs.mass : solids.mass;
+        const next = !isShade && isMassDab(away, sparse) ? pipelines.dabs.mass : solids.mass;
         if (next !== pipeline) pass.setPipeline((pipeline = next));
         const masses = Math.ceil(count * clumpShare(away, sparse));
         const dabs = isShade ? LEAST_MASS_DABS : Math.ceil(massDabs(away));

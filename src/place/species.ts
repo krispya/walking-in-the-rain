@@ -1,7 +1,8 @@
 /**
  * The trees and shrubs along the walk, in step with SPECIES in scripts/place/build.py. Garden,
  * pistache, hedge, cypress and sheoak stand for what people plant in yards, and the cedars and redwoods
- * in town were planted too. The rest grow wild along the creek.
+ * in town were planted too. The rest grow wild along the creek, or did once somebody had planted them
+ * there. Weeds are whatever stands dead at the end of the summer.
  */
 export const SPECIES = [
   'liveOak',
@@ -22,5 +23,9 @@ export const SPECIES = [
   'hedge',
   'cypress',
   'sheoak',
+  'eucalyptus',
+  'elm',
+  'fanPalm',
+  'weeds',
 ] as const;
 export type Species = (typeof SPECIES)[number];
