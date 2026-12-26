@@ -20,6 +20,16 @@ export const FAR_SHADE_SHARE = 0.5;
 export const massDabs = (away: number) =>
   Math.max(LEAST_MASS_DABS, MASS_DABS * (15 / Math.max(away, 15)) ** 0.92);
 
+/** Metres across a clump of leaves near the walk. The survey has fewer and larger ones further from it. */
+export const CLUMP = 0.8;
+
+/**
+ * How many times as large a clump is as those near the walk. A tree made of a few large ones is
+ * already as coarse as it can be from afar, so for how much of it to draw it is taken to be that much
+ * nearer. With most of them gone as well there would be nothing left of it but shards.
+ */
+export const grainOf = (size: number) => Math.max(1, size / CLUMP);
+
 /** How many of the clumps in a block, once each has as few dabs as it can. */
 export const clumpShare = (away: number, sparse: number) =>
   Math.min(1, 1.2 * Math.min(1, (2 * sparse) / Math.max(away, 1)) ** 1.1);

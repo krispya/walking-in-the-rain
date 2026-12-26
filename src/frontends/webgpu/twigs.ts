@@ -22,6 +22,9 @@ const GROUND_STEPS = 64;
 const HEIGHT_STEPS = 256;
 /** The largest clump that is close enough to the walk for anybody to see what it is on. */
 const NEARBY = 0.9;
+/** How low a clump of a bush has to be to stand on the ground, and how far another can be under one that does not. */
+const LOW = 0.7;
+const REACH = 1.6;
 /** Steps of a radius to a metre. */
 const GIRTH_STEPS = 4000;
 /** What has no wood in the survey, but for a stem or two right under it, and what is too thick to see into. */
@@ -140,7 +143,8 @@ export function* growTwigs(
   words: Uint16Array,
   first: number,
   count: number,
-  wood: Wood
+  wood: Wood,
+  groundAt: (x: number, z: number) => number
 ): Spells<void> {
   const near: number[] = [];
   for (let i = 0; i < count; i++) {
@@ -203,13 +207,34 @@ export function* growTwigs(
     const radius = 0.0045 * Math.min(carries[i]!, 40) ** 0.42;
     words[(first + i) * LEAF_WORDS + 9]! |= Math.round(radius * GIRTH_STEPS) << 8;
   }
-  // A bush that the survey has no wood for stands on stems of its own
-  for (const i of near) {
+  // A bush that the survey has no wood for stands on stems of its own, the lowest of it on the ground
+  // and the rest on what is under them
+  const loose = near.filter((i) => {
     const at = (first + i) * LEAF_WORDS;
-    if (words[at + 9]! >> 8 || !isBush(words[at + 3]! & 255)) continue;
-    const lean = (byte: number) => (((byte << 24) >> 24) / 127) * 0.35;
-    write(words, at, [lean(words[at + 4]! & 255), 0.55, lean(words[at + 5]! & 255)]);
-    words[at + 9]! |= Math.round(0.005 * GIRTH_STEPS) << 8;
+    return words[at + 9]! >> 8 === 0 && isBush(words[at + 3]! & 255);
+  });
+  loose.sort((a, b) => words[(first + a) * LEAF_WORDS + 1]! - words[(first + b) * LEAF_WORDS + 1]!);
+  const stood = createNet(loose.length);
+  const lean = (byte: number) => (((byte << 24) >> 24) / 127) * 0.35;
+  for (const i of loose) {
+    const at = (first + i) * LEAF_WORDS;
+    const owner = ownerAt(i);
+    const [x, y, z] = place(i);
+    const up = y - groundAt(x, z);
+    let way = [lean(words[at + 4]! & 255), Math.max(0.3, up), lean(words[at + 5]! & 255)];
+    if (up > LOW) {
+      let best = REACH;
+      stood.near([x, y, z], owner, 1, REACH, (index, gap) => {
+        const [a, b, c] = stood.spots.subarray(index * 3, index * 3 + 3);
+        // Not along the level, or it would be a bridge
+        if (gap >= best || y - b! < 0.4 * gap) return best;
+        way = [x - a!, y - b!, z - c!];
+        return (best = gap);
+      });
+    }
+    write(words, at, way);
+    words[at + 9]! |= Math.round((up > LOW ? 0.006 : 0.013) * GIRTH_STEPS) << 8;
+    stood.add(x, y, z, owner);
   }
 }
 

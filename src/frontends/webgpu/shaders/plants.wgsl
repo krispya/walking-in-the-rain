@@ -146,6 +146,11 @@ fn clumpShare(away: f32) -> f32 {
   return pow(min(1.0, 2.0 * frame.detail.y / max(away, 1.0)), 1.1);
 }
 
+/** How many times as large a clump is as those near the walk, and so how much nearer it is taken to be. */
+fn grainOf(size: f32) -> f32 {
+  return max(1.0, size / CLUMP);
+}
+
 fn leafletCount(away: f32) -> f32 {
   return clamp(f32(PINNAE) * frame.detail.y * 0.6 / max(away, 1.0), 7.0, f32(PINNAE));
 }
@@ -216,7 +221,7 @@ fn leafVertex(
   // Fewer, larger dabs further off. The last of them shrinks away rather than going out.
   let away = awayFrom(middle);
   // Whole clumps go too in the end, from the last in the block, and the rest grow to cover for them
-  let share = clumpShare(away) * select(1.0, FAR_SHADE_SHARE, VIEW > 1u);
+  let share = clumpShare(away / grainOf(size)) * select(1.0, FAR_SHADE_SHARE, VIEW > 1u);
   let stays = saturate((1.2 * share - f32(more >> 16u) / 65535.0) / (0.2 * share));
   if (stays <= 0.0) { return hidden(); }
   // A shadow needs only a few of them, if each is larger. In the far one what is inside the crowns
@@ -282,6 +287,8 @@ fn massVertex(
   @location(0) packed: vec4u,
   @location(1) facing: u32,
   @location(2) more: u32,
+  // How large the clumps round it are
+  @location(3) clump: u32,
   @builtin(vertex_index) index: u32,
   @builtin(instance_index) instance: u32
 ) -> PlantOut {
@@ -292,7 +299,7 @@ fn massVertex(
   let tree = u32(state.x * 255.0 + 0.5);
   let looks = foliage(kind);
   let away = awayFrom(middle);
-  let share = clumpShare(away);
+  let share = clumpShare(away / grainOf(f32(clump & 65535u) * 0.02));
   let stays = saturate((1.2 * share - f32(more >> 16u) / 65535.0) / (0.2 * share));
   // Where a tree has lost its leaves there is sky
   if (stays <= 0.0 || hash1(instance * 53u + 5u) < looks.bare * 1.3) { return hidden(); }
@@ -538,7 +545,10 @@ fn limbVertex(
   // A twig tapers away to nothing as it becomes too thin to see
   let finest = finestLimb(awayFrom(a));
   let stays = select(1.0, smoothstep(finest * 0.8, finest * 1.3, f32(foot.w) / 8192.0), finest > 0.0);
-  let radius = mix(f32(foot.w), f32(tip.w), end) / 8192.0 * stays * clearOfLimb(a, b);
+  // One that would be in the way tapers off to where it is, for the next to it not to end as if sawn
+  let ends = vec2f(clearOfView(a), clearOfView(b));
+  let clear = mix(ends.x, ends.y, end) * mix(1.0, clearOfLimb(a, b), min(ends.x, ends.y));
+  let radius = mix(f32(foot.w), f32(tip.w), end) / 8192.0 * stays * clear;
   let knot = 1.0 + 0.16 * (noise(at.xz * 1.9 + at.y * 1.3 + out_.xz * 0.7) - 0.5);
   // Each end is cut slantwise where another limb goes on from it, so that the two meet
   let cut = cutOf(select(more >> 8u, more >> 20u, index >= LIMB_SIDES), run);
@@ -623,7 +633,7 @@ fn frondVertex(
   let long = frond.y;
   // It rises, and then its own weight brings it over
   let sway = windAt(head.xyz + heading * long) * 0.16;
-  let bend = mix(1.55, 0.7, saturate(frond.x)) + sway.y;
+  let bend = 1.1 - 0.5 * abs(frond.x - 0.35) + sway.y;
   let rise = frond.x - bend * t * 0.62;
   let reach = long * t;
   let along = normalize(heading * cos(frond.x - bend * t) + vec3f(0.0, sin(frond.x - bend * t), 0.0));
@@ -631,11 +641,16 @@ fn frondVertex(
   let across = normalize(cross(along, vec3f(0.0, 1.0, 0.0)) + vec3f(1e-4, 0.0, 0.0));
   let up = cross(across, along);
   // Folded up along the rib into a V, and shorter toward both ends
-  let blade = 0.52 * sin(3.14159 * pow(mix(0.10, 0.97, t), 0.72)) * (0.85 + 0.3 * hash1(index / 4u + u32(frond.z * 997.0)));
-  let aim = normalize(across * hand + along * 0.75 + up * (0.42 - 0.7 * frond.w) - vec3f(0.0, 0.25 * t, 0.0));
+  let few = 1.0 - count / f32(PINNAE);
+  let blade = 0.62 * (1.0 + 0.5 * few) * sin(3.14159 * pow(mix(0.10, 0.86, t), 0.72)) * (0.85 + 0.3 * hash1(index / 4u + u32(frond.z * 997.0)));
+  let aim = normalize(across * hand + along * (0.8 + 0.4 * few + 1.6 * pow(t, 5.0)) + up * (0.42 - 0.7 * frond.w) - vec3f(0.0, 0.25 * t, 0.0));
   let flat = normalize(cross(aim, along));
-  let width = 0.052 * select(1.0, 1.9, VIEW > 0u) * (1.0 + smoothstep(25.0, 90.0, distance(head.xyz, whoLooks())) * 1.6) * kept * f32(PINNAE) / count;
-  let p = rib + aim * corner.x * blade + along * corner.y * width;
+  // As wide where they leave the rib as they are apart, or a little less close by, so that together
+  // they are a feather with teeth and not a row of specks
+  let far = smoothstep(10.0, 40.0, distance(head.xyz, whoLooks()));
+  let width = long / count * mix(0.62, 1.0, max(far, f32(VIEW > 0u))) * kept;
+  let foot = array<vec2f, 4>(vec2f(0.0, -0.5), vec2f(0.0, 0.5), vec2f(0.55, -0.42), vec2f(1.0, 0.0))[index & 3u];
+  let p = rib + aim * foot.x * blade + along * foot.y * width;
   var out: PlantOut;
   out.world = p;
   out.clip = project(p);

@@ -19,6 +19,7 @@ import {
   clumpShare,
   FAR_SHADE_SHARE,
   finestLimb,
+  grainOf,
   groundLevel,
   isDab,
   isMassDab,
@@ -61,7 +62,7 @@ const LEAF_SIGHT = 420;
 const LEAF_ROOM = 4;
 const LIMB_ROOM = 0.6;
 /** Room round the head of a palm for its fronds. */
-const FROND_ROOM = 6;
+const FROND_ROOM = 7;
 /** A limb leaves no mark in a shadow if its radius is less than this share of a pixel of it. */
 const TWIG = 0.3;
 /** How many tiles of grass could be in sight. */
@@ -70,8 +71,8 @@ const countTiles = (lawns: readonly Lawn[], tile: number) =>
 
 export type MeshBuffers = { vertices: GPUBuffer; indices: GPUBuffer; count: number };
 export type Scenery = Awaited<ReturnType<typeof createScenery>>;
-/** Records or indices that are drawn together, and the room they take up between them. */
-export type Range = { box: Box; first: number; count: number };
+/** Records or indices that are drawn together, the room they take up between them and, for leaves, their grainOf. */
+export type Range = { box: Box; first: number; count: number; grain?: number };
 
 export function createUploads(device: GPUDevice) {
   const buffers: GPUBuffer[] = [];
@@ -130,7 +131,7 @@ type Uploads = ReturnType<typeof createUploads>;
 /** Lays out the clumps of leaves as LEAF_LAYOUT has them. In step with scripts/pack.ts. */
 async function growLeaves(
   { open }: Uploads,
-  { area }: PlaceMap,
+  { area, groundHeight }: PlaceMap,
   { columns, blocks }: Trees['leaves'],
   wood: Wood,
   breathe: Breathe
@@ -144,6 +145,8 @@ async function growLeaves(
   const words = new Uint16Array(openBuffer(buffer));
   const facing = (level: number) => Math.round((level * 254) / 31 - 127) & 255;
   const share = (level: number) => Math.round((level * 255) / 31);
+  // Up from where a height of nothing is as it is packed
+  const groundAt = (x: number, z: number) => groundHeight(area.west + x, area.north + z) + 10;
   const state = mulberry32.create(5);
   const ranges: Range[] = [];
   const masses: Range[] = [];
@@ -155,6 +158,7 @@ async function growLeaves(
     // from the first is an even share, and each is told how far down it is for the shader to know
     // when to let it go.
     const order = Uint32Array.from({ length: count }, (_, i) => first + i);
+    let largest = 0;
     for (let i = 0; i < count; i++) {
       const other = i + Math.floor(mulberry32.sample(state) * (count - i));
       const from = order[other]!;
@@ -168,16 +172,18 @@ async function growLeaves(
       words[at + 5] = facing(facingZ![from]!) | (share(bare![from]!) << 8);
       words[at + 6] = tree![from]! | (share(up![from]!) << 8);
       words[at + 7] = ((i + 0.5) / count) * 65535;
+      largest = Math.max(largest, size![from]!);
       measure.note(x[from]! * 4, y![from]! * 16, z![from]! * 4);
     }
     const box = measure.box();
-    ranges.push({ box, first, count });
+    const grain = grainOf(largest * 0.02);
+    ranges.push({ box, first, count, grain });
     await breathe();
-    await workInSpells(growTwigs(words, first, count, wood), breathe);
+    await workInSpells(growTwigs(words, first, count, wood, groundAt), breathe);
     await breathe();
     const heap = gatherMasses(words, first, count);
     // A block of thin brush has none
-    if (heap.length) masses.push({ box, first: heaped, count: heap.length / LEAF_WORDS });
+    if (heap.length) masses.push({ box, first: heaped, count: heap.length / LEAF_WORDS, grain });
     heaps.push(heap);
     heaped += heap.length / LEAF_WORDS;
     await breathe();
@@ -436,10 +442,10 @@ export function drawScenery(
       let pipeline: GPURenderPipeline | undefined;
       pass.setVertexBuffer(0, trees.massBuffer);
       pass.setIndexBuffer(scenery.quads, 'uint16');
-      for (const { away, first, count } of inSight(trees.masses)) {
+      for (const { away, first, count, grain = 1 } of inSight(trees.masses)) {
         const next = !isShade && isMassDab(away, sparse) ? pipelines.dabs.mass : solids.mass;
         if (next !== pipeline) pass.setPipeline((pipeline = next));
-        const masses = Math.ceil(count * clumpShare(away, sparse));
+        const masses = Math.ceil(count * clumpShare(away / grain, sparse));
         const dabs = isShade ? LEAST_MASS_DABS : Math.ceil(massDabs(away));
         pass.drawIndexed(6 * dabs, masses, 0, 0, first);
       }
@@ -450,10 +456,10 @@ export function drawScenery(
     const most = [...mostLeaves, LEAST_LEAF_DABS][isShade ? shade + 1 : 0]!;
     const share = shade ? FAR_SHADE_SHARE : 1;
     let pipeline: GPURenderPipeline | undefined;
-    for (const { away, first, count } of isRough ? [] : inSight(trees.leaves)) {
-      const next = !isShade && isDab(away, sparse) ? pipelines.dabs.leaf : solids.leaf;
+    for (const { away, first, count, grain = 1 } of isRough ? [] : inSight(trees.leaves)) {
+      const next = !isShade && isDab(away / grain, sparse) ? pipelines.dabs.leaf : solids.leaf;
       if (next !== pipeline) pass.setPipeline((pipeline = next));
-      const clumps = Math.ceil(count * clumpShare(away, sparse) * share);
+      const clumps = Math.ceil(count * clumpShare(away / grain, sparse) * share);
       const dabs = Math.ceil(leafDabs(most, away));
       pass.drawIndexed(6 * dabs, clumps, 0, 0, first);
     }

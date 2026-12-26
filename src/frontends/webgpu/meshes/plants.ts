@@ -55,6 +55,9 @@ export const PINNAE = 34;
 /** Sides of a limb, in step with limbVertex. */
 export const LIMB_SIDES = 7;
 
+/** How far under its highest leaf the leaves of a date palm come from, in metres. */
+export const DATE_PALM_HEAD = 3.1;
+
 /** Fronds of a palm. */
 export const FRONDS = 74;
 
@@ -69,12 +72,21 @@ export function growFronds({ palms, fanPalms }: PlaceMap) {
     for (let i = 0; i < FRONDS; i++) {
       // Each one grows a golden angle on from the last, and leans out as newer ones push up
       const age = i / (FRONDS - 1);
-      const rise = 1.42 - 1.95 * age ** 0.85 + (roll() - 0.5) * 0.16;
-      const isDead = age > 0.93 && roll() < 0.55;
+      const rise = 1.4 - 2.3 * age ** 0.9 + (roll() - 0.5) * 0.16;
+      const isDead = age > 0.95 && roll() < 0.5;
       const heading = turn + i * 2.39996 + (roll() - 0.5) * 0.2;
-      const long = (3.7 + 1.1 * roll()) * (0.72 + 0.28 * Math.min(1, age * 3.5));
+      const long = (4.8 + 0.9 * roll()) * (0.66 + 0.34 * Math.min(1, age * 3));
       fronds.set(
-        [x, y + height - 2.1, z, heading, isDead ? rise - 0.55 : rise, long, roll(), isDead ? 1 : 0],
+        [
+          x,
+          y + height - DATE_PALM_HEAD,
+          z,
+          heading,
+          isDead ? rise - 0.3 : rise,
+          long,
+          roll(),
+          isDead ? 1 : 0,
+        ],
         at
       );
       at += 8;

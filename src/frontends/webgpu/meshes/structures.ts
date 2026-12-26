@@ -7,6 +7,7 @@ import type { Range } from '../scenery.ts';
 import { emptyBox, growBox } from '../sight.ts';
 import { createBuilder, faceOf, type Builder, type Kind, type Mesh } from './builder.ts';
 import { addCreek } from './creek.ts';
+import { DATE_PALM_HEAD } from './plants.ts';
 import { createShelter, cutUp } from './shelter.ts';
 
 /** What a corner of a house is, in the order build.py numbers them. */
@@ -84,7 +85,7 @@ export function* buildStructures(place: WholePlace) {
   }
   for (const [x, y, z, height] of place.palms) {
     // Swollen at the foot, straight, and thick again under the head where the old leaves were cut
-    const head = height - 2.3;
+    const head = height - DATE_PALM_HEAD - 0.2;
     const girth = 0.36 + 0.09 * roll();
     builder.kind('palm', 0, roll());
     builder.lathe(
@@ -96,9 +97,9 @@ export function* buildStructures(place: WholePlace) {
         [2.4, girth],
         [head * 0.6, girth * 0.95],
         [head - 2, girth * 1.06],
-        [head - 1.5, girth * 1.5],
-        [head - 0.7, girth * 1.95],
-        [head, girth * 1.6],
+        [head - 1.5, girth * 1.2],
+        [head - 0.7, girth * 1.5],
+        [head, girth * 1.4],
         [head + 0.5, girth * 0.6],
         [head + 0.6, 0],
       ],

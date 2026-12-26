@@ -5,6 +5,7 @@ import { CAR_LENGTH, CAR_WIDTH } from '../../../traffic/config.ts';
 import { RAINED, STANDING } from '../frame.ts';
 import { faceAround, LEAST_MASS_DABS, MASS_DABS } from '../crowns.ts';
 import {
+  CLUMP,
   FAR_SHADE_SHARE,
   LAST_BLADE,
   LEAST_LEAF_DABS,
@@ -92,6 +93,7 @@ export function writeShaders(
     `const SHADE_LEAVES: u32 = ${shadeLeaves}u;`,
     `const SHOOTS: u32 = ${SHOOTS}u;`,
     `const SHOOT_SIGHT: f32 = ${SHOOT_SIGHT};`,
+    `const CLUMP: f32 = ${CLUMP};`,
     `const TWIG_SIGHT: f32 = ${twigSight(sparse).toFixed(1)};`,
     `const LEAST_LEAF_DABS: f32 = ${LEAST_LEAF_DABS}.0;`,
     `const FAR_SHADE_SHARE: f32 = ${FAR_SHADE_SHARE};`,

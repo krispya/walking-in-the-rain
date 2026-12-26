@@ -101,7 +101,59 @@ await test('no bough has an elbow', async () => {
   }
   assert.ok(joints > 1e4);
   // Where a trunk parts, one of the ways on is first in the file, and may well leave at an angle
-  assert.ok(sharp < 0.02 * joints, `${sharp} of ${joints} turn sharply`);
+  assert.ok(sharp < 0.005 * joints, `${sharp} of ${joints} turn sharply`);
+});
+
+await test('every branch comes out of another or the ground, and tapers off', async () => {
+  const place = await readPlace();
+  const { limbs } = await readTrees(place);
+  const [ax, ay, az, bx, by, bz, foot, tip, kind] = limbs.columns as LimbColumns;
+  const isWood = (i: number) => !['pole', 'wire', 'fanPalm'].includes(SPECIES[kind[i]!]!);
+  const start = (i: number) => [ax[i]! / 32, ay[i]! / 32, az[i]! / 32] as const;
+  const end = (i: number) => [bx[i]! / 32, by[i]! / 32, bz[i]! / 32] as const;
+  const starts = new Set(kind.keys().map((i) => start(i).join()));
+  const ends = new Set(kind.keys().map((i) => end(i).join()));
+  // Which limbs are in each two metres of ground
+  const cells = new Map<string, Set<number>>();
+  const cellOf = (x: number, z: number) => `${Math.floor(x / 2)},${Math.floor(z / 2)}`;
+  for (const i of kind.keys()) {
+    const [a, b] = [start(i), end(i)];
+    const pieces = Math.ceil(vec3.distance([...a], [...b])) + 1;
+    for (let k = 0; k <= pieces; k++) {
+      const p = vec3.lerp([0, 0, 0], [...a], [...b], k / pieces);
+      const key = cellOf(p[0], p[2]);
+      if (!cells.has(key)) cells.set(key, new Set());
+      cells.get(key)!.add(i);
+    }
+  }
+  const { west, north } = place.area;
+  let [branches, astray, blunt] = [0, 0, 0];
+  for (const i of kind.keys()) {
+    if (!isWood(i)) continue;
+    // Millimeters and a few, against 32 steps to a metre
+    if (!starts.has(end(i).join()) && tip[i]! > 0.35 * foot[i]! && tip[i]! > 9) blunt++;
+    const p = start(i);
+    if (ends.has(p.join())) continue;
+    if (p[1] - 10 < place.groundHeight(west + p[0], north + p[2]) + 0.4) continue;
+    branches++;
+    const isHeld = [-1, 0, 1].some((dx) =>
+      [-1, 0, 1].some((dz) =>
+        [...(cells.get(cellOf(p[0] + 2 * dx, p[2] + 2 * dz)) ?? [])].some((j) => {
+          if (j === i) return false;
+          const a = start(j);
+          const run = end(j).map((v, k) => v - a[k]!);
+          const long = run.reduce((sum, v) => sum + v * v, 0) || 1;
+          const t = run.reduce((sum, v, k) => sum + v * (p[k]! - a[k]!), 0) / long;
+          const along = Math.max(0, Math.min(1, t));
+          return Math.hypot(...run.map((v, k) => a[k]! + v * along - p[k]!)) < foot[j]! / 1000 + 0.03;
+        })
+      )
+    );
+    if (!isHeld) astray++;
+  }
+  assert.ok(branches > 1e4);
+  assert.ok(astray < 0.002 * branches, `${astray} of ${branches} start in the air`);
+  assert.equal(blunt, 0);
 });
 
 await test('either child is whole, and as tall as the other', () => {

@@ -15,8 +15,14 @@ const HEIGHT_STEPS = 256;
 const CUBE = 1.9;
 /** Fewer clumps than this in a cube are loose twigs, with nothing dark about them. */
 const FEWEST = 3;
+/** and they go with those in the next cube, if the middles of the two are no further apart than this. */
+const REACH = 2.2;
 /** Dead stalks have nothing dark within them either. */
 const WEEDS = SPECIES.indexOf('weeds');
+/** From a cube to those beside it, as they are numbered below. */
+const BESIDE = [-1, 0, 1]
+  .flatMap((i) => [-1, 0, 1].flatMap((k) => [-1, 0, 1].map((j) => ((i * 1024 + k) * 64 + j) * 256)))
+  .filter((way) => way !== 0);
 /** The radius of a mass next to how far its clumps lie from its middle, for them to be outside it. */
 const WITHIN = 0.8;
 /** and next to how much there is of them, for a few thin ones not to have more inside than they hide. */
@@ -24,7 +30,7 @@ const COVERED = 0.4;
 
 /**
  * Gathers the clumps of a block into masses. Records are read and written as LEAF_LAYOUT has them, but
- * that the size of a mass is its radius.
+ * that the size of a mass is its radius, and how large its clumps are is where a clump has its twig.
  */
 export function gatherMasses(words: Uint16Array, first: number, count: number) {
   type Cube = { n: number; x: number; y: number; z: number; members: number[] };
@@ -45,6 +51,29 @@ export function gatherMasses(words: Uint16Array, first: number, count: number) {
     cube.y += words[at + 1]!;
     cube.z += words[at + 2]!;
     cube.members.push(at);
+  }
+  // A crown does not end where a cube does. What is left over in one goes with the nearest beside it
+  for (const [key, cube] of [...cubes].sort(([, a], [, b]) => a.n - b.n)) {
+    if (cube.n >= FEWEST) break;
+    let nearest: Cube | undefined;
+    let least = REACH;
+    for (const way of BESIDE) {
+      const other = cubes.get(key + way);
+      if (!other) continue;
+      const gap = Math.hypot(
+        (other.x / other.n - cube.x / cube.n) / GROUND_STEPS,
+        (other.y / other.n - cube.y / cube.n) / HEIGHT_STEPS,
+        (other.z / other.n - cube.z / cube.n) / GROUND_STEPS
+      );
+      if (gap < least) [least, nearest] = [gap, other];
+    }
+    if (!nearest) continue;
+    cubes.delete(key);
+    nearest.n += cube.n;
+    nearest.x += cube.x;
+    nearest.y += cube.y;
+    nearest.z += cube.z;
+    nearest.members.push(...cube.members);
   }
   const kept = [...cubes.values()].filter(({ n }) => n >= FEWEST);
   const out = new Uint16Array(kept.length * LEAF_WORDS);
@@ -76,6 +105,7 @@ export function gatherMasses(words: Uint16Array, first: number, count: number) {
     out[to + 5] = (mean(3) & 255) | (mean(4) << 8);
     out[to + 6] = (words[members[0]! + 6]! & 255) | (mean(5) << 8);
     out[to + 7] = ((i + 0.5) / kept.length) * 65535;
+    out[to + 8] = words[members[0]! + 3]! >> 8;
   }
   return out;
 }

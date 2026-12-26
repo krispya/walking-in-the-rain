@@ -18,6 +18,7 @@ import {
   type Survey,
 } from '../src/place/load.ts';
 import { findNearby } from '../src/place/nearby.ts';
+import { SPECIES } from '../src/place/species.ts';
 import { writeColumns, type Plan } from './columns.ts';
 
 const raw = new URL('raw/', import.meta.url);
@@ -39,6 +40,7 @@ const nearby = findNearby(survey);
 /** One number of every record, turned into something coarser on the way. */
 const field = (words: ArrayLike<number>, stride: number, at: number, coarser = (v: number) => v) =>
   Array.from({ length: words.length / stride }, (_, i) => coarser(words[i * stride + at]!));
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const over = (step: number) => (v: number) => Math.round(v / step);
 
 /** Interleaves the bits of a place, so that sorting by it puts neighbors together. */
@@ -75,6 +77,120 @@ function saveApart(name: string, blocks: Block[], isNear: (block: Block) => bool
       plans.map((plan) => ({ ...plan, values: order.map((i) => plan.values[i]!) }))
     );
   }
+}
+
+/** The radius that a limb tapers off to, in millimeters. Poles and wires are as thick at one end as at the other. */
+const SHARP = 8;
+const TAPERS = new Set(
+  SPECIES.flatMap((name, i) => (['fanPalm', 'pole', 'wire'].includes(name) ? [] : [i]))
+);
+
+/**
+ * Takes the edge off the turns of the limbs. They are followed a meter or two at a time, and each joint
+ * goes some way to between the ones before and after it, along with whatever else leaves from there.
+ */
+function easeLimbs(from: number[][], to: number[][], foot: number[], tip: number[], kind: number[]) {
+  const ROUNDS = 3;
+  const SHARE = 0.3;
+  const keyOf = (end: number[][], i: number) => end.map((axis) => axis[i]).join();
+  type Joint = { at: number[]; ends: number[]; starts: number[]; before?: Joint; after?: Joint };
+  const joints = new Map<string, Joint>();
+  const jointAt = (end: number[][], i: number) => {
+    const key = keyOf(end, i);
+    if (!joints.has(key)) joints.set(key, { at: end.map((axis) => axis[i]!), ends: [], starts: [] });
+    return joints.get(key)!;
+  };
+  const limbs = foot.map((_, i) => {
+    const [a, b] = [jointAt(from, i), jointAt(to, i)];
+    if (TAPERS.has(kind[i]!)) {
+      a.starts.push(i);
+      b.ends.push(i);
+    }
+    return [a, b] as const;
+  });
+  for (const joint of joints.values()) {
+    if (joint.ends.length !== 1) continue;
+    const from = joint.ends[0]!;
+    // Whatever is about as thick goes on from it, and the rest are branches
+    const on = joint.starts.toSorted((i, j) => foot[j]! - foot[i]!)[0];
+    if (on === undefined || foot[on]! < 0.72 * tip[from]!) continue;
+    joint.before = limbs[from]![0];
+    joint.after = limbs[on]![1];
+  }
+  for (let round = 0; round < ROUNDS; round++) {
+    const eased = [...joints.values()].map(({ at, before, after }) => {
+      if (!before || !after) return at;
+      const gap = (to: Joint) => Math.hypot(...at.map((v, k) => v - to.at[k]!));
+      const along = gap(before) / (gap(before) + gap(after) || 1);
+      return at.map((v, k) => v + SHARE * (mix(before.at[k]!, after.at[k]!, along) - v));
+    });
+    for (const [i, joint] of [...joints.values()].entries()) joint.at = eased[i]!;
+  }
+  for (const [i, [a, b]] of limbs.entries()) {
+    for (const k of [0, 1, 2]) {
+      from[k]![i] = Math.round(a.at[k]!);
+      to[k]![i] = Math.round(b.at[k]!);
+    }
+  }
+}
+
+/**
+ * Which bough each limb comes from that does not start where another ends, and how far along it. They
+ * start inside one or a little beside it.
+ */
+function findRoots(from: number[][], to: number[][], foot: number[], kind: number[]) {
+  const CUBE = 1.5;
+  /** How far beside it a bough can be, in meters. */
+  const GAP = 0.3;
+  type Spot = [number, number, number];
+  const spot = (end: number[][], i: number) => end.map((axis) => axis[i]! / 32) as Spot;
+  const cube = (p: Spot) => p.map((v) => Math.floor(v / CUBE)).join();
+  const ends = new Map(foot.map((_, i) => [to.map((axis) => axis[i]).join(), i]));
+  const roots = new Map<number, { bough: number; along: number }>();
+  /** Whether a limb comes from another in the end. The foot of a trunk is close to much that grows on it. */
+  const comesFrom = (limb: number, other: number) => {
+    for (let at: number | undefined = limb, k = 0; at !== undefined && k < 400; k++) {
+      if (at === other) return true;
+      const before: number | undefined = ends.get(from.map((axis) => axis[at!]).join());
+      at = before === undefined || before === at ? roots.get(at)?.bough : before;
+    }
+    return false;
+  };
+  // Which limbs pass through each cube
+  const cubes = new Map<string, Set<number>>();
+  for (const i of foot.keys()) {
+    const [a, b] = [spot(from, i), spot(to, i)];
+    const pieces = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / 0.5) + 1;
+    for (let k = 0; k <= pieces; k++) {
+      const key = cube(a.map((v, axis) => v + ((b[axis]! - v) * k) / pieces) as Spot);
+      if (!cubes.has(key)) cubes.set(key, new Set());
+      cubes.get(key)!.add(i);
+    }
+  }
+  for (const i of foot.keys()) {
+    if (!TAPERS.has(kind[i]!) || ends.has(from.map((axis) => axis[i]).join())) continue;
+    const p = spot(from, i);
+    let least = GAP;
+    for (let n = 0; n < 27; n++) {
+      const around = [n % 3, Math.floor(n / 3) % 3, Math.floor(n / 9)];
+      const key = cube(p.map((v, k) => v + (around[k]! - 1) * CUBE) as Spot);
+      for (const j of cubes.get(key) ?? []) {
+        if (j === i || kind[j] !== kind[i] || foot[j]! < foot[i]! * 0.7) continue;
+        const a = spot(from, j);
+        const run = spot(to, j).map((v, k) => v - a[k]!);
+        const long = run.reduce((sum, v) => sum + v * v, 0) || 1;
+        const t = run.reduce((sum, v, k) => sum + v * (p[k]! - a[k]!), 0) / long;
+        const along = Math.max(0, Math.min(1, t));
+        const off = Math.hypot(...run.map((v, k) => a[k]! + v * along - p[k]!));
+        const gap = off - foot[j]! / 1000;
+        if (gap < least && !comesFrom(j, i)) {
+          least = gap;
+          roots.set(i, { bough: j, along });
+        }
+      }
+    }
+  }
+  return roots;
 }
 
 const plain: Plan['guesses'] = [['none'], ['before', 1]];
@@ -190,6 +306,29 @@ save(
   );
   const [foot, tip] = [3, 7].map((at) => field(words, 10, at, over(8)));
   const kind = field(new Uint8Array(words.buffer), 20, 16);
+  const roots = findRoots(from!, to!, foot!, kind);
+  easeLimbs(from!, to!, foot!, tip!, kind);
+  // Each goes along with the bough it is on, once that is where it belongs
+  const placed = new Set<number>();
+  const putBack = (i: number) => {
+    const root = roots.get(i);
+    if (!root || placed.has(i)) return;
+    placed.add(i);
+    putBack(root.bough);
+    for (const [k, axis] of from!.entries())
+      axis[i] = Math.round(mix(axis[root.bough]!, to![k]![root.bough]!, root.along));
+  };
+  for (const i of roots.keys()) putBack(i);
+  console.log(roots.size, 'limbs put on the boughs they come from');
+  // A limb that nothing goes on from tapers off, where the survey only stopped following it
+  const joints = new Set(foot!.map((_, i) => from!.map((axis) => axis[i]).join()));
+  let loose = 0;
+  for (const [i, girth] of foot!.entries()) {
+    if (!TAPERS.has(kind[i]!) || joints.has(to!.map((axis) => axis[i]).join())) continue;
+    if (tip![i]! > SHARP) loose++;
+    tip![i] = Math.min(tip![i]!, Math.max(SHARP, Math.round(girth * 0.3)));
+  }
+  console.log(loose, 'limbs tapered off');
   // One that the next goes on from is not told where it ends
   for (const [, first, count] of survey.limbs) {
     for (let i = first; i < first + count - 1; i++) {

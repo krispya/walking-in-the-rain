@@ -11,6 +11,7 @@ import {
 } from '../src/frontends/webgpu/crowns.ts';
 import {
   clumpShare,
+  grainOf,
   groundLevel,
   isDab,
   leafDabs,
@@ -92,6 +93,26 @@ await test('clumps of one tree that are close together have a mass inside them, 
   assert.equal(masses[6]! & 255, 1);
   const radius = (masses[3]! >> 8) * 0.02;
   assert.ok(radius > 0.3 && radius < 1.2, `${radius}`);
+});
+
+await test('what is left of a crown over the edge of a cube is part of what is dark in it', () => {
+  // The cubes are 1.9 metres across: three clumps in one, and one a little way into the next
+  const clumps = [1.2, 1.5, 1.8, 2.3].map((x) => [x, 1, 1]);
+  const words = new Uint16Array(clumps.length * LEAF_WORDS);
+  for (const [i, [x, y, z]] of clumps.entries())
+    words.set([x! * 64, y! * 256, z! * 64, 3 | (68 << 8), 0, 0, 1, 0], i * LEAF_WORDS);
+  const masses = gatherMasses(words, 0, clumps.length);
+  assert.equal(masses.length, LEAF_WORDS);
+  assert.ok(Math.abs(masses[0]! / 64 - 1.7) < 0.05, `${masses[0]! / 64}`);
+  // How large they are goes with it, for as many of the masses to be left out far off as of the clumps
+  assert.equal(masses[8]!, 68);
+});
+
+await test('a tree of a few large clumps keeps more of them far off', () => {
+  assert.equal(grainOf(0.5), 1);
+  assert.equal(grainOf(0.8), 1);
+  assert.ok(clumpShare(240 / grainOf(1.36), 40) > 1.6 * clumpShare(240, 40));
+  assert.equal(clumpShare(240 / grainOf(2.7), 40), 1);
 });
 
 await test('any number of things from the first is spread over all of them', () => {
