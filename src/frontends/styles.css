@@ -158,7 +158,7 @@ canvas {
   background: #efb52fe6;
 }
 
-/* A faint loudspeaker, with more room round it for a thumb than it shows. Pencil on white paper, and pale once there is color behind it. */
+/* A faint loudspeaker in a ring, with more room round it for a thumb than it shows. Pencil on white paper, and pale once there is color behind it. */
 .sound {
   position: fixed;
   top: calc(env(safe-area-inset-top) + 6px);
@@ -193,26 +193,41 @@ canvas {
 }
 
 .sound svg {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
+}
+
+.sound::before {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  border: 1px solid;
+  border-radius: 50%;
+}
+
+.sound svg,
+.sound::before {
   opacity: 0.55;
   transition: opacity 200ms;
 }
 
-.painted .sound svg {
+.painted .sound svg,
+.painted .sound::before {
   opacity: 0.75;
   filter: drop-shadow(0 0 2px #1a202c99);
 }
 
 .sound:focus-visible,
-.sound:focus-visible svg {
+.sound:focus-visible svg,
+.sound:focus-visible::before {
   opacity: 1;
 }
 
 /* A phone takes the last thing touched for hovered over */
 @media (hover: hover) {
   .sound:hover,
-  .sound:hover svg {
+  .sound:hover svg,
+  .sound:hover::before {
     opacity: 1;
   }
 }
