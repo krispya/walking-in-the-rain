@@ -40,7 +40,7 @@ struct Frame {
 @group(0) @binding(1) var heights: texture_2d<f32>;
 // How far inside the edge of the trail, the asphalt, the concrete and the creek bed each point is
 @group(0) @binding(2) var covers: texture_2d<f32>;
-// How green the ground is, how deep in the shade of trees, and how thick with grass
+// Greenness, tree cover, thickness of the grass and the height of the nearby creek
 @group(0) @binding(3) var damps: texture_2d<f32>;
 // The color of the ground from the air
 @group(0) @binding(4) var tones: texture_2d<f32>;
@@ -48,7 +48,9 @@ struct Frame {
 // down: how light it is, how far off, how wooded and how misty
 @group(0) @binding(5) var skyline: texture_2d<f32>;
 @group(0) @binding(6) var slopes: texture_2d<f32>;
-@group(0) @binding(7) var smoothly: sampler;
+@group(0) @binding(7) var eddies: texture_2d<f32>;
+@group(0) @binding(8) var pockets: texture_2d<f32>;
+@group(0) @binding(9) var smoothly: sampler;
 
 /** A color as it is picked on screen, in linear light. */
 fn srgb(r: f32, g: f32, b: f32) -> vec3f {

@@ -12,6 +12,7 @@ import { FRAME_FLOATS, SUN_VIEWS, writeFrame } from './frame.ts';
 import { createGpu, drawFullscreen, type Gpu } from './gpu.ts';
 import { createMaps, loadTone, readAsset, readPlaceFile } from './maps.ts';
 import { readChild } from './meshes/child.ts';
+import { buildStructures } from './meshes/structures.ts';
 import {
   BURST_SIDE,
   createLayouts,
@@ -26,6 +27,7 @@ import { pickQuality, type Quality } from './quality.ts';
 import {
   createScenery,
   createUploads,
+  drawFoam,
   drawGrass,
   drawGround,
   drawScenery,
@@ -116,8 +118,9 @@ async function loadUpscaler({ device }: Gpu, quality: Quality, memory: Pool) {
 /** Puts the place on the GPU. The trees and the colors of the ground come after, in their own time. */
 function layPlace({ device }: Gpu, place: PlaceMap, quality: Quality) {
   const uploads = createUploads(device);
-  const scenery = createScenery(uploads, place, quality);
-  const maps = createMaps(device, place);
+  const structures = buildStructures(place);
+  const scenery = createScenery(uploads, place, quality, structures);
+  const maps = createMaps(device, place, structures.creek);
   const grow = async () => {
     try {
       const [growth, tone] = await Promise.all([loadGrowth(readPlaceFile, place), loadTone()]);
@@ -203,7 +206,7 @@ export async function createRenderer(
       entries: [
         { binding: 0, resource: { buffer } },
         ...mapViews.map((resource, i) => ({ binding: i + 1, resource })),
-        { binding: 7, resource: mapSampler },
+        { binding: 9, resource: mapSampler },
       ],
     });
 
@@ -395,6 +398,7 @@ export function drawFrame(renderer: RendererContext, world: World) {
     drawCars(scene, pipelines.solids.car, cars);
     drawScenery(scene, pipelines, scenery, sight, view.position, quality);
     drawGrass(scene, pipelines, scenery, layGrass(device.queue, scenery, sight, view.position));
+    drawFoam(scene, pipelines, scenery, sight, view.position);
   }
   scene.setPipeline(pipelines.sky);
   drawFullscreen(scene);

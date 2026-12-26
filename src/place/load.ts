@@ -1,5 +1,6 @@
 import type { Vec3 } from 'math';
 import { readColumns, type Column } from './columns.ts';
+import { creekProfile, lowerCreek } from './creek.ts';
 
 /** A range of records in one block of ground: which block, the first record and how many. */
 export type Block = [block: number, first: number, count: number];
@@ -33,7 +34,7 @@ export type Survey = {
   hydrants: [x: number, z: number][];
   /** What is planted in a front yard, and how far across each is. */
   agaves: [x: number, z: number, across: number][];
-  /** The surface of the creek, and half its width. */
+  /** The surface of the creek and the half-width of the strip covering its high banks. */
   creek: [x: number, y: number, z: number, half: number][];
   /** Boards to the height of a man, or white rails that can be seen through. */
   fences: { kind: 'board' | 'rail'; points: Vec3[] }[];
@@ -210,6 +211,8 @@ export async function loadPlace(read: ReadAsset, surveyed = loadSurvey(read)) {
     return groundHeight(x, z);
   }
 
+  const channel = creekProfile(survey.creek, groundHeight);
+  const creek = lowerCreek(survey, heights, groundHeight, floorHeight);
   const length = route.length - 1;
 
   /** Where the walk is after so many metres. */
@@ -254,6 +257,8 @@ export async function loadPlace(read: ReadAsset, surveyed = loadSurvey(read)) {
 
   return {
     ...survey,
+    channel,
+    creek,
     length,
     heights,
     /** How far inside the edge of the trail, the asphalt, the concrete and the creek bed it is. */

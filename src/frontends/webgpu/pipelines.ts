@@ -1,5 +1,6 @@
 import { VERTEX_LAYOUT, type Gpu } from './gpu.ts';
 import { CAR_LAYOUT } from './cars.ts';
+import { CREEK_LAYOUT } from './meshes/reaches.ts';
 import { CHILD_LAYOUT } from './meshes/child.ts';
 import { FROND_LAYOUT, LEAF_LAYOUT, LIMB_LAYOUT, TILE_LAYOUT } from './meshes/plants.ts';
 import type { Quality } from './quality.ts';
@@ -67,7 +68,9 @@ export function createLayouts(device: GPUDevice) {
         map(4),
         map(5, 'unfilterable-float'),
         map(6),
-        { binding: 7, visibility: VERTEX | FRAGMENT, sampler: {} },
+        map(7),
+        map(8),
+        { binding: 9, visibility: VERTEX | FRAGMENT, sampler: {} },
       ],
     }),
     shades: device.createBindGroupLayout({
@@ -268,6 +271,10 @@ export async function createPipelines(
     massDab,
     sky,
     print,
+    foam,
+    moss,
+    shore,
+    mats,
     nooks,
     mirror,
     brighten,
@@ -310,6 +317,26 @@ export async function createPipelines(
     drawScene('mass', [LEAF_LAYOUT], { fragment: 'dab', constants: { DAB: 1 } }),
     drawScene('sky', [], { depth: { depthWriteEnabled: false, depthCompare: 'less-equal' } }),
     drawPrints,
+    drawScene('foam', [CREEK_LAYOUT], {
+      targets: [
+        {
+          format: HDR_FORMAT,
+          blend: { color: over, alpha: over },
+          writeMask: GPUColorWrite.RED | GPUColorWrite.GREEN | GPUColorWrite.BLUE,
+        },
+        { format: HDR_FORMAT, writeMask: 0 },
+        movement && { ...movement, writeMask: 0 },
+        {
+          format: GLOSS_FORMAT,
+          blend: { color: { srcFactor: 'zero', dstFactor: 'one-minus-src' }, alpha: {} },
+          writeMask: GPUColorWrite.RED,
+        },
+      ],
+      depth: { depthWriteEnabled: false },
+    }),
+    drawScene('moss', [VERTEX_LAYOUT]),
+    drawScene('shore', [CREEK_LAYOUT]),
+    drawScene('mats', [VERTEX_LAYOUT]),
     drawScreen(
       'Nooks',
       nooksModule,
@@ -386,6 +413,10 @@ export async function createPipelines(
     dabs: { leaf: leafDab, mass: massDab },
     sky,
     print,
+    foam,
+    moss,
+    shore,
+    mats,
     nooks,
     mirror,
     brighten,

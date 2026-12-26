@@ -5,7 +5,9 @@ import { RAINED, STANDING } from '../frame.ts';
 import { faceAround, LEAST_MASS_DABS, MASS_DABS } from '../crowns.ts';
 import { FAR_SHADE_SHARE, LAST_BLADE, LEAST_LEAF_DABS } from '../detail.ts';
 import { kindConstants } from '../meshes/builder.ts';
+import { CURRENT_SCALE, mossLayers } from '../meshes/creek.ts';
 import { LEAFLET_ORDER, LIMB_SIDES, PINNAE } from '../meshes/plants.ts';
+import { SHORE_SIDES } from '../meshes/shore.ts';
 import { BURST_SIDE } from '../pipelines.ts';
 import type { Quality } from '../quality.ts';
 import { SPRIGS, TUFTS, WIDTHS } from '../sprigs.ts';
@@ -14,6 +16,8 @@ import bounce from './bounce.wgsl?raw';
 import cars from './cars.wgsl?raw';
 import childParts from './child.wgsl?raw';
 import common from './common.wgsl?raw';
+import creek from './creek.wgsl?raw';
+import foam from './foam.wgsl?raw';
 import glow from './glow.wgsl?raw';
 import land from './land.wgsl?raw';
 import light from './light.wgsl?raw';
@@ -24,6 +28,7 @@ import plants from './plants.wgsl?raw';
 import post from './post.wgsl?raw';
 import pressPass from './press.wgsl?raw';
 import rainPass from './rain.wgsl?raw';
+import shore from './shore.wgsl?raw';
 import sky from './sky.wgsl?raw';
 import sprig from './sprig.wgsl?raw';
 import strokesPass from './strokes.wgsl?raw';
@@ -60,6 +65,9 @@ export function writeShaders(
   const scene = [
     // Safari refuses a pipeline that sets an override its own shader never reads, so what is the
     // same for the whole scene is a constant
+    `const CURRENT_SCALE: f32 = ${CURRENT_SCALE};`,
+    `const MOSS_LAYERS: f32 = ${mossLayers(samples)};`,
+    `const SHORE_SIDES: f32 = ${SHORE_SIDES};`,
     `const SAMPLES: u32 = ${samples}u;`,
     `const SHADE_SIZE: f32 = ${shadeSize}.0;`,
     `const LEAVES: u32 = ${leaves}u;`,
@@ -91,6 +99,9 @@ export function writeShaders(
       sprigFacts,
       sprig,
       light,
+      creek,
+      foam,
+      shore,
       land,
       plants,
       childParts,

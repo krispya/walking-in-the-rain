@@ -21,6 +21,8 @@ import {
 } from './detail.ts';
 import { openBuffer } from './gpu.ts';
 import type { Mesh } from './meshes/builder.ts';
+import { mossLayers } from './meshes/creek.ts';
+import { bubblesPerRaft } from './meshes/foam.ts';
 import { buildBeyond, indexGround } from './meshes/ground.ts';
 import {
   FRONDS,
@@ -31,7 +33,8 @@ import {
   indexQuads,
   PINNAE,
 } from './meshes/plants.ts';
-import { buildStructures, sortByBlock } from './meshes/structures.ts';
+import { indexShore } from './meshes/shore.ts';
+import { type buildStructures, sortByBlock } from './meshes/structures.ts';
 import type { Pipelines } from './pipelines.ts';
 import type { Lawn, Quality } from './quality.ts';
 import { awayFrom, emptyBox, growBox, type Box, type Sight } from './sight.ts';
@@ -256,7 +259,12 @@ export const measureTwigs = ({ sparse, shadeSize }: Quality) =>
   SHADES.map(({ radius }) => (Number.isFinite(sparse) ? (radius * 2 * TWIG) / shadeSize : 0));
 
 /** Puts everything that stands still on the GPU. */
-export function createScenery(uploads: Uploads, place: PlaceMap, quality: Quality) {
+export function createScenery(
+  uploads: Uploads,
+  place: PlaceMap,
+  quality: Quality,
+  mesh: ReturnType<typeof buildStructures>
+) {
   const { upload, uploadMesh } = uploads;
   const { VERTEX, INDEX, COPY_DST } = GPUBufferUsage;
   const { area, heights } = place;
@@ -275,8 +283,11 @@ export function createScenery(uploads: Uploads, place: PlaceMap, quality: Qualit
   const levels = indexGround(area.block);
   const limb = indexLimbs();
   const laid = new Int16Array(countTiles(quality.lawns, quality.tile) * 2);
-  const structures = sortByBlock(buildStructures(place), area);
+  const structures = sortByBlock(mesh, area);
+  const moss = sortByBlock({ vertices: mesh.vertices, indices: mesh.creek.moss }, area);
   const tufts = quality.tile ** 2;
+  const bubbles = bubblesPerRaft(quality.samples);
+  const shore = indexShore();
   return {
     place,
     ground: {
@@ -285,6 +296,26 @@ export function createScenery(uploads: Uploads, place: PlaceMap, quality: Qualit
       levels: levels.ranges,
     },
     beyond: uploadMesh('Beyond', buildBeyond(place)),
+    moss: {
+      blocks: moss.blocks,
+      indices: upload('Moss', moss.indices, INDEX),
+      layers: mossLayers(quality.samples),
+    },
+    shore: {
+      blocks: mesh.creek.shore.blocks,
+      buffer: upload('Gravel and floating growth', mesh.creek.shore.data, VERTEX),
+      indices: upload('Shore', shore, INDEX),
+      count: shore.length,
+    },
+    mats: {
+      ...uploadMesh('Floating mats', mesh.creek.shore.mats),
+      blocks: mesh.creek.shore.mats.blocks,
+    },
+    foam: {
+      bubbles,
+      blocks: mesh.creek.foam.blocks,
+      buffer: upload('Creek bubbles', mesh.creek.foam.data, VERTEX),
+    },
     structures: { ...uploadMesh('Structures', structures), blocks: structures.blocks },
     palms: place.palms.map(([x, y, z, height], i): Range => {
       const box = emptyBox();
@@ -294,7 +325,7 @@ export function createScenery(uploads: Uploads, place: PlaceMap, quality: Qualit
     fronds: upload('Fronds', growFronds(place), VERTEX),
     trees: undefined as
       (Awaited<ReturnType<typeof growLeaves>> & Awaited<ReturnType<typeof growLimbs>>) | undefined,
-    quads: upload('Quads', indexQuads(Math.max(quality.leaves, MASS_DABS, tufts)), INDEX),
+    quads: upload('Quads', indexQuads(Math.max(quality.leaves, MASS_DABS, tufts, bubbles)), INDEX),
     leaflets: upload('Leaflets', indexFrond(), INDEX),
     limb: { indices: upload('Limb', limb.indices, INDEX), ranges: limb.ranges },
     blades: upload('Blades', indexBlades(tufts * quality.blades), INDEX),
@@ -352,6 +383,31 @@ export function drawScenery(
   pass.setVertexBuffer(0, structures.vertices);
   pass.setIndexBuffer(structures.indices, 'uint32');
   for (const { first, count } of inSight(structures.blocks)) pass.drawIndexed(count, 1, first);
+
+  if (!isShade && !isRough) {
+    const { moss } = scenery;
+    const nearby = findInSight(moss.blocks, sight, eye, 16, 1);
+    if (nearby.length) {
+      pass.setPipeline(pipelines.moss);
+      pass.setIndexBuffer(moss.indices, 'uint32');
+      for (const { first, count } of nearby) pass.drawIndexed(count, moss.layers, first);
+    }
+    const { shore, mats } = scenery;
+    const sheets = findInSight(mats.blocks, sight, eye, 26, 1);
+    if (sheets.length) {
+      pass.setPipeline(pipelines.mats);
+      pass.setVertexBuffer(0, mats.vertices);
+      pass.setIndexBuffer(mats.indices, 'uint32');
+      for (const { first, count } of sheets) pass.drawIndexed(count, 1, first);
+    }
+    const edge = findInSight(shore.blocks, sight, eye, 26, 1);
+    if (edge.length) {
+      pass.setPipeline(pipelines.shore);
+      pass.setVertexBuffer(0, shore.buffer);
+      pass.setIndexBuffer(shore.indices, 'uint16');
+      for (const { first, count } of edge) pass.drawIndexed(shore.count, count, 0, 0, first);
+    }
+  }
 
   if (trees) {
     const { limb, twigs } = scenery;
@@ -423,6 +479,23 @@ function findInSight(
     if (away < reach && sight(range.box)) shown.push({ ...range, away: away * coarse });
   }
   return shown.sort((a, b) => a.away - b.away);
+}
+
+/** Bubbles inherit the depth and reflections of the water. They cast no shadow. */
+export function drawFoam(
+  pass: GPURenderPassEncoder,
+  pipelines: Pipelines,
+  scenery: Scenery,
+  sight: Sight,
+  eye: ArrayLike<number>
+) {
+  const ranges = findInSight(scenery.foam.blocks, sight, eye, 23, 1);
+  if (!ranges.length) return;
+  pass.setPipeline(pipelines.foam);
+  pass.setVertexBuffer(0, scenery.foam.buffer);
+  pass.setIndexBuffer(scenery.quads, 'uint16');
+  for (const { first, count } of ranges)
+    pass.drawIndexed(6 * scenery.foam.bubbles, count, 0, 0, first);
 }
 
 /** The bare ground, which is all there is to see on white paper: it says where the wet falls. */

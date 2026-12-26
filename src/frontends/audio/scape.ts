@@ -101,7 +101,7 @@ export function hearCreek(
     const at = nearest + (i === 0 ? -1 : 1) * CREEK_SPREAD;
     const [cx, cy, cz] = creek[Math.min(creek.length - 1, Math.max(0, at))]!;
     place3d(panner, cx, cy, cz, now);
-    ease(level.gain, 0.24 * color * Math.max(0, 1 - away / CREEK_REACH), now, 0.4);
+    ease(level.gain, 0.18 * color * Math.max(0, 1 - away / CREEK_REACH), now, 0.4);
   }
 }
 

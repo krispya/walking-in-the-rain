@@ -5,6 +5,7 @@ import { VERTEX_FLOATS } from '../gpu.ts';
 import type { Range } from '../scenery.ts';
 import { emptyBox, growBox } from '../sight.ts';
 import { createBuilder, type Builder, type Kind, type Mesh } from './builder.ts';
+import { addCreek } from './creek.ts';
 
 /** What a corner of a house is, in the order build.py numbers them. */
 const HOUSE_KINDS: [kind: Kind, share: number][] = [
@@ -34,15 +35,15 @@ const LOT = 17;
 /** How far the top of the footbridge is over its boards. */
 const TRUSS = 1.18;
 
-/** Everything people have built along the way. */
-export function buildStructures(place: PlaceMap): Mesh {
+/** The fixed geometry along the walk, including the creek and the currents around its stones. */
+export function buildStructures(place: PlaceMap) {
   const builder = createBuilder();
   const state = mulberry32.create(41);
   const roll = () => mulberry32.sample(state);
   addHouses(builder, place);
   addFences(builder, place, roll);
   addDecks(builder, place, roll);
-  addCreek(builder, place);
+  const creek = addCreek(builder, place);
   addPaint(builder, place);
   addCurbs(builder, place);
   addLamps(builder, place);
@@ -92,7 +93,7 @@ export function buildStructures(place: PlaceMap): Mesh {
     );
   }
   addYards(builder, place, roll);
-  return builder.build();
+  return { ...builder.build(), creek };
 }
 
 /** Puts the triangles that stand on each block of ground together, so that each can be left out. */
@@ -316,29 +317,6 @@ function addDecks(builder: Builder, { decks }: PlaceMap, roll: () => number) {
         end![2] + dz * s + dx * out,
       ]);
     }
-  }
-}
-
-/** The creek, as a ribbon that the banks close in on. */
-function addCreek(builder: Builder, { creek }: PlaceMap) {
-  builder.kind('water');
-  let along = 0;
-  let last: [number, number] | undefined;
-  for (const [i, [x, y, z, half]] of creek.entries()) {
-    const before = creek[Math.max(0, i - 1)]!;
-    const after = creek[Math.min(creek.length - 1, i + 1)]!;
-    const length = Math.hypot(after[0] - before[0], after[2] - before[2]) || 1;
-    const across = [-(after[2] - before[2]) / length, (after[0] - before[0]) / length] as const;
-    along += Math.hypot(x - before[0], z - before[2]);
-    const pair: [number, number] = [
-      builder.vertex([x + across[0] * half, y, z + across[1] * half], [0, 1, 0], along),
-      builder.vertex([x - across[0] * half, y, z - across[1] * half], [0, 1, 0], along),
-    ];
-    if (last) {
-      builder.triangle(last[0], pair[0], last[1]);
-      builder.triangle(last[1], pair[0], pair[1]);
-    }
-    last = pair;
   }
 }
 

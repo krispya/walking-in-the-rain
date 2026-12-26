@@ -32,6 +32,7 @@ export const KINDS = [
   'hedge',
   // The hydrant. Its shares are its materials, and its numbers how open it is.
   'castIron',
+  'rock',
 ] as const;
 export type Kind = (typeof KINDS)[number];
 

@@ -123,7 +123,8 @@ fn fallen(p: vec2f, leaves: f32, stalks: f32, footprint: f32) -> vec4f {
 fn layGround(p: vec3f, n: vec3f, away: f32, footprint: f32) -> Ground {
   let uv = mapUv(p.xz);
   let cover = fromEdge(textureSampleLevel(covers, smoothly, uv, 0.0));
-  let damp = textureSampleLevel(damps, smoothly, uv, 0.0).rgb;
+  let groundMap = textureSampleLevel(damps, smoothly, uv, 0.0);
+  let damp = groundMap.rgb;
   let broadly = octaves(p.xz * BROAD);
   let middling = octaves(p.xz * MID + 57.0);
   let broad = dot(broadly, OCTAVES);
@@ -150,12 +151,16 @@ fn layGround(p: vec3f, n: vec3f, away: f32, footprint: f32) -> Ground {
     color = mix(color, earth, max(bare, shaded));
   }
 
-  // The creek bed is bars of tan gravel, with silt between them and a few larger cobbles
+  // The high, pale gravel darkens down to a scalloped wet line.
   let bed = smoothstep(-0.3, 0.7, cover.w + (mid - 0.5) * 2.2);
+  var waterline = 0.0;
   if (bed > 0.0) {
-    let rubble = mix(noise(p.xz * 5.0), 0.5, saturate(footprint * 4.0));
-    let gravel = mix(srgb(0.42, 0.37, 0.31), srgb(0.64, 0.58, 0.49), saturate(0.65 * broad + 0.35 * mid + 0.3 * (rubble - 0.5)));
-    color = mix(color, gravel * (1.0 + 0.34 * stones(p.xz, 0.30, 0.45, footprint) + 0.22 * stones(p.xz + 7.7, 0.13, 0.6, footprint)), bed);
+    let high = p.y - (groundMap.a - 0.5) * 8.0 + 0.083 * (fine - 0.5) + 0.097 * (mid - 0.5);
+    waterline = 1.0 - smoothstep(0.023, 0.124, high);
+    let beach = smoothstep(0.91, 0.99, n.y);
+    let stones = gravelAt(p.xz, footprint);
+    let pale = mix(stones, vec3f(0.405, 0.38, 0.36) + (stones - 0.24) * 1.31, beach * 0.90);
+    color = mix(color, mix(pale, stones * vec3f(0.62, 0.66, 0.76), waterline), bed);
     id = mix(id, 1.4, bed);
   }
 
@@ -205,11 +210,11 @@ fn layGround(p: vec3f, n: vec3f, away: f32, footprint: f32) -> Ground {
 
   // Everything is darker for being wet, and standing water shows the sky
   let film = max(road * 0.30, max(slab * 0.20, trail * 0.14));
-  color *= mix(1.0, 0.66, max(film, bed * 0.6));
+  color *= mix(1.0, 0.66, max(film, bed * 0.28));
   color = mix(color, color * vec3f(0.42, 0.44, 0.48), water * (1.0 - leaves.a));
   out.color = color;
   out.id = mix(id, id + 0.3, water * made);
-  out.gloss = max(film * (0.6 + 0.8 * mid), water) * (1.0 - leaves.a);
+  out.gloss = max(max(film * (0.6 + 0.8 * mid), water), 0.09 * waterline * bed) * (1.0 - leaves.a);
   let near = 1.0 - smoothstep(9.0, 24.0, away);
   var rings = 0.0;
   if (near > 0.0) {
@@ -307,17 +312,42 @@ fn landFragment(in: LandOut) -> SceneOut {
       it.open *= 1.0 - 0.5 * under;
     }
     case WATER: {
-      let time = frame.camera.w;
-      let flow = vec2f(in.mark.y * 0.5 + time * 0.55, dot(p.xz, vec2f(0.3, 1.0)) * 2.2);
-      let streaks = cloudy(flow * 1.7);
-      // Brown with what the rain has washed down
-      it.color = mix(srgb(0.17, 0.19, 0.17), srgb(0.46, 0.43, 0.35), streaks);
-      it.n = normalize(vec3f((noise(flow * 5.0) - 0.5) * 0.16, 1.0, (noise(flow * 5.0 + 31.0) - 0.5) * 0.16));
-      gloss = 0.9;
+      let creek = creekAt(p, in.mark, toEye, footprint);
+      it.color = creek.color;
+      it.n = normalize(vec3f(creek.slope.x, 1.0, creek.slope.y));
+      normal = it.n;
+      gloss = creek.gloss;
+      glow = vec3f(0.22, 0.28, 0.30) * creek.foam;
       id = 2.4;
       let near = 1.0 - smoothstep(12.0, 34.0, away);
       wet = 0.5 * near * max(ripples(p.xz, 0.5, 70, footprint), ripples(p.xz + 0.4, 0.7, 700, footprint));
-      normal = vec3f(0.0);
+    }
+    case ROCK: {
+      let high = p.y - in.mark.y + (grain - 0.5) * 0.04;
+      let dry = smoothstep(0.01, 0.12, high);
+      let face = flat * sign(dot(flat, toEye));
+      it.n = normalize(mix(it.n, face, 0.28));
+      // Cool seams and flecks of ochre on the planes that catch the light.
+      let tint = fract(in.mark.x * 2.0);
+      let stone = mix(srgb(0.29, 0.32, 0.36), srgb(0.56, 0.48, 0.39), tint);
+      let seam = noise(vec2f(p.x - p.z, p.y * 3.4 + p.z) * 8.0 + grain * 3.0);
+      let facet = 0.65 + 0.43 * smoothstep(0.41, 0.54, grain + (seam - 0.5) * 0.23) + 0.18 * it.wander;
+      let light = smoothstep(0.67, 0.74, it.wander * 0.61 + seam * 0.39) * saturate(it.n.y);
+      it.color = mix(stone * facet, srgb(0.75, 0.67, 0.50), light * 0.65);
+      if (footprint < 0.05) {
+        let streak = noise3(p * vec3f(4.7, 6.1, 4.7));
+        let vein = abs(fract(dot(p, vec3f(1.4, 5.8, -0.7)) + 0.62 * streak + 0.125 * seam) - 0.5);
+        let speck = noise3(p * 44.0);
+        let near = 1.0 - smoothstep(0.014, 0.05, footprint);
+        it.color *= 1.0 + near * (0.64 * (speck - 0.5) + 0.52 * (streak - 0.5));
+        it.color += near * (1.0 - smoothstep(0.012, 0.059, vein)) * smoothstep(0.46, 0.76, streak) * vec3f(0.088, 0.073, 0.056);
+      }
+      it.color *= mix(vec3f(0.30, 0.44, 0.51), vec3f(1.0), dry);
+      let moss = wetMoss(p, p.y - in.mark.y, normalize(in.normal), in.mark.x, footprint);
+      it.color = mix(it.color, moss.rgb, moss.a);
+      it.open = 0.57 + 0.43 * dry;
+      gloss = (1.0 - dry) * 0.24 * (1.0 - 0.87 * moss.a);
+      id += 0.62 * tint;
     }
     case STUCCO: {
       // Which house, and a color to go with its roof
