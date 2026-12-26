@@ -1,4 +1,5 @@
 import { PARTS } from '../../../body/traits.ts';
+import { EVERYTHING, RUNNING } from '../../../painting/config.ts';
 import type { Survey } from '../../../place/load.ts';
 import { CAR_LENGTH, CAR_WIDTH } from '../../../traffic/config.ts';
 import { RAINED, STANDING } from '../frame.ts';
@@ -59,6 +60,8 @@ export function writeShaders(
     `vec${values.length}f(${values.map((v) => v.toFixed(3)).join(', ')})`;
   const shared = [
     `const PARTS: u32 = ${PARTS.length}u;`,
+    `const EVERYTHING: f32 = ${EVERYTHING}.0;`,
+    `const RUNNING: f32 = ${RUNNING};`,
     `const RAINED: u32 = ${RAINED}u;`,
     `const STANDING: u32 = ${STANDING}u;`,
     `const CAR_HALF = ${vector([CAR_WIDTH / 2, CAR_LENGTH / 2])};`,

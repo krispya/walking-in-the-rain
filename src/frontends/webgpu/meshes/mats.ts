@@ -39,7 +39,7 @@ function gather(field: Float32Array, patch: Patch, along: number, scale: number)
  * Work a cross-section at a time on the same grid as the flow around the rocks.
  * Keep just the two rows of indices needed to join the next strip of triangles.
  */
-export function gatherMats(
+export function* gatherMats(
   patches: Patch[],
   line: Section[],
   ground: PlaceMap['groundHeight'],
@@ -64,6 +64,7 @@ export function gatherMats(
 
   // The patches stretch downstream, so sample twice as finely across the current.
   for (let i = 0; i < width; i += 2) {
+    if (i % 32 === 0) yield;
     const along = (i + 0.5) / scale;
     while (section + 1 < line.length && line[section + 1]!.along <= along) section++;
     const a = line[section]!;

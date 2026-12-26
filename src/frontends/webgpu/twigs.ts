@@ -1,5 +1,6 @@
 import type { LimbColumns } from '../../place/limbs.ts';
 import { SPECIES } from '../../place/species.ts';
+import type { Spells } from '../../stream/breather.ts';
 import { LEAF_WORDS } from './crowns.ts';
 
 /**
@@ -26,45 +27,82 @@ const GIRTH_STEPS = 4000;
 /** What has no wood in the survey, but for a stem or two right under it, and what is too thick to see into. */
 const isBush = (kind: number) => !['hedge', 'weeds', 'cypress'].includes(SPECIES[kind]!);
 
-/** Points to be found by where they are. Those far apart may share a list, so whoever looks measures. */
+/** How many clumps are joined between one breath and the next. */
+const AT_ONCE = 64;
+
+/** The cubes along an axis up to so many away, the one something is in before those next to it. */
+const NEAREST_FIRST = [[0], [0, -1, 1], [0, -1, 1, -2, 2]];
+
+/** How far it is to a cube along an axis, which lies so many away. */
+const gapTo = (v: number, cube: number, away: number) =>
+  away < 0 ? v - (cube + 1) * CUBE : away > 0 ? cube * CUBE - v : 0;
+
+type Place = readonly [number, number, number];
+
+/**
+ * Points to be found by where they are and which tree they are of. Those of several places may share a
+ * list, so whoever looks makes sure.
+ */
 function createNet(room: number) {
   const SLOTS = 1 << 16;
   const heads = new Int32Array(SLOTS).fill(-1);
   const next = new Int32Array(room);
   const spots = new Float32Array(room * 3);
+  const cells = new Int16Array(room * 3);
   const owners = new Uint16Array(room);
   const cell = (v: number) => Math.floor(v / CUBE);
-  const slot = (i: number, j: number, k: number) =>
-    (Math.imul(i, 73856093) ^ Math.imul(j, 19349663) ^ Math.imul(k, 83492791)) & (SLOTS - 1);
+  const slot = (i: number, j: number, k: number, owner: number) =>
+    (Math.imul(i, 73856093) ^
+      Math.imul(j, 19349663) ^
+      Math.imul(k, 83492791) ^
+      Math.imul(owner, 40503)) &
+    (SLOTS - 1);
   let count = 0;
   return {
     spots,
-    owners,
     add(x: number, y: number, z: number, owner: number) {
-      const at = slot(cell(x), cell(y), cell(z));
-      spots[count * 3] = x;
-      spots[count * 3 + 1] = y;
-      spots[count * 3 + 2] = z;
+      const at = count * 3;
+      spots[at] = x;
+      spots[at + 1] = y;
+      spots[at + 2] = z;
+      // By the place as it is kept, for whoever looks to find it in the same cube
+      for (let axis = 0; axis < 3; axis++) cells[at + axis] = cell(spots[at + axis]!);
       owners[count] = owner;
-      next[count] = heads[at]!;
-      heads[at] = count;
+      const list = slot(cells[at]!, cells[at + 1]!, cells[at + 2]!, owner);
+      next[count] = heads[list]!;
+      heads[list] = count;
       return count++;
     },
-    /** Visits what is in the cubes up to so many away, with how far off it is. */
+    /**
+     * Visits what is of a tree in the cubes up to so many away, with how far off it is. Each visit
+     * tells how near anything else has to be to matter, which leaves most of the cubes out.
+     */
     near(
-      x: number,
-      y: number,
-      z: number,
+      [x, y, z]: Place,
+      owner: number,
       cubes: number,
-      visit: (index: number, gap: number) => void
+      reach: number,
+      visit: (index: number, gap: number) => number
     ) {
-      for (let i = cell(x) - cubes; i <= cell(x) + cubes; i++) {
-        for (let j = cell(y) - cubes; j <= cell(y) + cubes; j++) {
-          for (let k = cell(z) - cubes; k <= cell(z) + cubes; k++) {
-            for (let index = heads[slot(i, j, k)]!; index >= 0; index = next[index]!) {
-              const [a, b, c] = [spots[index * 3]!, spots[index * 3 + 1]!, spots[index * 3 + 2]!];
-              if (cell(a) !== i || cell(b) !== j || cell(c) !== k) continue;
-              visit(index, Math.hypot(a - x, b - y, c - z));
+      const [west, foot, north] = [cell(x), cell(y), cell(z)];
+      const turns = NEAREST_FIRST[cubes]!;
+      for (const di of turns) {
+        const i = west + di;
+        const across = gapTo(x, i, di) ** 2;
+        if (across > reach * reach) continue;
+        for (const dj of turns) {
+          const j = foot + dj;
+          const up = across + gapTo(y, j, dj) ** 2;
+          if (up > reach * reach) continue;
+          for (const dk of turns) {
+            const k = north + dk;
+            if (up + gapTo(z, k, dk) ** 2 > reach * reach) continue;
+            for (let index = heads[slot(i, j, k, owner)]!; index >= 0; index = next[index]!) {
+              const at = index * 3;
+              if (owners[index] !== owner) continue;
+              if (cells[at] !== i || cells[at + 1] !== j || cells[at + 2] !== k) continue;
+              const [a, b, c] = [spots[at]! - x, spots[at + 1]! - y, spots[at + 2]! - z];
+              reach = visit(index, Math.sqrt(a * a + b * b + c * c));
             }
           }
         }
@@ -98,13 +136,18 @@ export function gatherWood([ax, ay, az, bx, by, bz, , , kinds, trees]: LimbColum
 }
 
 /** Joins the clumps of a block to the wood, in the last two words of each. See LEAF_LAYOUT. */
-export function growTwigs(words: Uint16Array, first: number, count: number, wood: Wood) {
+export function* growTwigs(
+  words: Uint16Array,
+  first: number,
+  count: number,
+  wood: Wood
+): Spells<void> {
   const near: number[] = [];
   for (let i = 0; i < count; i++) {
     if ((words[(first + i) * LEAF_WORDS + 3]! >> 8) * 0.02 < NEARBY) near.push(i);
   }
   if (!near.length) return;
-  const place = (i: number): [number, number, number] => {
+  const place = (i: number): Place => {
     const at = (first + i) * LEAF_WORDS;
     return [words[at]! / GROUND_STEPS, words[at + 1]! / HEIGHT_STEPS, words[at + 2]! / GROUND_STEPS];
   };
@@ -115,12 +158,14 @@ export function growTwigs(words: Uint16Array, first: number, count: number, wood
   // How far each is from the wood of its own tree, and where that is
   const from = new Int32Array(count).fill(-1);
   const gaps = new Float32Array(count).fill(LONGEST);
-  for (const i of near) {
+  for (const [turn, i] of near.entries()) {
+    if (turn % AT_ONCE === 0) yield;
     const owner = ownerAt(i);
-    const [x, y, z] = place(i);
+    const spot = place(i);
     for (let cubes = 1; cubes <= 2 && from[i]! < 0; cubes++) {
-      wood.near(x, y, z, cubes, (index, gap) => {
-        if (gap < gaps[i]! && wood.owners[index] === owner) [gaps[i], from[i]] = [gap, index];
+      wood.near(spot, owner, cubes, LONGEST, (index, gap) => {
+        if (gap < gaps[i]!) [gaps[i], from[i]] = [gap, index];
+        return gaps[i]!;
       });
     }
   }
@@ -131,23 +176,24 @@ export function growTwigs(words: Uint16Array, first: number, count: number, wood
   const parents = new Int32Array(count).fill(-1);
   const carries = new Uint16Array(count).fill(1);
   const order: number[] = [];
-  for (const i of near) {
+  for (const [turn, i] of near.entries()) {
+    if (turn % AT_ONCE === 0) yield;
     const at = (first + i) * LEAF_WORDS;
     const owner = ownerAt(i);
-    const [x, y, z] = place(i);
+    const spot = place(i);
     let best = from[i]! < 0 ? Infinity : gaps[i]!;
-    joined.near(x, y, z, 1, (index, gap) => {
-      if (joined.owners[index] !== owner) return;
+    joined.near(spot, owner, 1, best, (index, gap) => {
       const far = gap + DETOUR * paths[others[index]!]!;
       if (far < best) [best, parents[i]] = [far, others[index]!];
+      return best;
     });
     if (best === Infinity) continue;
     const start =
       parents[i]! < 0 ? wood.spots.subarray(from[i]! * 3, from[i]! * 3 + 3) : place(parents[i]!);
-    const way = [x - start[0]!, y - start[1]!, z - start[2]!];
+    const way = [spot[0] - start[0]!, spot[1] - start[1]!, spot[2] - start[2]!];
     const gap = Math.hypot(way[0]!, way[1]!, way[2]!);
     paths[i] = gap + (parents[i]! < 0 ? 0 : paths[parents[i]!]!);
-    others[joined.add(x, y, z, owner)] = i;
+    others[joined.add(...spot, owner)] = i;
     order.push(i);
     write(words, at, way);
   }

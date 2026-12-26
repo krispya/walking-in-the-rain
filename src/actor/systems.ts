@@ -91,7 +91,8 @@ export const stroll = system((world) => {
     return;
   }
   if (!world.has(Guidance)) world.add(Guidance);
-  const { wayBack } = world.get(Homeward)!;
+  // Nobody has gone far before it is there
+  const wayBack = world.get(Homeward)?.wayBack;
   world
     .query(Global(Idle, Guidance), R(Transform, Look, Global(Time, Place, Walk)), IsPlayer)
     .each((idle, guidance, transform, look, { delta, elapsed }, place, { along }) => {
@@ -108,7 +109,7 @@ export const stroll = system((world) => {
       const weave = 0.22 * Math.sin(elapsed * 0.23);
       let dx = nx + Math.cos(facing) * weave - x;
       let dz = nz - Math.sin(facing) * weave - z;
-      const back = isOff ? wayBack(x, z) : undefined;
+      const back = isOff ? wayBack?.(x, z) : undefined;
       if (back) [dx, dz] = [back[0] - x, back[1] - z];
       const ahead = back ? Math.atan2(-dx, -dz) : place.yawAt(along + LOOK_AHEAD, 4);
       // One who has to turn round first does that, and then sets off

@@ -1,6 +1,7 @@
 import { vec3, type Vec3 } from 'math';
 import { mulberry32 } from 'math/random';
-import type { PlaceMap } from '../../../place/load.ts';
+import type { PlaceMap, WholePlace } from '../../../place/load.ts';
+import type { Spells } from '../../../stream/breather.ts';
 import { VERTEX_FLOATS } from '../gpu.ts';
 import type { Range } from '../scenery.ts';
 import { emptyBox, growBox } from '../sight.ts';
@@ -41,16 +42,22 @@ const LOT = 17;
 /** How far the top of the footbridge is over its boards. */
 const TRUSS = 1.18;
 
+export type Structures = ReturnType<typeof buildStructures> extends Spells<infer T> ? T : never;
+
 /** The fixed geometry along the walk, including the creek and the currents around its stones. */
-export function buildStructures(place: PlaceMap) {
+export function* buildStructures(place: WholePlace) {
   const builder = createBuilder();
   const state = mulberry32.create(41);
   const roll = () => mulberry32.sample(state);
-  addHouses(builder, place);
+  yield* addHouses(builder, place);
   addFences(builder, place, roll);
+  yield;
   addDecks(builder, place, roll);
-  const creek = addCreek(builder, place);
+  yield;
+  const creek = yield* addCreek(builder, place);
+  yield;
   addPaint(builder, place);
+  yield;
   addCurbs(builder, place);
   addLamps(builder, place);
   addHydrants(builder, place);
@@ -99,6 +106,7 @@ export function buildStructures(place: PlaceMap) {
     );
   }
   addYards(builder, place, roll);
+  yield;
   return { ...builder.build(), creek };
 }
 
@@ -142,8 +150,8 @@ const PORCH_SIGHT = 36;
 /** What the shade of a roof shows on: walls, doors, floors, and the posts and rails between them. */
 const SHADED: ReadonlySet<Kind> = new Set(['stucco', 'trim', 'timber', 'stain', 'concrete', 'brick']);
 
-function addHouses(builder: Builder, place: PlaceMap) {
-  const shelter = createShelter(place);
+function* addHouses(builder: Builder, place: WholePlace): Spells<void> {
+  const shelter = yield* createShelter(place);
   // Told by the square, for there are thousands of corners and the whole walk to look through for each
   const near = new Map<string, boolean>();
   const isInSight = (x: number, z: number) => {
@@ -154,6 +162,7 @@ function addHouses(builder: Builder, place: PlaceMap) {
     return isNear;
   };
   for (const { kind, tint, corners } of place.houses) {
+    yield;
     const [what, share] = HOUSE_KINDS[kind]!;
     builder.kind(what, share, tint / 256);
     const [[x, , z]] = corners;
@@ -509,7 +518,7 @@ function addLamps(builder: Builder, { lamps, groundHeight }: PlaceMap) {
 }
 
 /** The hydrant that was modeled, wherever there is one. In step with CASTIRON in land.wgsl. */
-function addHydrants(builder: Builder, { hydrants, hydrant, groundHeight }: PlaceMap) {
+function addHydrants(builder: Builder, { hydrants, hydrant, groundHeight }: WholePlace) {
   const { positions, normals, open, stuff, indices } = hydrant;
   for (const [x, z] of hydrants) {
     const y = groundHeight(x, z);

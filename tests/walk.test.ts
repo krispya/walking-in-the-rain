@@ -15,7 +15,9 @@ import { Gait, IsPlayer, Look } from '../src/player/traits.ts';
 import { runSchedule } from '../src/schedule.ts';
 import { Transform } from '../src/spatial/traits.ts';
 import { Place } from '../src/place/traits.ts';
+import type { WholePlace } from '../src/place/load.ts';
 import { soundCreek, traceShore } from '../src/place/roam.ts';
+import { finish } from '../src/stream/breather.ts';
 import { walkActions } from '../src/walk/actions.ts';
 import { PLACES, REST, START } from '../src/walk/config.ts';
 import { Walk } from '../src/walk/traits.ts';
@@ -167,8 +169,8 @@ function leave(
 
 await test('the child can go down to the creek anywhere along it, and stops at the water', async (t) => {
   const walk = await scene(t);
-  const place = walk.world.get(Place)!;
-  const shore = traceShore(place, soundCreek(place));
+  const place = walk.world.get(Place) as WholePlace;
+  const shore = finish(traceShore(place, soundCreek(place)));
   for (let along = 60; along <= 540; along += 60) {
     const [x, y, z] = leave(walk, along, Math.PI / 2);
     const away = Math.min(...shore.map(([a]) => Math.hypot(a[0] - x, a[2] - z)));
@@ -338,7 +340,7 @@ await test('walking draws the lines, then the color, and paints the child last',
 
 await test('the paper stays white until there are trees to paint, however far the child has gone', async (t) => {
   const { world, run } = await scene(t);
-  paintingActions(world).wait();
+  paintingActions(world).hold(0);
   run(30);
   const { along } = world.get(Walk)!;
   const waiting = world.get(Painting)!;
@@ -346,7 +348,7 @@ await test('the paper stays white until there are trees to paint, however far th
   assert.ok(waiting.lines === 0 && waiting.color === 0);
 
   // It begins with the first lines then, and does not rush to catch up
-  paintingActions(world).begin();
+  paintingActions(world).hold(Infinity);
   run(3);
   const { lines, color } = world.get(Painting)!;
   assert.ok(lines > 0.01 && lines < 0.35, `${lines} of the lines are there`);

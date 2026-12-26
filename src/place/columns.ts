@@ -21,9 +21,12 @@ export const COLUMN_FACTS = 4;
 
 export type Column = Uint8Array<ArrayBuffer> | Uint16Array<ArrayBuffer>;
 
+/** How many columns there are in a file. */
+export const countColumns = (file: ArrayBuffer) => new Uint32Array(file, 0, 1)[0]!;
+
 /** Reads a file one column at a time, for whoever has a frame to draw in between. */
 export function* readColumns(file: ArrayBuffer): Generator<Column, void, void> {
-  const [columnCount] = new Uint32Array(file, 0, 1) as unknown as [number];
+  const columnCount = countColumns(file);
   const facts = new Uint32Array(file, 4, columnCount * COLUMN_FACTS);
   const columns: Column[] = [];
   let at = 4 + facts.byteLength;

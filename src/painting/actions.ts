@@ -8,7 +8,6 @@ export const paintingActions = createActions((world) => ({
     const walked = STAGES[stage];
     if (walked !== undefined) world.set(Painting, { walked });
   },
-  /** Keeps the paper white however far the child walks, until there is something to paint. */
-  wait: () => world.set(Painting, { isWaiting: true }),
-  begin: () => world.set(Painting, { isWaiting: false }),
+  /** Holds the picture to what it is after so many metres, however far the child walks. */
+  hold: (until: number) => world.set(Painting, { until }),
 }));

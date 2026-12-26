@@ -1,5 +1,5 @@
 import { vec3, type Vec3 } from 'math';
-import type { PlaceMap } from '../../../place/load.ts';
+import type { WholePlace } from '../../../place/load.ts';
 
 /**
  * How much of the sky the roofs keep off what is under them: the back of a porch, the top of a wall below
@@ -23,9 +23,8 @@ const STEP = 0.25;
 /** How many times over a piece is halved at most. */
 const MOST_CUTS = 8;
 
-export type Shelter = ReturnType<typeof createShelter>;
-
-export function createShelter({ area, houses }: PlaceMap) {
+/** The houses are many, so it stops for breath between them. */
+export function* createShelter({ area, houses }: Pick<WholePlace, 'area' | 'houses'>) {
   const { west, north } = area;
   const [columns, rows] = [area.columns * FINE, area.rows * FINE];
   /** The lowest roof over each cell. */
@@ -34,7 +33,8 @@ export function createShelter({ area, houses }: PlaceMap) {
     const [i, j] = [Math.floor((x - west) * FINE), Math.floor((z - north) * FINE)];
     return i < 0 || j < 0 || i >= columns || j >= rows ? -1 : j * columns + i;
   };
-  for (const { kind, corners } of houses) {
+  for (const [n, { kind, corners }] of houses.entries()) {
+    if (n % 200 === 0) yield;
     if (!ROOFS.has(kind)) continue;
     const [a, b, c] = corners;
     const wide = Math.max(

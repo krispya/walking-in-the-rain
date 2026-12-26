@@ -3,14 +3,23 @@ import type { UpscalerCore } from '../../../vendor/upscaler/index.ts';
 import { IsActive, View } from '../../camera/traits.ts';
 import { LIFETIME, MOST_FOOTPRINTS } from '../../footprints/config.ts';
 import { Footprint } from '../../footprints/traits.ts';
+import { COLOR, walkedAt } from '../../painting/config.ts';
 import { Painting } from '../../painting/traits.ts';
-import { loadGrowth, type PlaceMap, type Survey } from '../../place/load.ts';
+import {
+  loadGrowth,
+  type PlaceMap,
+  type ReadAsset,
+  type Survey,
+  type WholePlace,
+} from '../../place/load.ts';
+import { clearance, findNearby } from '../../place/nearby.ts';
+import { workInSpells, type Breathe } from '../../stream/breather.ts';
 import { Time } from '../../time/traits.ts';
 import { createBounce, type Bounce } from './bounce.ts';
 import { createCars, drawCars, writeCars, type Cars } from './cars.ts';
 import { CHILD, FRAME_FLOATS, SUN_VIEWS, writeFrame } from './frame.ts';
 import { createGpu, drawFullscreen, type Gpu } from './gpu.ts';
-import { createMaps, loadTone, readAsset, readPlaceFile } from './maps.ts';
+import { createMaps, loadTone } from './maps.ts';
 import { readChild } from './meshes/child.ts';
 import { buildStructures } from './meshes/structures.ts';
 import {
@@ -20,11 +29,13 @@ import {
   DEPTH_FORMAT,
   PRINT_FLOATS,
   type Layouts,
+  type OpeningPipelines,
   type Pipelines,
 } from './pipelines.ts';
 import { createPool, type Pool } from './pool.ts';
 import { pickQuality, type Quality } from './quality.ts';
 import {
+  createGround,
   createScenery,
   createUploads,
   drawFoam,
@@ -32,13 +43,15 @@ import {
   drawGround,
   drawScenery,
   layGrass,
+  measureGround,
   measureTwigs,
+  type Ground,
   type MeshBuffers,
   type Scenery,
 } from './scenery.ts';
 import { writeShaders } from './shaders/index.ts';
 import { createSight } from './sight.ts';
-import { pressSprigs } from './sprigs.ts';
+import { createSprigs, pressSprigs } from './sprigs.ts';
 import { layStrokes } from './strokes.ts';
 import { SHADES } from './sun.ts';
 import { createTargets, type Targets } from './targets.ts';
@@ -54,6 +67,27 @@ const LIT = 0.5;
 /** How much color there is when the bright parts begin to glow. In step with settled in paint.wgsl. */
 const SETTLING = 0.8;
 
+/** What it is all made from, each on its way or here already. */
+export type Sources = {
+  survey: Survey | Promise<Survey>;
+  /** The place as far as it is known at first, and all of it. */
+  place: PlaceMap | Promise<PlaceMap>;
+  whole: WholePlace | Promise<WholePlace>;
+  child: Promise<ArrayBuffer>;
+  /** Reads the files that nobody waits for. */
+  read: ReadAsset;
+  /** Between one spell of work on them and the next. */
+  breathe: Breathe;
+};
+
+/** All that does not show on white paper. */
+type Picture = {
+  pipelines: Pipelines;
+  scenery: Scenery;
+  cars: Cars;
+  strokes: MeshBuffers;
+};
+
 export type RendererContext = {
   gpu: Gpu;
   quality: Quality;
@@ -66,7 +100,7 @@ export type RendererContext = {
   /** Index into the tier's steps. Written by the resolution governor. */
   step: number;
   layouts: Layouts;
-  pipelines: Pipelines;
+  pipelines: OpeningPipelines;
   frameGroup: GPUBindGroup;
   /** The sun's shadow maps, one after another, and the group that reads them. */
   shadeViews: GPUTextureView[];
@@ -74,13 +108,13 @@ export type RendererContext = {
   /** The light the world throws on the child, and the frame as each side of them has it. */
   bounce: Bounce;
   sideGroups: GPUBindGroup[];
-  scenery: Scenery;
-  cars: Cars;
+  ground: Ground;
+  /** Not there for the first moments, while the paper is white. */
+  picture?: Picture;
   buffers: {
     frame: GPUBuffer;
     prints: GPUBuffer;
     child: MeshBuffers;
-    strokes: MeshBuffers;
   };
   samplers: { linear: GPUSampler };
   targets: Targets | null;
@@ -90,7 +124,9 @@ export type RendererContext = {
   printData: Float32Array<ArrayBuffer>;
   /** Frames drawn, which says whose turn it is among what is not drawn every time. */
   drawn: number;
-  /** Done once the trees and the colors of the ground are here. Until then there is only bare ground. */
+  /** How many metres of the walk there is enough to paint for, with the child where they are. */
+  paintable: (x: number, z: number) => number;
+  /** Done once that is all of it. */
   grown: Promise<void>;
   /** Frees whatever stays the same size. */
   release: () => void;
@@ -115,56 +151,38 @@ async function loadUpscaler({ device }: Gpu, quality: Quality, memory: Pool) {
   }
 }
 
-/** Puts the place on the GPU. The trees and the colors of the ground come after, in their own time. */
-function layPlace({ device }: Gpu, place: PlaceMap, quality: Quality) {
-  const uploads = createUploads(device);
-  const structures = buildStructures(place);
-  const scenery = createScenery(uploads, place, quality, structures);
-  const maps = createMaps(device, place, structures.creek);
-  const grow = async () => {
-    try {
-      const [growth, tone] = await Promise.all([loadGrowth(readPlaceFile, place), loadTone()]);
-      maps.color(place.damp!, place.hills!, tone);
-      await scenery.plant(growth);
-    } catch (error) {
-      console.error('The walk goes on without its trees.', error);
-    }
-  };
-  return { uploads, scenery, maps: maps.all, grown: grow() };
-}
-
 /**
  * Loads and compiles what it takes to draw the child on white paper, all of it at once: the shaders
- * only have to know what the survey says, and the ground has to wait for the whole place.
+ * only have to know what the survey says. The rest comes after, while somebody is walking already.
  */
 export async function createRenderer(
   canvas: HTMLCanvasElement,
-  survey: Survey | Promise<Survey>,
-  place: PlaceMap | Promise<PlaceMap>,
-  existing?: Gpu,
-  quality = pickQuality()
+  sources: Sources,
+  quality = pickQuality(),
+  existing?: Gpu
 ): Promise<RendererContext> {
-  const childFile = readAsset(`child/${quality.child}`);
   const opening = existing ?? createGpu(canvas);
-  const [gpu, { child, strokes }, laid, compiled] = await Promise.all([
+  const [gpu, child, laid, { layouts, pool, compiled, pipelines, upscaler }] = await Promise.all([
     opening,
-    // The strokes are planned while the shaders compile, which takes longer
-    childFile.then(readChild).then((child) => ({ child, strokes: layStrokes(child, quality.brush) })),
-    Promise.all([opening, place]).then(([gpu, place]) => layPlace(gpu, place, quality)),
-    Promise.all([opening, survey]).then(async ([gpu, survey]) => {
+    sources.child.then(readChild),
+    Promise.all([opening, sources.place]).then(([{ device }, place]) => {
+      const uploads = createUploads(device);
+      return { uploads, maps: createMaps(device, place), ground: createGround(uploads, place) };
+    }),
+    Promise.all([opening, sources.survey]).then(async ([gpu, survey]) => {
       const layouts = createLayouts(gpu.device);
       const pool = createPool(gpu.device);
       const shaders = writeShaders(survey, quality, measureTwigs(quality));
+      const compiled = createPipelines(gpu, layouts, quality, shaders);
       const [pipelines, upscaler] = await Promise.all([
-        createPipelines(gpu, layouts, quality, shaders),
+        compiled.opening,
         loadUpscaler(gpu, quality, pool),
       ]);
-      return { layouts, pool, pipelines, upscaler };
+      return { layouts, pool, compiled, pipelines, upscaler };
     }),
   ]);
   const { device } = gpu;
-  const { uploads, scenery, maps, grown } = laid;
-  const { layouts, pool, pipelines, upscaler } = compiled;
+  const { uploads, maps, ground } = laid;
 
   const printData = new Float32Array(MOST_FOOTPRINTS * PRINT_FLOATS);
   const buffers = {
@@ -179,7 +197,6 @@ export async function createRenderer(
       usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
     }),
     child: uploads.uploadMesh('Child', child),
-    strokes: uploads.uploadMesh('Strokes', strokes),
   };
 
   const { shadeSize } = quality;
@@ -191,8 +208,7 @@ export async function createRenderer(
   });
   const smoothly = { magFilter: 'linear', minFilter: 'linear' } as const;
   const bounce = createBounce(gpu, layouts, quality);
-  const sprigs = pressSprigs(device, pipelines.press, quality.sprigSize);
-  const mapViews = maps.map((map) => map.createView());
+  const sprigs = createSprigs(device, quality.sprigSize);
   // Past the edge of the survey the ground is the same again, the other way round
   const mapSampler = device.createSampler({
     ...smoothly,
@@ -200,17 +216,22 @@ export async function createRenderer(
     addressModeU: 'mirror-repeat',
     addressModeV: 'mirror-repeat',
   });
-  const groupFrame = (buffer: GPUBuffer) =>
-    device.createBindGroup({
-      layout: layouts.frame,
-      entries: [
-        { binding: 0, resource: { buffer } },
-        ...mapViews.map((resource, i) => ({ binding: i + 1, resource })),
-        { binding: 9, resource: mapSampler },
-      ],
-    });
+  const groupFrames = () => {
+    const views = maps.all.map((map) => map.createView());
+    const [frameGroup, ...sideGroups] = [buffers.frame, ...bounce.frames].map((buffer) =>
+      device.createBindGroup({
+        layout: layouts.frame,
+        entries: [
+          { binding: 0, resource: { buffer } },
+          ...views.map((resource, i) => ({ binding: i + 1, resource })),
+          { binding: 9, resource: mapSampler },
+        ],
+      })
+    );
+    return { frameGroup: frameGroup!, sideGroups };
+  };
 
-  return {
+  const renderer: RendererContext = {
     gpu,
     quality,
     samples: quality.samples,
@@ -219,9 +240,8 @@ export async function createRenderer(
     step: quality.step,
     layouts,
     pipelines,
-    frameGroup: groupFrame(buffers.frame),
+    ...groupFrames(),
     bounce,
-    sideGroups: bounce.frames.map(groupFrame),
     shadeViews: SHADES.map((_, baseArrayLayer) =>
       shades.createView({ dimension: '2d', baseArrayLayer, arrayLayerCount: 1 })
     ),
@@ -234,8 +254,7 @@ export async function createRenderer(
         { binding: 3, resource: sprigs.createView({ dimension: '2d-array' }) },
       ],
     }),
-    scenery,
-    cars: createCars(uploads),
+    ground,
     buffers,
     samplers: { linear: device.createSampler(smoothly) },
     targets: null,
@@ -243,15 +262,54 @@ export async function createRenderer(
     frameData: new Float32Array(FRAME_FLOATS),
     printData,
     drawn: 0,
-    grown,
+    paintable: () => 0,
+    grown: Promise.resolve(),
     release() {
       uploads.destroy();
       bounce.destroy();
       buffers.frame.destroy();
       buffers.prints.destroy();
-      for (const texture of [shades, sprigs, ...maps]) texture.destroy();
+      for (const texture of [shades, sprigs, ...maps.all]) texture.destroy();
     },
   };
+
+  /** Makes the rest, in spells short enough for nobody to see the child stop for it. */
+  const grow = async () => {
+    const { breathe } = sources;
+    // Asked for now, to be next on the line
+    const growing = loadGrowth(sources.read, sources.whole, breathe);
+    const toning = growing.near.then(() => loadTone(sources.read));
+    const strokes = uploads.uploadMesh('Strokes', layStrokes(child, quality.brush));
+    const place = await sources.whole;
+    ground.blocks = measureGround(place);
+    const structures = await workInSpells(buildStructures(place), breathe);
+    const scenery = await createScenery(uploads, place, ground, quality, structures, breathe);
+    await breathe();
+    maps.lay(place, structures.creek);
+    Object.assign(renderer, groupFrames());
+    const near = await growing.near;
+    maps.layDamp(place, near.damp);
+    await scenery.plant([near.trees], breathe);
+    const pipelines = await compiled.all;
+    pressSprigs(device, pipelines.press, sprigs);
+    renderer.picture = { pipelines, scenery, cars: createCars(uploads), strokes };
+
+    // The lines may go as far as there are trees, and then the color has to wait for the rest
+    const { leaves, limbs } = findNearby(place);
+    const missing = [
+      ...place.leaves.filter((block) => !leaves(block)),
+      ...place.limbs.filter((block) => !limbs(block)),
+    ];
+    renderer.paintable = (x, z) => Math.min(COLOR[0], walkedAt(clearance(place, missing, x, z)));
+    const far = await growing.far;
+    maps.layHills(far.hills);
+    await scenery.plant([near.trees, far.trees], breathe);
+    renderer.paintable = () => COLOR[0];
+    maps.layTone(await toning);
+    renderer.paintable = () => Infinity;
+  };
+  renderer.grown = grow();
+  return renderer;
 }
 
 export function destroyRenderer(renderer: RendererContext) {
@@ -284,7 +342,7 @@ export function drawFrame(renderer: RendererContext, world: World) {
   if (!view) return;
   const time = world.get(Time)!;
 
-  const { gpu, pipelines, buffers, quality, frameGroup, frameData, scenery, cars } = renderer;
+  const { gpu, pipelines, buffers, quality, frameGroup, frameData } = renderer;
   const { device, canvas } = gpu;
   const { width, height } = canvas;
   if (width === 0 || height === 0) return;
@@ -309,10 +367,13 @@ export function drawFrame(renderer: RendererContext, world: World) {
   const tick = renderer.drawn++;
   // White paper hides all but where the ground is, and lines alone need no light on them
   const { lines, color, child } = world.get(Painting)!;
-  const isBlank = Math.max(lines, color, child) < NOTHING;
+  const picture = Math.max(lines, color, child) < NOTHING ? undefined : renderer.picture;
   const isLit = lines > LIT || Math.max(color, child) > NOTHING;
   const dueShades: number[] = [];
-  const farPace = Math.min(quality.farShadePace, cars.isAnyPassing ? PASSING_PACE : Infinity);
+  const farPace = Math.min(
+    quality.farShadePace,
+    renderer.picture?.cars.isAnyPassing ? PASSING_PACE : Infinity
+  );
   const isCut = writeFrame(frameData, world, {
     renderWidth,
     renderHeight,
@@ -322,7 +383,7 @@ export function drawFrame(renderer: RendererContext, world: World) {
     sparse: quality.sparse,
     coarse: quality.coarse,
     isShadeDue(index, isCut) {
-      if (!isLit) return false;
+      if (!picture || !isLit) return false;
       const isDue = isCut || (index ? tick % farPace === 3 : tick % quality.shadePace === 0);
       if (isDue) dueShades.push(index);
       return isDue;
@@ -331,7 +392,7 @@ export function drawFrame(renderer: RendererContext, world: World) {
   });
   device.queue.writeBuffer(buffers.frame, 0, frameData);
   const prints = writePrints(renderer, world);
-  if (!isBlank) writeCars(device.queue, cars, world, view.position);
+  if (picture) writeCars(device.queue, picture.cars, world, view.position);
 
   const encoder = device.createCommandEncoder();
   const drawChild = (pass: GPURenderPassEncoder, pipeline: GPURenderPipeline) => {
@@ -341,7 +402,8 @@ export function drawFrame(renderer: RendererContext, world: World) {
     pass.drawIndexed(buffers.child.count);
   };
 
-  for (const i of dueShades) {
+  for (const i of picture ? dueShades : []) {
+    const { pipelines, scenery, cars } = picture!;
     const shade = encoder.beginRenderPass({
       label: `Shade ${i}`,
       colorAttachments: [],
@@ -366,13 +428,13 @@ export function drawFrame(renderer: RendererContext, world: World) {
     shade.end();
   }
 
-  if (isLit && (isCut || tick % quality.sidePace === 1 % quality.sidePace)) {
+  if (picture && isLit && (isCut || tick % quality.sidePace === 1 % quality.sidePace)) {
     renderer.bounce.gather(
       encoder,
-      pipelines,
+      picture.pipelines,
       renderer.sideGroups,
       renderer.shadeGroup,
-      scenery,
+      picture.scenery,
       frameData,
       isCut
     );
@@ -391,14 +453,15 @@ export function drawFrame(renderer: RendererContext, world: World) {
   });
   scene.setBindGroup(0, frameGroup);
   scene.setBindGroup(1, renderer.shadeGroup);
-  drawChild(scene, pipelines.solids.child);
-  if (isBlank) {
-    drawGround(scene, pipelines, scenery, sight, view.position, quality);
-  } else {
+  drawChild(scene, pipelines.child);
+  if (picture) {
+    const { pipelines, scenery, cars } = picture;
     drawCars(scene, pipelines.solids.car, cars);
     drawScenery(scene, pipelines, scenery, sight, view.position, quality);
     drawGrass(scene, pipelines, scenery, layGrass(device.queue, scenery, sight, view.position));
     drawFoam(scene, pipelines, scenery, sight, view.position);
+  } else {
+    drawGround(scene, pipelines, renderer, sight, view.position, quality);
   }
   scene.setPipeline(pipelines.sky);
   drawFullscreen(scene);
@@ -429,19 +492,20 @@ export function drawFrame(renderer: RendererContext, world: World) {
   };
   const { glowViews, glowGroups } = targets;
   // There is no shade on white paper
-  if (color > NOTHING) {
-    drawScreen('Nooks', targets.nooks, pipelines.nooks, [frameGroup, targets.nooksGroup]);
+  if (picture && color > NOTHING) {
+    drawScreen('Nooks', targets.nooks, picture.pipelines.nooks, [frameGroup, targets.nooksGroup]);
   }
   drawScreen('Mirror', targets.lit, pipelines.mirror, [frameGroup, targets.mirrorGroup]);
-  if (color > SETTLING) {
+  if (picture && color > SETTLING) {
+    const { brighten, shrink, grow, beams } = picture.pipelines;
     for (const [i, target] of glowViews.entries()) {
-      drawScreen('Shrink', target, i ? pipelines.shrink : pipelines.brighten, [glowGroups[i]!]);
+      drawScreen('Shrink', target, i ? shrink : brighten, [glowGroups[i]!]);
     }
     for (let i = glowViews.length - 2; i >= 0; i--) {
-      drawScreen('Grow', glowViews[i]!, pipelines.grow, [glowGroups[i + 2]!], 'load', (pass) => {
+      drawScreen('Grow', glowViews[i]!, grow, [glowGroups[i + 2]!], 'load', (pass) => {
         // The beams are made from the glow a size down, and go in with the largest
         if (i) return;
-        pass.setPipeline(pipelines.beams);
+        pass.setPipeline(beams);
         pass.setBindGroup(0, frameGroup);
         pass.setBindGroup(1, glowGroups[2]!);
         drawFullscreen(pass);
@@ -449,13 +513,13 @@ export function drawFrame(renderer: RendererContext, world: World) {
     }
   }
   // The brush is only out while the child is being painted
-  if (child > NOTHING && child < 1 - NOTHING) {
-    const { vertices, indices, count } = buffers.strokes;
+  if (picture && child > NOTHING && child < 1 - NOTHING) {
+    const { vertices, indices, count } = picture.strokes;
     const pass = encoder.beginRenderPass({
       label: 'Strokes',
       colorAttachments: [{ view: targets.strokes, loadOp: 'clear', storeOp: 'store' }],
     });
-    pass.setPipeline(pipelines.strokes);
+    pass.setPipeline(picture.pipelines.strokes);
     pass.setBindGroup(0, frameGroup);
     pass.setBindGroup(1, targets.strokesGroup);
     pass.setVertexBuffer(0, vertices);

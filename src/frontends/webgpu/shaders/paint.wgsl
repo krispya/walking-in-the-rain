@@ -15,8 +15,6 @@
 const PAPER = vec3f(0.955, 0.950, 0.935);
 const PENCIL = vec3f(0.050, 0.060, 0.105);
 const WET = vec3f(0.17, 0.25, 0.40);
-// How far off the edge of the picture is, for the paint to have covered everything.
-const EVERYTHING = 4000.0;
 
 struct PaintOut {
   @builtin(position) clip: vec4f,
@@ -159,7 +157,7 @@ fn paintFragment(in: PaintOut) -> @location(0) vec4f {
     let runs = mix(
       0.5 * noise((p.xz + p.y * 0.7) * 0.25) + 0.32 * noise((p.xz - p.y) * 0.88) + 0.18 * noise(p.xz * 3.75),
       0.6 * noise(dir.xy * 9.0) + 0.4 * noise(dir.xy * 31.0), distant);
-    let front = spread * (0.55 + 0.9 * runs) + 0.6 * runs;
+    let front = spread * (RUNNING + 0.9 * runs) + 0.6 * runs;
     let linesReach = pow(EVERYTHING, frame.painting.x) - 1.0;
     let colorReach = pow(EVERYTHING, frame.painting.y) - 1.0;
     sketched = smoothstep(0.0, 0.3, 1.0 - front / max(linesReach, 0.001));

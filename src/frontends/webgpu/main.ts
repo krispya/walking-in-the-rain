@@ -1,9 +1,11 @@
 import wasm from 'tumble.js/tumble.wasm?url';
 import { paintingActions } from '../../painting/actions.ts';
 import { createPhysics } from '../../physics/context.ts';
-import { loadPlace, loadSurvey } from '../../place/load.ts';
+import { loadOpening, loadSurvey, loadWhole, type ReadAsset } from '../../place/load.ts';
+import { createLine, readAsset, readFile, tidyAssets } from '../../stream/assets.ts';
+import { createBreather, finish, workInSpells } from '../../stream/breather.ts';
 import { walkActions } from '../../walk/actions.ts';
-import { createWorld } from '../../world.ts';
+import { fillWorld, openWorld } from '../../world.ts';
 import { attachSound } from '../audio/attach.ts';
 import { keepAwake } from '../awake.ts';
 import { attachControls } from '../controls.ts';
@@ -13,9 +15,8 @@ import { fillScreen } from '../screen.ts';
 import { attachStages } from '../stages.ts';
 import { createGovernor } from './governor.ts';
 import { keepPlaying } from './hot.ts';
-import { readPlaceFile } from './maps.ts';
-import { getStepCost } from './quality.ts';
-import { createRenderer, destroyRenderer } from './renderer.ts';
+import { getStepCost, pickQuality } from './quality.ts';
+import { createRenderer, destroyRenderer, type Sources } from './renderer.ts';
 import { renderFrame } from './schedule.ts';
 import { createStats } from './stats.ts';
 import { FramePacer, ResolutionGovernor, WebGPURenderer } from './traits.ts';
@@ -31,25 +32,45 @@ async function start() {
   const leaveScreen = fillScreen();
   const loading = showLoading(app, 3);
   const { track } = loading;
-  const surveyed = loadSurvey(readPlaceFile);
-  const placed = loadPlace(readPlaceFile, surveyed);
-  const [renderer, physics, place] = await Promise.all([
-    track(createRenderer(canvas, surveyed, placed)),
-    track(createPhysics(wasm)),
-    track(placed),
+  const params = new URLSearchParams(location.search);
+  const quality = pickQuality();
+
+  // Where the walk begins, the child and what holds them up. The rest is sent for when these are here.
+  const survey = loadSurvey((name) => readAsset(`place/${name}`, { priority: 'high' }));
+  const place = loadOpening((name) => readAsset(`place/${name}`), survey);
+  const child = readAsset(`child/${quality.child}`);
+  const engine = readFile(wasm);
+  const line = createLine(Promise.all([place, child, engine]));
+  const read: ReadAsset = (name) => line(`place/${name}`);
+  const breathe = createBreather();
+  const whole = loadWhole(read, place, breathe);
+  const sources: Sources = { survey, place, whole, child, read, breathe };
+
+  // The address can start the walk further along, as in ?at=585 for so many metres, where there is
+  // nothing to stand on yet
+  const at = params.get('at');
+  const [renderer, physics, ground] = await Promise.all([
+    track(createRenderer(canvas, sources, quality)),
+    track(engine.then(createPhysics)),
+    track(at === null ? place : whole),
   ]);
-  const world = createWorld(physics, place);
+  const world = openWorld(physics, ground);
+  if (at !== null) {
+    finish(fillWorld(world, await whole));
+    walkActions(world).goTo(Number(at));
+  }
   loading.remove();
 
-  // The address can start the picture further along, as in ?stage=3, and the walk too, as in
-  // ?at=585 for so many metres.
-  const params = new URLSearchParams(location.search);
-  const { showStage, wait, begin } = paintingActions(world);
-  showStage(Number(params.get('stage') ?? 1) - 1);
-  // The trees are still on their way. The child walks on white paper until they are here.
-  wait();
-  void renderer.grown.then(begin);
-  if (params.has('at')) walkActions(world).goTo(Number(params.get('at')));
+  // It can start the picture further along too, as in ?stage=3
+  paintingActions(world).showStage(Number(params.get('stage') ?? 1) - 1);
+  const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  const filled = whole.then((place) => {
+    if (at === null) return workInSpells(fillWorld(world, place), frame);
+  });
+  void Promise.all([renderer.grown, filled]).then(
+    () => tidyAssets(wasm),
+    (error: unknown) => console.error('The picture stays as it is.', error)
+  );
 
   world.add(WebGPURenderer(renderer), FramePacer(createPacer()));
   const { steps, step } = renderer.quality;
@@ -71,6 +92,7 @@ async function start() {
   const live = {
     world,
     renderer,
+    sources,
     sound,
     engage,
     /** Set when a frame throws during development, until the next save. */
@@ -82,7 +104,7 @@ async function start() {
   // Frame times on screen, for a phone. Nothing is drawn over the view without asking.
   const stats = params.has('stats') ? createStats(world) : undefined;
 
-  function frame(now: number) {
+  function drawNext(now: number) {
     const began = performance.now();
     try {
       if (!live.halted) renderFrame(world, now);
@@ -93,9 +115,9 @@ async function start() {
       live.halted = true;
     }
     stats?.(now, performance.now() - began);
-    frameId = requestAnimationFrame(frame);
+    frameId = requestAnimationFrame(drawNext);
   }
-  let frameId = requestAnimationFrame(frame);
+  let frameId = requestAnimationFrame(drawNext);
 
   void renderer.gpu.device.lost.then(() => {
     cancelAnimationFrame(frameId);

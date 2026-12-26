@@ -9,7 +9,15 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { GOES_ON } from '../src/place/limbs.ts';
-import { HILLS, type Survey } from '../src/place/load.ts';
+import {
+  countApart,
+  findOpening,
+  HILLS,
+  OPENING,
+  type Block,
+  type Survey,
+} from '../src/place/load.ts';
+import { findNearby } from '../src/place/nearby.ts';
 import { writeColumns, type Plan } from './columns.ts';
 
 const raw = new URL('raw/', import.meta.url);
@@ -26,6 +34,7 @@ function save(name: string, plans: Plan[]) {
 
 const survey = JSON.parse(readFileSync(new URL('place/place.json', assets), 'utf8')) as Survey;
 const { columns } = survey.area;
+const nearby = findNearby(survey);
 
 /** One number of every record, turned into something coarser on the way. */
 const field = (words: ArrayLike<number>, stride: number, at: number, coarser = (v: number) => v) =>
@@ -52,16 +61,44 @@ function sortByPlace(blocks: Survey['leaves'], [x, y, z]: number[][]) {
   return (values: number[]) => order.map((i) => values[i]!);
 }
 
+/** Saves the records of the blocks that the walk begins among, and then all the others in a file of their own. */
+function saveApart(name: string, blocks: Block[], isNear: (block: Block) => boolean, plans: Plan[]) {
+  for (const [part, isWanted] of [
+    ['near', isNear],
+    ['far', (block: Block) => !isNear(block)],
+  ] as const) {
+    const order = blocks
+      .filter(isWanted)
+      .flatMap(([, first, count]) => Array.from({ length: count }, (_, i) => first + i));
+    save(
+      `place/${name}-${part}.bin`,
+      plans.map((plan) => ({ ...plan, values: order.map((i) => plan.values[i]!) }))
+    );
+  }
+}
+
 const plain: Plan['guesses'] = [['none'], ['before', 1]];
 
-// ---- The height of the ground, in steps of two millimeters
-save('place/ground.bin', [
-  {
-    values: Array.from(new Uint16Array(read('place/ground.bin')), over(2)),
-    bytes: 2,
-    guesses: [['around', columns]],
-  },
-]);
+// ---- The height of the ground, in steps of two millimeters. What somebody walks on before that is here is
+// a file of its own: a point every few meters, and all of them where the walk begins
+{
+  const heights = Array.from(new Uint16Array(read('place/ground.bin')), over(2));
+  save('place/ground.bin', [{ values: heights, bytes: 2, guesses: [['around', columns]] }]);
+  const { i, j, wide, deep } = findOpening(survey);
+  const [across, down] = [countApart(columns), countApart(survey.area.rows)];
+  const heightAt = (x: number, z: number) =>
+    heights[Math.min(survey.area.rows - 1, z) * columns + Math.min(columns - 1, x)]!;
+  const broad = Array.from({ length: across * down }, (_, k) =>
+    heightAt((k % across) * OPENING.apart, Math.floor(k / across) * OPENING.apart)
+  );
+  const full = Array.from({ length: wide * deep }, (_, k) =>
+    heightAt(i + (k % wide), j + Math.floor(k / wide))
+  );
+  save('place/opening.bin', [
+    { values: broad.map(over(OPENING.coarse)), bytes: 2, guesses: [['around', across]] },
+    { values: full, bytes: 2, guesses: [['around', wide]] },
+  ]);
+}
 
 // ---- The maps: how far inside the edge of each thing, a byte to a point, then how green, how shady and
 // how thick with grass
@@ -130,7 +167,7 @@ save(
   ];
   const sort = sortByPlace(survey.leaves, place);
   const level = (v: number) => Math.round((v * 31) / 255);
-  save('place/leaves.bin', [
+  saveApart('leaves', survey.leaves, nearby.leaves, [
     ...place.map((values): Plan => ({ values: sort(values), bytes: 2, guesses: plain })),
     // Its species, how large, which way it faces, how open to the sky, which tree and how far up it
     ...[
@@ -162,7 +199,7 @@ save(
       for (const [k, end] of to!.entries()) end[i] = from![k]![i]!;
     }
   }
-  save('place/limbs.bin', [
+  saveApart('limbs', survey.limbs, nearby.limbs, [
     ...from!.map((values): Plan => ({ values, bytes: 2, guesses: plain })),
     ...to!.map((values, k): Plan => ({ values, bytes: 2, guesses: [['beside', k], ...plain] })),
     { values: foot!, bytes: 2, guesses: plain },

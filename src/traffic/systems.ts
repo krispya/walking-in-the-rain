@@ -33,7 +33,9 @@ const _rotation = quat.create();
 /** Lets another car onto the street each way every so often, where there is room for it. */
 export const sendCars = system((world) => {
   const { delta } = world.get(Time)!;
-  const { street, wait } = world.get(Traffic)!;
+  const traffic = world.get(Traffic);
+  if (!traffic) return;
+  const { street, wait } = traffic;
   const drives = world.query(R(Drive));
   for (const [lane, heading] of [1, -1].entries()) {
     wait[lane]! -= delta;
@@ -76,8 +78,8 @@ function findCrossing(world: World, street: Street) {
  */
 export const driveCars = system((world) => {
   const { delta } = world.get(Time)!;
-  const { street } = world.get(Traffic)!;
-  if (delta <= 0) return;
+  const street = world.get(Traffic)?.street;
+  if (!street || delta <= 0) return;
   const crossing = findCrossing(world, street);
   // How far each has come down its lane, the first of them first
   const cars = [...world.query(Drive)]

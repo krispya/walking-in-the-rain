@@ -1,8 +1,16 @@
 import type { Vec3 } from 'math';
 import { mulberry32 } from 'math/random';
-import { readColumns, type Column } from '../../place/columns.ts';
-import { endLimbs, type LimbColumns } from '../../place/limbs.ts';
-import { unpack, type Growth, type PlaceMap } from '../../place/load.ts';
+import type { Column } from '../../place/columns.ts';
+import type { LimbColumns } from '../../place/limbs.ts';
+import {
+  joinRecords,
+  unpack,
+  type Block,
+  type PlaceMap,
+  type Trees,
+  type WholePlace,
+} from '../../place/load.ts';
+import { workInSpells, type Breathe } from '../../stream/breather.ts';
 import { gatherMasses, LEAF_WORDS, LEAST_MASS_DABS, MASS_DABS } from './crowns.ts';
 import {
   BLADE_LEVELS,
@@ -40,8 +48,8 @@ import {
   PINNAE,
 } from './meshes/plants.ts';
 import { indexShore } from './meshes/shore.ts';
-import { type buildStructures, sortByBlock } from './meshes/structures.ts';
-import type { Pipelines } from './pipelines.ts';
+import { sortByBlock, type Structures } from './meshes/structures.ts';
+import type { OpeningPipelines, Pipelines } from './pipelines.ts';
 import type { Lawn, Quality } from './quality.ts';
 import { awayFrom, emptyBox, growBox, type Box, type Sight } from './sight.ts';
 import { SHADES } from './sun.ts';
@@ -54,8 +62,6 @@ const LEAF_ROOM = 4;
 const LIMB_ROOM = 0.6;
 /** Room round the head of a palm for its fronds. */
 const FROND_ROOM = 6;
-/** How long the trees may take up at once while they grow, in milliseconds, before a frame gets a turn. */
-const SPELL = 4;
 /** A limb leaves no mark in a shadow if its radius is less than this share of a pixel of it. */
 const TWIG = 0.3;
 /** How many tiles of grass could be in sight. */
@@ -98,23 +104,6 @@ export function createUploads(device: GPUDevice) {
   };
 }
 
-/**
- * Lets a frame be drawn in the middle of a long piece of work. It goes by messages, for timers all but
- * stop in a tab that is out of sight.
- */
-function createBreather() {
-  const { port1, port2 } = new MessageChannel();
-  let began = performance.now();
-  return async () => {
-    if (performance.now() - began < SPELL) return;
-    await new Promise((resolve) => {
-      port1.onmessage = resolve;
-      port2.postMessage(0);
-    });
-    began = performance.now();
-  };
-}
-
 /** Notes the room a block takes up, from the least and the most of each number in its records. */
 function createMeasure(area: PlaceMap['area'], room: number) {
   const least: Vec3 = [Infinity, Infinity, Infinity];
@@ -136,30 +125,21 @@ function createMeasure(area: PlaceMap['area'], room: number) {
   };
 }
 
-/** Reads every column of a file, with a breath after each. */
-async function readAll(file: ArrayBuffer, breathe: () => Promise<void>) {
-  const columns: Column[] = [];
-  for (const column of readColumns(file)) {
-    columns.push(column);
-    await breathe();
-  }
-  return columns;
-}
-
 type Uploads = ReturnType<typeof createUploads>;
 
 /** Lays out the clumps of leaves as LEAF_LAYOUT has them. In step with scripts/pack.ts. */
 async function growLeaves(
   { open }: Uploads,
-  { area, leaves: blocks }: PlaceMap,
-  file: ArrayBuffer,
+  { area }: PlaceMap,
+  { columns, blocks }: Trees['leaves'],
   wood: Wood,
-  breathe: () => Promise<void>
+  breathe: Breathe
 ) {
-  const [x, y, z, kind, size, facingX, facingY, facingZ, bare, tree, up] = (await readAll(
-    file,
-    breathe
-  )) as [Column, ...Column[]] & Record<number, Column>;
+  const [x, y, z, kind, size, facingX, facingY, facingZ, bare, tree, up] = columns as [
+    Column,
+    ...Column[],
+  ] &
+    Record<number, Column>;
   const buffer = open('Leaves', x.length * LEAF_WORDS * 2, GPUBufferUsage.VERTEX);
   const words = new Uint16Array(openBuffer(buffer));
   const facing = (level: number) => Math.round((level * 254) / 31 - 127) & 255;
@@ -193,7 +173,7 @@ async function growLeaves(
     const box = measure.box();
     ranges.push({ box, first, count });
     await breathe();
-    growTwigs(words, first, count, wood);
+    await workInSpells(growTwigs(words, first, count, wood), breathe);
     await breathe();
     const heap = gatherMasses(words, first, count);
     // A block of thin brush has none
@@ -217,9 +197,10 @@ async function growLeaves(
 /** Lays out the wood as LIMB_LAYOUT has it. In step with scripts/pack.ts. */
 async function growLimbs(
   { open }: Uploads,
-  { area, limbs: blocks }: PlaceMap,
+  { area }: PlaceMap,
   [ax, ay, az, bx, by, bz, foot, tip, kind]: LimbColumns,
-  breathe: () => Promise<void>
+  blocks: readonly Block[],
+  breathe: Breathe
 ) {
   const buffer = open('Limbs', ax.length * LIMB_WORDS * 2, GPUBufferUsage.VERTEX);
   const words = new Uint16Array(openBuffer(buffer));
@@ -261,19 +242,24 @@ async function growLimbs(
 export const measureTwigs = ({ sparse, shadeSize }: Quality) =>
   SHADES.map(({ along }) => (Number.isFinite(sparse) ? (along * 2 * TWIG) / shadeSize : 0));
 
-/** Puts everything that stands still on the GPU. */
-export function createScenery(
-  uploads: Uploads,
-  place: PlaceMap,
-  quality: Quality,
-  mesh: ReturnType<typeof buildStructures>
-) {
-  const { upload, uploadMesh } = uploads;
-  const { VERTEX, INDEX, COPY_DST } = GPUBufferUsage;
-  const { area, heights } = place;
+/** The bare ground, a block of it at a time. */
+export type Ground = ReturnType<typeof createGround>;
+
+/** Puts on the GPU how the ground is made up. Its heights are in a map. */
+export function createGround({ upload }: Uploads, place: PlaceMap) {
+  const levels = indexGround(place.area.block);
+  return {
+    blocks: measureGround(place),
+    indices: upload('Ground', levels.indices, GPUBufferUsage.INDEX),
+    levels: levels.ranges,
+  };
+}
+
+/** How much room each block of the ground takes up. */
+export function measureGround({ area, heights }: PlaceMap) {
   const across = Math.ceil(area.columns / area.block);
   const down = Math.ceil(area.rows / area.block);
-  const ground = Array.from({ length: across * down }, (_, block): Range => {
+  return Array.from({ length: across * down }, (_, block): Range => {
     const box = emptyBox();
     const [i0, j0] = [(block % across) * area.block, Math.floor(block / across) * area.block];
     for (let j = j0; j <= Math.min(area.rows - 1, j0 + area.block); j++) {
@@ -283,21 +269,32 @@ export function createScenery(
     }
     return { box, first: block, count: 1 };
   });
-  const levels = indexGround(area.block);
+}
+
+/** Puts everything that stands still on the GPU. */
+export async function createScenery(
+  uploads: Uploads,
+  place: WholePlace,
+  ground: Ground,
+  quality: Quality,
+  mesh: Structures,
+  breathe: Breathe
+) {
+  const { upload, uploadMesh } = uploads;
+  const { VERTEX, INDEX, COPY_DST } = GPUBufferUsage;
+  const { area } = place;
   const limb = indexLimbs();
   const laid = new Int16Array(countTiles(quality.lawns, quality.tile) * 2);
   const structures = sortByBlock(mesh, area);
+  await breathe();
   const moss = sortByBlock({ vertices: mesh.vertices, indices: mesh.creek.moss }, area);
+  await breathe();
   const tufts = quality.tile ** 2;
   const bubbles = bubblesPerRaft(quality.samples);
   const shore = indexShore();
   return {
     place,
-    ground: {
-      blocks: ground,
-      indices: upload('Ground', levels.indices, INDEX),
-      levels: levels.ranges,
-    },
+    ground,
     beyond: uploadMesh('Beyond', buildBeyond(place)),
     moss: {
       blocks: moss.blocks,
@@ -342,16 +339,23 @@ export function createScenery(
     mostLeaves: [quality.leaves, quality.shadeLeaves],
     mostBlades: quality.blades,
     twigs: measureTwigs(quality),
-    /** Grows the trees, a little at a time, for somebody may be walking already. */
-    async plant({ leaves, limbs }: Growth) {
-      const breathe = createBreather();
-      const columns = endLimbs(await readAll(limbs, breathe));
-      const wood = gatherWood(columns);
+    /**
+     * Grows the trees, a little at a time, for somebody may be walking already. Those that were there
+     * before make way for them, so each time it takes all there are.
+     */
+    async plant(parts: Trees[], breathe: Breathe) {
+      const leaves = joinRecords(parts.map((part) => part.leaves));
       await breathe();
-      this.trees = {
+      const limbs = joinRecords(parts.map((part) => part.limbs));
+      const wood = gatherWood(limbs.columns as LimbColumns);
+      await breathe();
+      const trees = {
         ...(await growLeaves(uploads, place, leaves, wood, breathe)),
-        ...(await growLimbs(uploads, place, columns, breathe)),
+        ...(await growLimbs(uploads, place, limbs.columns as LimbColumns, limbs.blocks, breathe)),
       };
+      for (const old of [this.trees?.leafBuffer, this.trees?.massBuffer, this.trees?.limbBuffer])
+        old?.destroy();
+      this.trees = trees;
     },
   };
 }
@@ -517,8 +521,8 @@ export function drawFoam(
 /** The bare ground, which is all there is to see on white paper: it says where the wet falls. */
 export function drawGround(
   pass: GPURenderPassEncoder,
-  pipelines: Pipelines,
-  { ground }: Scenery,
+  pipelines: OpeningPipelines,
+  { ground }: { ground: Ground },
   sight: Sight,
   eye: ArrayLike<number>,
   { sparse, coarse = 1, reach = LEAF_SIGHT }: Extent

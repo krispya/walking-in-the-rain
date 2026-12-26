@@ -1,6 +1,9 @@
 import type { Vec3 } from 'math';
-import { readColumns, type Column } from './columns.ts';
+import { holdBreath, type Breathe } from '../stream/breather.ts';
+import { countColumns, readColumns, type Column } from './columns.ts';
 import { creekProfile, lowerCreek } from './creek.ts';
+import { endLimbs } from './limbs.ts';
+import { findNearby } from './nearby.ts';
 
 /** A range of records in one block of ground: which block, the first record and how many. */
 export type Block = [block: number, first: number, count: number];
@@ -77,9 +80,9 @@ export type Hills = {
 };
 
 /** The ground, the way over it, and where things stand. */
-export type PlaceMap = Awaited<ReturnType<typeof loadPlace>>;
-/** The files of the trees, which scenery.ts makes something of. */
-export type Growth = Awaited<ReturnType<typeof loadGrowth>>;
+export type PlaceMap = ReturnType<typeof layMap>;
+/** The same with all there is on the ground. */
+export type WholePlace = Awaited<ReturnType<typeof loadWhole>>;
 
 /** Turns whole numbers from the files back into metres. In step with packed() in build.py. */
 export function unpack(area: Survey['area'], x: number, y: number, z: number): Vec3 {
@@ -136,14 +139,23 @@ function readModel(file: ArrayBuffer): Model {
 }
 
 /** Lays the columns of a file side by side, as a picture. The numbers in it go up to `most`. */
-function readChart(file: ArrayBuffer, width: number, most = 255): Chart {
-  const columns = [...readColumns(file)];
-  const channels = columns.length;
-  const data = new Uint8Array(columns[0]!.length * channels);
-  for (const [k, column] of columns.entries()) {
+async function readChart(
+  file: ArrayBuffer,
+  width: number,
+  most = 255,
+  breathe = holdBreath
+): Promise<Chart> {
+  const channels = countColumns(file);
+  let data = new Uint8Array(0);
+  let k = 0;
+  for (const column of readColumns(file)) {
+    await breathe();
+    if (!k) data = new Uint8Array(column.length * channels);
     for (let i = 0; i < column.length; i++) data[i * channels + k] = (column[i]! * 255) / most;
+    k++;
+    await breathe();
   }
-  return { width, height: columns[0]!.length / width, channels, data };
+  return { width, height: data.length / channels / width, channels, data };
 }
 
 function readHills(file: ArrayBuffer): Hills {
@@ -163,20 +175,60 @@ export async function loadSurvey(read: ReadAsset) {
   return JSON.parse(new TextDecoder().decode(await read('place.json'))) as Survey;
 }
 
-/** Loads all that it takes to walk. The trees and the colors of the ground come later. */
-export async function loadPlace(read: ReadAsset, surveyed = loadSurvey(read)) {
-  const [survey, groundFile, coverFile, housesFile, hydrantFile] = await Promise.all([
-    surveyed,
-    read('ground.bin'),
-    read('cover.bin'),
-    read('houses.bin'),
-    read('hydrant.bin'),
-  ]);
+/**
+ * All of the ground is in opening.bin, but only so many metres apart, and in steps so many times larger.
+ * Round the first of the walk it is there in full as well, for somebody is on it before the rest of it
+ * has come.
+ */
+export const OPENING = { apart: 4, coarse: 8, ahead: 100, room: 44 };
+
+/** Which of the ground is there in full from the first: the first point across and down, and how many. */
+export function findOpening({ route, area: { west, north, columns, rows } }: Survey) {
+  const { ahead, room } = OPENING;
+  const first = route.slice(0, ahead);
+  const [xs, zs] = [first.map(([x]) => x - west), first.map(([, z]) => z - north)];
+  const [i, j] = [xs, zs].map((v) => Math.max(0, Math.floor(Math.min(...v) - room)));
+  return {
+    i: i!,
+    j: j!,
+    wide: Math.min(columns, Math.ceil(Math.max(...xs) + room)) - i!,
+    deep: Math.min(rows, Math.ceil(Math.max(...zs) + room)) - j!,
+  };
+}
+
+/** Points that are so far apart over so many metres, with one at either end. */
+export const countApart = (long: number) => Math.ceil((long - 1) / OPENING.apart) + 1;
+
+/** In steps of two millimetres from a height of 140 metres, and the game counts from 150. */
+const toHeight = (step: number) => step / 500 - 10;
+
+/** Reads the ground as well as it is known at first. In step with scripts/pack.ts. */
+function readOpening(file: ArrayBuffer, survey: Survey) {
+  const { columns, rows } = survey.area;
+  const [broad, full] = [...readColumns(file)] as [Column, Column];
+  const heights = new Float32Array(columns * rows);
+  const across = countApart(columns);
+  for (let j = 0; j < rows; j++) {
+    const v = Math.min(countApart(rows) - 1.001, j / OPENING.apart);
+    const above = Math.floor(v) * across;
+    for (let i = 0; i < columns; i++) {
+      const u = Math.min(across - 1.001, i / OPENING.apart);
+      const at = above + Math.floor(u);
+      const [s, t] = [u % 1, v % 1];
+      const top = broad[at]! * (1 - s) + broad[at + 1]! * s;
+      const bottom = broad[at + across]! * (1 - s) + broad[at + across + 1]! * s;
+      heights[j * columns + i] = toHeight((top * (1 - t) + bottom * t) * OPENING.coarse);
+    }
+  }
+  const { i, j, wide } = findOpening(survey);
+  for (const [k, step] of full.entries())
+    heights[(j + Math.floor(k / wide)) * columns + i + (k % wide)] = toHeight(step);
+  return heights;
+}
+
+function layMap(survey: Survey, heights: Float32Array<ArrayBuffer>) {
   const { route, area, decks } = survey;
   const { west, north, columns, rows } = area;
-  const [packed] = readColumns(groundFile);
-  // In steps of two millimetres from a height of 140 metres, and the game counts from 150
-  const heights = Float32Array.from(packed!, (h) => h / 500 - 10);
 
   /** The height of the bare ground. */
   function groundHeight(x: number, z: number) {
@@ -213,8 +265,6 @@ export async function loadPlace(read: ReadAsset, surveyed = loadSurvey(read)) {
     return groundHeight(x, z);
   }
 
-  const channel = creekProfile(survey.creek, groundHeight);
-  const creek = lowerCreek(survey, heights, groundHeight, floorHeight);
   const length = route.length - 1;
 
   /** Where the walk is after so many metres. */
@@ -259,18 +309,17 @@ export async function loadPlace(read: ReadAsset, surveyed = loadSurvey(read)) {
 
   return {
     ...survey,
-    channel,
-    creek,
     length,
     heights,
-    /** How far inside the edge of the trail, the asphalt, the concrete and the creek bed it is. */
-    cover: readChart(coverFile, (columns - 1) * 2),
+    /**
+     * How far inside the edge of the trail, the asphalt, the concrete and the creek bed it is. Not there
+     * until the place is whole.
+     */
+    cover: undefined as Chart | undefined,
     /** How green the ground is, how deep in the shade of trees and how thick with grass. Not there until loadGrowth is done. */
     damp: undefined as Chart | undefined,
     /** Not there until then either. */
     hills: undefined as Hills | undefined,
-    houses: readHouses(housesFile, area),
-    hydrant: readModel(hydrantFile),
     groundHeight,
     floorHeight,
     pointAt,
@@ -279,12 +328,129 @@ export async function loadPlace(read: ReadAsset, surveyed = loadSurvey(read)) {
   };
 }
 
-/** Loads what does not show until there is something on the paper. */
-export async function loadGrowth(read: ReadAsset, place: PlaceMap) {
-  const [leaves, limbs, damp, hills] = await Promise.all(
-    ['leaves.bin', 'limbs.bin', 'damp.bin', 'hills.bin'].map(read)
-  );
-  place.damp = readChart(damp!, place.area.columns - 1, 63);
-  place.hills = readHills(hills!);
-  return { leaves: leaves!, limbs: limbs! };
+/** Loads all that it takes to set out on white paper. */
+export async function loadOpening(read: ReadAsset, surveyed = loadSurvey(read)) {
+  const [survey, file] = await Promise.all([surveyed, read('opening.bin')]);
+  return layMap(survey, readOpening(file, survey));
+}
+
+/**
+ * Loads the ground in full and all that is built on it, and makes the place that is there already whole.
+ * The trees and the colors of the ground come later.
+ */
+export async function loadWhole(
+  read: ReadAsset,
+  opened: PlaceMap | Promise<PlaceMap>,
+  breathe = holdBreath
+) {
+  const [place, ...files] = await Promise.all([
+    opened,
+    ...['ground.bin', 'cover.bin', 'houses.bin', 'hydrant.bin'].map(read),
+  ]);
+  const [groundFile, coverFile, housesFile, hydrantFile] = files as [
+    ArrayBuffer,
+    ArrayBuffer,
+    ArrayBuffer,
+    ArrayBuffer,
+  ];
+  const { area, heights, groundHeight, floorHeight } = place;
+  const cover = await readChart(coverFile, (area.columns - 1) * 2, 255, breathe);
+  const houses = readHouses(housesFile, area);
+  const hydrant = readModel(hydrantFile);
+  await breathe();
+  const [packed] = readColumns(groundFile);
+  await breathe();
+  // All at once from here, for somebody may be standing on it
+  for (const [i, step] of packed!.entries()) heights[i] = toHeight(step);
+  const channel = creekProfile(place.creek, groundHeight);
+  const creek = lowerCreek(place, heights, groundHeight, floorHeight);
+  return Object.assign(place, { channel, creek, cover, houses, hydrant });
+}
+
+/** Loads the whole of it at once. */
+export const loadPlace = (read: ReadAsset, surveyed?: Promise<Survey>) =>
+  loadWhole(read, loadOpening(read, surveyed));
+
+/**
+ * Loads what does not show until there is something on the paper: how damp the ground is, with the trees
+ * that the walk begins among, and then the rest of the trees with the hills behind them. Those are only
+ * asked for when the first are here, not to share the line with them.
+ */
+export function loadGrowth(
+  read: ReadAsset,
+  placed: PlaceMap | Promise<PlaceMap>,
+  breathe = holdBreath
+) {
+  const ask = (...names: string[]) => Promise.all([placed, ...names.map(read)]);
+  const first = ask('leaves-near.bin', 'limbs-near.bin', 'damp.bin');
+  const others = first.then(() => ask('leaves-far.bin', 'limbs-far.bin', 'hills.bin'));
+  const loadNear = async () => {
+    const [place, leaves, limbs, file] = await first;
+    const damp = await readChart(file!, place.area.columns - 1, 63, breathe);
+    Object.assign(place, { damp });
+    return { trees: await readTrees(place, 'near', leaves!, limbs!, breathe), damp };
+  };
+  const loadFar = async () => {
+    const [place, leaves, limbs, file] = await others;
+    const hills = readHills(file!);
+    Object.assign(place, { hills });
+    return { trees: await readTrees(place, 'far', leaves!, limbs!, breathe), hills };
+  };
+  return { near: loadNear(), far: loadFar() };
+}
+
+/** Some of the trees: the columns of their leaves and of their wood, and which records are in each block. */
+export type Trees = Awaited<ReturnType<typeof readTrees>>;
+
+async function readTrees(
+  { route, area, leaves, limbs }: PlaceMap,
+  part: 'near' | 'far',
+  leavesFile: ArrayBuffer,
+  limbsFile: ArrayBuffer,
+  breathe: Breathe
+) {
+  const nearby = findNearby({ route, area });
+  const isIn = (isNear: (block: Block) => boolean) => (block: Block) =>
+    isNear(block) === (part === 'near');
+  const read = async (file: ArrayBuffer) => {
+    const columns: Column[] = [];
+    for (const column of readColumns(file)) {
+      columns.push(column);
+      await breathe();
+    }
+    return columns;
+  };
+  return {
+    leaves: { columns: await read(leavesFile), blocks: closeUp(leaves.filter(isIn(nearby.leaves))) },
+    limbs: {
+      columns: endLimbs(await read(limbsFile)) as Column[],
+      blocks: closeUp(limbs.filter(isIn(nearby.limbs))),
+    },
+  };
+}
+
+/** The same blocks with nothing between the records of one and those of the next. */
+function closeUp(blocks: Block[]) {
+  let at = 0;
+  return blocks.map(([block, , count]): Block => [block, (at += count) - count, count]);
+}
+
+type Records = { columns: Column[]; blocks: Block[] };
+
+/** Puts the records of some blocks after those of others. */
+export function joinRecords(parts: Records[]): Records {
+  const [first, ...others] = parts as [Records, ...Records[]];
+  if (!others.length) return first;
+  const columns = first.columns.map((column, k) => {
+    const all = parts.map((part) => part.columns[k]!);
+    const length = all.reduce((sum, part) => sum + part.length, 0);
+    const joined = new (column.constructor as Uint16ArrayConstructor)(length);
+    let at = 0;
+    for (const part of all) {
+      joined.set(part, at);
+      at += part.length;
+    }
+    return joined;
+  });
+  return { columns, blocks: closeUp(parts.flatMap(({ blocks }) => blocks)) };
 }

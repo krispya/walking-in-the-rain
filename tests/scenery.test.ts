@@ -24,6 +24,7 @@ import { buildStructures, sortByBlock } from '../src/frontends/webgpu/meshes/str
 import { createPool } from '../src/frontends/webgpu/pool.ts';
 import { countThicker } from '../src/frontends/webgpu/scenery.ts';
 import { awayFrom, createSight, emptyBox, growBox } from '../src/frontends/webgpu/sight.ts';
+import { finish } from '../src/stream/breather.ts';
 import { readPlace } from './place.ts';
 
 await test('less is drawn the further off it is, and all of it without a limit', () => {
@@ -138,7 +139,7 @@ await test('the ground has no gaps at any size of square, within a block or betw
 
 await test('structures keep every triangle when they are put in blocks', async () => {
   const place = await readPlace();
-  const mesh = buildStructures(place);
+  const mesh = finish(buildStructures(place));
   const sorted = sortByBlock(mesh, place.area);
   const key = (indices: Uint32Array, i: number) => indices.subarray(i, i + 3).join();
   const all = (indices: Uint32Array) =>

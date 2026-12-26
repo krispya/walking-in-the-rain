@@ -1,4 +1,3 @@
-import { Place } from '../../place/traits.ts';
 import { attachControls } from '../controls.ts';
 import type { App } from './main.ts';
 import { createRenderer, destroyRenderer, type RendererContext } from './renderer.ts';
@@ -27,8 +26,7 @@ async function replaceRenderer(live: Live) {
   device.pushErrorScope('validation');
   let next: RendererContext | undefined;
   try {
-    const place = live.app.world.get(Place)!;
-    next = await createRenderer(canvas, place, place, current.gpu, current.quality);
+    next = await createRenderer(canvas, live.app.sources, current.quality, current.gpu);
     await next.grown;
     next.step = current.step;
     if (current.targets)

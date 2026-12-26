@@ -40,7 +40,7 @@ export function indexShore() {
 
 /** Loose gravel on the low shelves, and islands of filamentous growth in the
  * quiet water just below them. A positive height sits on land, a negative one floats. */
-export function seedShore(
+export function* seedShore(
   line: Section[],
   ground: PlaceMap['groundHeight'],
   current: Chart,
@@ -108,6 +108,7 @@ export function seedShore(
   }
 
   for (let i = 0; i < line.length - 1; i++) {
+    yield;
     const a = line[i]!;
     const b = line[i + 1]!;
     const before = line[Math.max(0, i - 3)]!;
@@ -177,5 +178,5 @@ export function seedShore(
       }
     }
   }
-  return { ...shore.build(), mats: gatherMats(patches, line, ground, current, scale) };
+  return { ...shore.build(), mats: yield* gatherMats(patches, line, ground, current, scale) };
 }

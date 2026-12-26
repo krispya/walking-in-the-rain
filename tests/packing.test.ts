@@ -7,12 +7,22 @@ import { vec3 } from 'math';
 import { writeColumns } from '../scripts/columns.ts';
 import { readChild } from '../src/frontends/webgpu/meshes/child.ts';
 import { readColumns } from '../src/place/columns.ts';
-import { endLimbs } from '../src/place/limbs.ts';
-import { loadGrowth } from '../src/place/load.ts';
+import type { LimbColumns } from '../src/place/limbs.ts';
+import { joinRecords, loadGrowth, type PlaceMap } from '../src/place/load.ts';
 import { SPECIES } from '../src/place/species.ts';
 import { readPlace, readPlaceFile } from './place.ts';
 
 const unpack = (file: Uint8Array) => [...readColumns(new Uint8Array(file).buffer)];
+
+/** All the trees, the nearest first. */
+async function readTrees(place: PlaceMap) {
+  const { near, far } = loadGrowth(readPlaceFile, place);
+  const parts = [(await near).trees, (await far).trees];
+  return {
+    leaves: joinRecords(parts.map(({ leaves }) => leaves)),
+    limbs: joinRecords(parts.map(({ limbs }) => limbs)),
+  };
+}
 
 await test('columns come back as they were, whatever they are guessed from', () => {
   let seed = 7;
@@ -42,13 +52,15 @@ await test('columns come back as they were, whatever they are guessed from', () 
 
 await test('the trees have a record for each that the survey counts', async () => {
   const place = await readPlace();
-  const { leaves, limbs } = await loadGrowth(readPlaceFile, place);
-  for (const [file, blocks] of [
+  const { leaves, limbs } = await readTrees(place);
+  for (const [{ columns, blocks }, surveyed] of [
     [leaves, place.leaves],
     [limbs, place.limbs],
   ] as const) {
-    const count = blocks.reduce((sum, [, , n]) => sum + n, 0);
-    for (const column of readColumns(file)) assert.equal(column.length, count);
+    const count = surveyed.reduce((sum, [, , n]) => sum + n, 0);
+    for (const column of columns) assert.equal(column.length, count);
+    const counts = (list: typeof surveyed) => new Map(list.map(([block, , n]) => [block, n]));
+    assert.deepEqual(new Map([...counts(blocks)].sort(([a], [b]) => a - b)), counts(surveyed));
   }
   assert.equal(place.damp!.data.length, place.damp!.width * place.damp!.height * 4);
   assert.ok(place.damp!.data.some((v) => v > 250));
@@ -58,8 +70,8 @@ await test('the trees have a record for each that the survey counts', async () =
 });
 
 await test('wood goes on from where the last length of it ended', async () => {
-  const { limbs } = await loadGrowth(readPlaceFile, await readPlace());
-  const [ax, ay, az, bx, by, bz, foot, tip, kind] = endLimbs(unpack(new Uint8Array(limbs)));
+  const { limbs } = await readTrees(await readPlace());
+  const [ax, ay, az, bx, by, bz, foot, tip, kind] = limbs.columns as LimbColumns;
   let on = 0;
   for (let i = 0; i < kind.length; i++) {
     assert.ok(kind[i]! < SPECIES.length);
@@ -73,8 +85,8 @@ await test('wood goes on from where the last length of it ended', async () => {
 });
 
 await test('no bough has an elbow', async () => {
-  const { limbs } = await loadGrowth(readPlaceFile, await readPlace());
-  const [ax, ay, az, bx, by, bz, , , kind, tree] = endLimbs(unpack(new Uint8Array(limbs)));
+  const { limbs } = await readTrees(await readPlace());
+  const [ax, ay, az, bx, by, bz, , , kind, tree] = limbs.columns as LimbColumns;
   const wayOf = (i: number) => {
     const way = [bx[i]! - ax[i]!, by[i]! - ay[i]!, bz[i]! - az[i]!] as const;
     return way.map((v) => v / Math.hypot(...way)) as [number, number, number];
@@ -108,18 +120,18 @@ await test('either child is whole, and as tall as the other', () => {
   assert.ok(Math.abs(heights[0]! - heights[1]!) < 0.01, `${heights.join(' and ')} m`);
 });
 
-await test('a phone has little to download before it can draw the child on white paper', () => {
+await test('a phone has little to download before the child is there, and before the first lines are', () => {
   const zipped = (names: string[]) =>
     names.reduce((sum, name) => {
       const file = readFileSync(new URL(`../public/assets/${name}`, import.meta.url));
       return sum + (name.endsWith('.bin') || name.endsWith('.json') ? gzipSync(file) : file).length;
     }, 0) / 1024;
   const place = (names: string[]) => names.map((name) => `place/${name}`);
-  const first = zipped([
-    'child/child-light.bin',
-    ...place(['place.json', 'ground.bin', 'cover.bin', 'houses.bin', 'hydrant.bin']),
-  ]);
-  const later = zipped(place(['leaves.bin', 'limbs.bin', 'damp.bin', 'hills.bin', 'tone.webp']));
-  assert.ok(first < 900, `${first.toFixed(0)} KB before the first picture`);
-  assert.ok(later < 2950, `${later.toFixed(0)} KB while the paper is white`);
+  const first = zipped(['child/child-light.bin', ...place(['place.json', 'opening.bin'])]);
+  const ground = place(['ground.bin', 'cover.bin', 'houses.bin', 'hydrant.bin', 'damp.bin']);
+  const lines = zipped([...ground, ...place(['leaves-near.bin', 'limbs-near.bin'])]);
+  const later = zipped(place(['leaves-far.bin', 'limbs-far.bin', 'hills.bin', 'tone.webp']));
+  assert.ok(first < 190, `${first.toFixed(0)} KB before the child is there`);
+  assert.ok(lines < 1450, `${lines.toFixed(0)} KB while the paper is white`);
+  assert.ok(later < 2300, `${later.toFixed(0)} KB while it is drawn`);
 });

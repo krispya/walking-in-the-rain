@@ -4,7 +4,7 @@
     "target": "ESNext",
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "lib": ["ESNext"],
+    "lib": ["DOM", "ESNext"],
     "types": ["node"],
     "esModuleInterop": true,
     "allowSyntheticDefaultImports": true,
@@ -17,5 +17,5 @@
     "noUncheckedSideEffectImports": true,
     "libReplacement": false
   },
-  "include": ["../*.config.ts", "./*.ts"]
+  "include": ["../*.config.ts", "./*.ts", "../src/stream/early.ts"]
 }

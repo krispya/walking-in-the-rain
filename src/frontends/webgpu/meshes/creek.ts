@@ -1,6 +1,6 @@
 import { mulberry32 } from 'math/random';
 import { CREEK_DROP, creekProfile } from '../../../place/creek.ts';
-import type { Chart, PlaceMap } from '../../../place/load.ts';
+import type { Chart, WholePlace } from '../../../place/load.ts';
 import { backwaters, followBank, pool } from './backwaters.ts';
 import type { Builder } from './builder.ts';
 import { seedFoam } from './foam.ts';
@@ -17,7 +17,7 @@ export const mossLayers = (samples: number) => (samples === 1 ? 5 : 10);
  * The survey goes downhill. Give the water two coordinates in metres, along the current and
  * across it. The second is stored as a share of the strip, with the middle at one half.
  */
-export function addCreek(builder: Builder, { creek, channel, groundHeight }: PlaceMap) {
+export function* addCreek(builder: Builder, { creek, channel, groundHeight }: WholePlace) {
   const shapes = mulberry32.create(931);
   const shape = () => mulberry32.sample(shapes);
   const sections = creekProfile(creek, groundHeight);
@@ -31,7 +31,9 @@ export function addCreek(builder: Builder, { creek, channel, groundHeight }: Pla
   for (let i = 0; i < data.length; i += 4) data[i] = data[i + 1] = 128;
   const current = { width, height, channels: 4, data };
 
+  yield;
   const pockets = backwaters(width, height);
+  yield;
   const scale = CURRENT_SCALE / 2;
   for (const hand of [-1, 1]) {
     const bank = sections.map(({ x, along, left, right }) => ({
@@ -40,6 +42,7 @@ export function addCreek(builder: Builder, { creek, channel, groundHeight }: Pla
       bank: hand < 0 ? left : right,
     }));
     followBank(pockets, scale, bank, hand);
+    yield;
   }
   let last: [number, number] | undefined;
   for (const { x, y, z, half, along, tx, tz } of sections) {
@@ -59,6 +62,7 @@ export function addCreek(builder: Builder, { creek, channel, groundHeight }: Pla
   // Rock formations span the old channel. Only foam and greenery follow the receding banks.
   const stones = stoneBeds(channel, groundHeight, CREEK_DROP);
   for (const { x, y, z, along, side, radius, top, depth } of stones) {
+    yield;
     rock(builder, shape, moss, x, y, z, radius, top, depth);
     if (depth <= -0.04 || radius <= 0.14) continue;
     addEddy(current, along, side, radius, top);
@@ -80,13 +84,9 @@ export function addCreek(builder: Builder, { creek, channel, groundHeight }: Pla
       );
     }
   }
-  return {
-    current,
-    pockets,
-    moss: new Uint32Array(moss),
-    foam: seedFoam(sections, stones, pockets, scale),
-    shore: seedShore(sections, groundHeight, current, pockets, CURRENT_SCALE),
-  };
+  const foam = seedFoam(sections, stones, pockets, scale);
+  const shore = yield* seedShore(sections, groundHeight, current, pockets, CURRENT_SCALE);
+  return { current, pockets, moss: new Uint32Array(moss), foam, shore };
 }
 
 /** A water-worn stone with a broad tilted face and an uneven shoulder, rooted in the bed. */

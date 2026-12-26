@@ -20,34 +20,6 @@
     <style>
       @import './src/frontends/styles.css';
     </style>
-    <!-- What the first picture is made of, asked for before there is any code to ask for it -->
-    <link rel="preload" as="fetch" crossorigin href="./assets/place/place.json" />
-    <link rel="preload" as="fetch" fetchpriority="low" crossorigin href="./assets/place/ground.bin" />
-    <link rel="preload" as="fetch" fetchpriority="low" crossorigin href="./assets/place/cover.bin" />
-    <link rel="preload" as="fetch" fetchpriority="low" crossorigin href="./assets/place/houses.bin" />
-    <link
-      rel="preload"
-      as="fetch"
-      fetchpriority="low"
-      crossorigin
-      href="./assets/place/hydrant.bin"
-    />
-    <link
-      rel="preload"
-      as="fetch"
-      fetchpriority="low"
-      crossorigin
-      href="./assets/child/child-light.bin"
-      media="(pointer: coarse) and (hover: none)"
-    />
-    <link
-      rel="preload"
-      as="fetch"
-      fetchpriority="low"
-      crossorigin
-      href="./assets/child/child.bin"
-      media="not all and (pointer: coarse) and (hover: none)"
-    />
   </head>
   <body>
     <!-- Here and not made by the script, which on a slow line takes seconds to come. See loading.ts. -->

@@ -29,6 +29,18 @@ Every push to `main` is tested, built and published to GitHub Pages.
 
 The files in `public/assets` are made by the scripts in `scripts`. After `scripts/place/build.py`, `scripts/place/hills.py`, `scripts/hydrant.py`, `scripts/child.py` or `scripts/child-light.ts`, run `node scripts/pack.ts` to pack what they made for the app.
 
+## How it loads
+
+The walk starts before most of it is here. Each part is asked for when the one before it has come:
+
+1. The child, the shape of the ground in rough and where the walk begins in full, about 0.6 MB with the code. The page asks for these before its script has arrived, and the child sets out on white paper.
+2. The rest of the ground, the houses, the grass and the trees within 80 m of the start, about 1.4 MB. Then the first lines are drawn.
+3. All the other trees and the hills, and last the color of the ground, about 2.2 MB.
+
+The lines spread out from the child as they walk, and are held back to where all the trees have come, so none is seen to appear. The color waits for everything. What there is to work out goes a few milliseconds at a time, with frames in between. The code for this is in `src/stream` and `src/place/nearby.ts`.
+
+A build marks the address of every file with what is in it, and the browser keeps the files under those addresses. Someone who comes back only downloads what has changed, however often a new version is published. If the signal drops, whatever was on its way is asked for again.
+
 ## Where it comes from
 
 - **The map.** Streets, paths and buildings are from [OpenStreetMap](https://www.openstreetmap.org/copyright), © OpenStreetMap contributors, under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). What is derived from it, in `public/assets/place`, is available under the same license.

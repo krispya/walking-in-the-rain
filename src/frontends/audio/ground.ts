@@ -57,12 +57,13 @@ export function createGround(place: PlaceMap) {
   }
 
   /** Metres in from the edge of the trail, the road and the sidewalk. */
-  const insideOf = (x: number, z: number) =>
-    [0, 1, 2].map((channel) => (read(place.cover, channel, x, z) - 0.5) * 8) as [
-      number,
-      number,
-      number,
-    ];
+  const insideOf = (x: number, z: number): [trail: number, road: number, walk: number] => {
+    const { cover } = place;
+    // The walk begins on a trail, and nobody is far along it before the rest is known
+    if (!cover) return [1, -1, -1];
+    const [trail, road, walk] = [0, 1, 2].map((channel) => (read(cover, channel, x, z) - 0.5) * 8);
+    return [trail!, road!, walk!];
+  };
 
   const isOnBridge = (x: number, z: number) =>
     bridges.some(({ points, width }) =>

@@ -1,5 +1,6 @@
 import type { Vec3 } from 'math';
-import type { PlaceMap } from './load.ts';
+import type { Spells } from '../stream/breather.ts';
+import type { PlaceMap, WholePlace } from './load.ts';
 
 /**
  * How far anyone can go to the left and to the right of the walk, in metres, from so many metres along it.
@@ -68,11 +69,12 @@ export function findGrounds(x: number, z: number) {
 /** A square that is well within the limits, next to one that is near or a little past them. */
 const INSIDE = 2;
 /** Marks every square of the ground that is within the limits, or no more than so far past them. */
-export function markWithin({ area, route }: PlaceMap, margin: number) {
+export function* markWithin({ area, route }: PlaceMap, margin: number): Spells<Uint8Array> {
   const { columns, rows, west, north } = area;
   const within = new Uint8Array(columns * rows);
   // The circles overlap so much that every other one will do
   for (let s = 0; s < route.length; s += 2) {
+    if (s % 80 === 0) yield;
     const [x, z] = route[s]!;
     const [[ax, az], [bx, bz]] = [
       route[Math.max(0, s - 1)]!,
@@ -109,7 +111,7 @@ export function markWithin({ area, route }: PlaceMap, margin: number) {
 const MIDSTREAM = 1;
 
 /** Measures how deep the creek is at every corner of the ground, which is less than nothing where it is dry. */
-export function soundCreek({ area, heights, creek }: PlaceMap) {
+export function soundCreek({ area, heights, creek }: WholePlace) {
   const { columns, rows, west, north } = area;
   const depths = new Float32Array(columns * rows).fill(-1);
   const nearest = new Float32Array(columns * rows).fill(Infinity);
@@ -130,7 +132,10 @@ export function soundCreek({ area, heights, creek }: PlaceMap) {
 }
 
 /** Finds the line that the water comes up to, in pieces, each across one triangle of the ground. */
-export function traceShore({ area, heights }: PlaceMap, depths: Float32Array) {
+export function* traceShore(
+  { area, heights }: PlaceMap,
+  depths: Float32Array
+): Spells<[Vec3, Vec3][]> {
   const { columns, rows, west, north } = area;
   const shore: [Vec3, Vec3][] = [];
   const between = (a: number, b: number): Vec3 => {
@@ -148,6 +153,7 @@ export function traceShore({ area, heights }: PlaceMap, depths: Float32Array) {
     ];
   };
   for (let j = 0; j < rows - 1; j++) {
+    if (j % 80 === 0) yield;
     for (let i = 0; i < columns - 1; i++) {
       const a = j * columns + i;
       const [b, c, d] = [a + columns, a + 1, a + columns + 1];
@@ -168,6 +174,9 @@ export function traceShore({ area, heights }: PlaceMap, depths: Float32Array) {
   return shore;
 }
 
+/** Finds a place to make straight for that is nearer to the walk, or nothing where there is no way back. */
+export type WayBack = (x: number, z: number) => [x: number, z: number] | undefined;
+
 /** Metres that the way back keeps from whatever is in the way. Any less and it could slip between two squares. */
 const BERTH = 0.75;
 /** What a metre of the walk still ahead counts for, next to one on the way to it, so as to join it further on. */
@@ -185,13 +194,13 @@ const AROUND = [-1, 0, 1].flatMap((dj) =>
  * Works out how to get back to the walk from anywhere within the limits, round the trees and never through
  * the water or a fence.
  */
-export function createWayBack(
+export function* createWayBack(
   { area, route, decks, floorHeight, groundHeight }: PlaceMap,
   within: Uint8Array,
   depths: Float32Array,
   posts: readonly (readonly [x: number, z: number, radius: number])[],
   walls: readonly (readonly [Readonly<Vec3>, Readonly<Vec3>])[]
-) {
+): Spells<WayBack> {
   const { columns, rows, west, north } = area;
   const isShut = Uint8Array.from(within, (yes, at) => Number(yes < INSIDE || depths[at]! > -0.02));
   const shut = (x: number, z: number, radius: number) => {
@@ -208,7 +217,10 @@ export function createWayBack(
     for (let k = 0; k <= steps; k++)
       shut(a[0] + ((b[0] - a[0]) * k) / steps, a[2] + ((b[2] - a[2]) * k) / steps, radius);
   };
-  for (const [a, b] of walls) shutLine(a, b, BERTH);
+  for (const [i, [a, b]] of walls.entries()) {
+    if (i % 500 === 0) yield;
+    shutLine(a, b, BERTH);
+  }
   // The walk goes over a footbridge, and whoever is down beside it cannot step up onto that
   for (const { kind, points, width } of decks) {
     if (kind !== 'foot') continue;
@@ -225,6 +237,7 @@ export function createWayBack(
     if (floorHeight(x, z) < groundHeight(x, z) + 0.4) queue.push(at);
   }
   for (let next = 0; next < queue.length; next++) {
+    if (next % 20000 === 0) yield;
     const at = queue[next]!;
     for (const { di, dj, far } of AROUND) {
       const beside = at + dj * columns + di;
@@ -263,8 +276,7 @@ export function createWayBack(
     return true;
   };
 
-  /** A place to make straight for that is nearer to the walk, or nothing where there is no way back. */
-  return (x: number, z: number): [x: number, z: number] | undefined => {
+  return (x, z) => {
     const [i, j] = [Math.round(x - west), Math.round(z - north)];
     let at = j * columns + i;
     if (isShut[at]) {
@@ -297,4 +309,3 @@ export function createWayBack(
     return [west + (at % columns), north + Math.floor(at / columns)];
   };
 }
-export type WayBack = ReturnType<typeof createWayBack>;

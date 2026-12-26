@@ -11,6 +11,7 @@ import { CREEK_LAYOUT } from '../src/frontends/webgpu/meshes/reaches.ts';
 import { riffles, stoneBeds } from '../src/frontends/webgpu/meshes/riffles.ts';
 import { markWaterline, seedShore } from '../src/frontends/webgpu/meshes/shore.ts';
 import { CREEK_DROP, creekProfile } from '../src/place/creek.ts';
+import { finish } from '../src/stream/breather.ts';
 import { readPlace } from './place.ts';
 
 await test('lower water exposes the bars but still runs through both bridges', async () => {
@@ -38,7 +39,7 @@ await test('lower water exposes the bars but still runs through both bridges', a
 await test('both banks carry the same downstream distance through every bend', async () => {
   const place = await readPlace();
   const builder = createBuilder();
-  const { current, pockets, moss, foam } = addCreek(builder, place);
+  const { current, pockets, moss, foam } = finish(addCreek(builder, place));
   const { vertices } = builder.build();
   let edge = 0;
   let along = 0;
@@ -112,7 +113,7 @@ await test('gravel fans out over the surveyed bar and floating growth stays in q
   const height = 12 * CURRENT_SCALE;
   const pockets = backwaters(width, height);
   const current = { width, height, channels: 4, data: new Uint8Array(width * height * 4) };
-  const build = () => seedShore(line, bed, current, pockets, CURRENT_SCALE).data;
+  const build = () => finish(seedShore(line, bed, current, pockets, CURRENT_SCALE)).data;
   const data = build();
   const stride = CREEK_LAYOUT.arrayStride / Float32Array.BYTES_PER_ELEMENT;
   let floating = 0;
@@ -152,7 +153,8 @@ await test('floating neighbours share a broad surface until a fast channel separ
   const width = 20 * CURRENT_SCALE;
   const height = 12 * CURRENT_SCALE;
   const current = { width, height, channels: 4, data: new Uint8Array(width * height * 4) };
-  const build = (patches: Patch[]) => gatherMats(patches, line, () => -0.12, current, CURRENT_SCALE);
+  const build = (patches: Patch[]) =>
+    finish(gatherMats(patches, line, () => -0.12, current, CURRENT_SCALE));
   const patch = { along: 9, side: 0, phase: 0, spread: 1 };
   // No common surface for a single tuft or for a pair several metres apart.
   assert.equal(build([patch]).indices.length, 0);

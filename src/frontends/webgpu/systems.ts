@@ -1,6 +1,10 @@
 import { system } from 'koota';
 import { Viewport } from '../../camera/traits.ts';
+import { paintingActions } from '../../painting/actions.ts';
+import { Painting } from '../../painting/traits.ts';
+import { IsPlayer } from '../../player/traits.ts';
 import { runSchedule } from '../../schedule.ts';
+import { Transform } from '../../spatial/traits.ts';
 import { getPixelRatio } from './quality.ts';
 import { drawFrame } from './renderer.ts';
 import { FramePacer, ResolutionGovernor, WebGPURenderer } from './traits.ts';
@@ -42,6 +46,13 @@ export const resizeViewport = system((world, now: number) => {
 export const governResolution = system((world, now: number) => {
   const governor = world.get(ResolutionGovernor);
   if (governor) world.get(WebGPURenderer)!.step = governor.frame(now);
+});
+
+/** Lets the picture go no further than there is something to paint, while the rest is on its way. */
+export const holdPainting = system((world) => {
+  const [x, , z] = world.queryFirst(IsPlayer)!.get(Transform)!.position;
+  const until = world.get(WebGPURenderer)!.paintable(x, z);
+  if (until !== world.get(Painting)!.until) paintingActions(world).hold(until);
 });
 
 /**
