@@ -248,6 +248,15 @@ left, top = int((WEST - survey.PHOTO[0]) / CELL), int((survey.PHOTO[3] - NORTH) 
 rgb, nir = (a[top:top + ROWS, left:left + COLS] for a in (rgb, nir))
 green = (nir[..., 0] - nir[..., 1]) / (nir[..., 0] + nir[..., 1] + 1e-3)
 
+# How thickly grass stands. In March it is green wherever it grows, and what is still brown is bare.
+# Straw, which is yellower than earth, tells nearly as well at the end of May, in a photograph that
+# anybody may use. The weights are a fit to three springs of others, over the open ground by the creek.
+# It lies half a metre to the west of the lidar.
+dry, dry_nir = (np.roll(np.asarray(Image.open(survey.dry_photo(name, bands)).convert("RGB")).astype(np.float32) / 255, 1, 1)
+                [top:top + ROWS, left:left + COLS] for name, bands in (("dry-rgb", "1,2,3"), ("dry-nir", "4,1,2")))
+sward = (5.09 * (dry_nir[..., 0] - dry_nir[..., 1]) / (dry_nir[..., 0] + dry_nir[..., 1] + 1e-3)
+         + 17.44 * (dry[..., 0] - dry[..., 2]) / (dry.sum(-1) + 1e-3) + 2.95 * dry.mean(-1) - 3.28)
+
 # ---- What stands on it
 
 tall = z - ground[row, col]
@@ -1104,7 +1113,7 @@ rims = nd.binary_dilation((canopy > 2) & (wild | park), iterations=3) | nd.binar
 fair = (ceiling < 0.5) & (canopy < 0.5) & (bright > 0.30) & ~solid & ~rims
 
 
-def filled(image):
+def filled(image, fair=fair):
     """Paints over what stands on the ground with the ground round about."""
     out, trust = np.zeros_like(image), np.zeros(fair.shape + (1,), np.float32)
     for sigma, share in ((1.2, 1.0), (5, 0.05), (18, 0.003), (60, 1e-4)):
@@ -1118,10 +1127,13 @@ tone = filled(((rgb - 0.14) / 0.60).clip(0, 1))
 lush = filled(green[..., None])[..., 0]
 lush = ((lush - 0.02) / 0.26).clip(0, 1)
 lush = np.maximum(lush, nd.gaussian_filter(np.maximum(0.9 * drawn(arroyo.LAWNS), 0.6 * drawn(arroyo.YARDS)), 1.5))
+# A photograph sees no grass on a path, nor how it is right beside one
+grows = fair & ~nd.binary_dilation(trail | curb | walk, iterations=2)
+sward = ((filled(sward[..., None], grows)[..., 0] + 0.9) / 1.65).clip(0, 1)
 (RAW / "cover.bin").write_bytes(np.stack([edge(trail, trails), edge(curb, roads), edge(walk, walks), edge(channel)], -1).astype(np.uint8).tobytes())
 # These change slowly, so a point for every metre will do
 halved = lambda image: image.reshape(image.shape[0] // 2, 2, -1, 2).mean((1, 3))
-(RAW / "damp.bin").write_bytes(np.round(np.stack([halved(lush), halved(shaded)], -1) * 255).clip(0, 255).astype(np.uint8).tobytes())
+(RAW / "damp.bin").write_bytes(np.round(np.stack([halved(lush), halved(shaded), halved(sward)], -1) * 255).clip(0, 255).astype(np.uint8).tobytes())
 Image.fromarray(np.round(tone * 255).astype(np.uint8)).save(OUT / "tone.webp", quality=88, method=6)
 
 on_map = lambda line: [(round(float(a), 2), round(-float(b), 2)) for a, b in line]

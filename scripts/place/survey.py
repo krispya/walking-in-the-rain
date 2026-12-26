@@ -3,7 +3,8 @@
 Everything is in metres on a plane round ORIGIN, with x to the east and y to the north.
 
 - Lidar: USGS 3D Elevation Program, Alameda County 2021. Public domain.
-- Photographs: USDA National Agriculture Imagery Program, by way of the USGS. Public domain.
+- Photographs: USDA National Agriculture Imagery Program, by way of the USGS and the Planetary Computer.
+  Public domain.
 - Map: OpenStreetMap contributors, under the Open Database License.
 - Plants: sightings from iNaturalist, used only to tell which kinds grow where.
 """
@@ -23,6 +24,9 @@ import numpy as np
 CACHE = Path(__file__).resolve().parents[2] / "node_modules/.cache/place"
 LIDAR = "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_AlamedaCo_3_2021/"
 PHOTOS = "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage?"
+# May 29, 2016: what grass there was had gone to straw, and the bare ground shows best between it
+DRY_PHOTO = "https://planetarycomputer.microsoft.com/api/data/v1/item/bbox/{}/{}x{}.png?"
+DRY_FLIGHT = "ca_m_3712118_se_10_.6_20160529_20161004"
 MAP = "https://api.openstreetmap.org/api/0.6/map?bbox=-121.780,37.667,-121.761,37.678"
 PLANTS = "https://api.inaturalist.org/v1/observations?"
 
@@ -44,6 +48,14 @@ X0, Y0 = mercator(*ORIGIN)
 def local(lat, lon):
     x, y = mercator(lat, lon)
     return (x - X0) * SCALE, (y - Y0) * SCALE
+
+
+def lon_at(x):
+    return math.degrees((X0 + x) / RADIUS)
+
+
+def lat_at(y):
+    return math.degrees(2 * math.atan(math.exp((Y0 + y) / RADIUS)) - math.pi / 2)
 
 
 def get(url):
@@ -108,6 +120,15 @@ def photo(name, bands):
         bboxSR=3857, imageSR=3857, size=f"{(east - west) * 2},{(north - south) * 2}", f="image",
         interpolation="RSP_CubicConvolution", bandIds=bands, format="png")
     return cached(f"{name}.png", lambda: get(PHOTOS + urlencode(query)))
+
+
+def dry_photo(name, bands):
+    """The same from a day at the end of spring, for the grass."""
+    west, east, south, north = PHOTO
+    corners = [f(v / SCALE) for v, f in ((west, lon_at), (south, lat_at), (east, lon_at), (north, lat_at))]
+    url = DRY_PHOTO.format(",".join(map(str, corners)), (east - west) * 2, (north - south) * 2)
+    query = dict(collection="naip", item=DRY_FLIGHT, assets="image", asset_bidx=f"image|{bands}")
+    return cached(f"{name}.png", lambda: get(url + urlencode(query)))
 
 
 def ways():

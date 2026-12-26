@@ -258,7 +258,7 @@ export async function loadPlace(read: ReadAsset, surveyed = loadSurvey(read)) {
     heights,
     /** How far inside the edge of the trail, the asphalt, the concrete and the creek bed it is. */
     cover: readChart(coverFile, (columns - 1) * 2),
-    /** How green the ground is, and how deep in the shade of trees. Not there until loadGrowth is done. */
+    /** How green the ground is, how deep in the shade of trees and how thick with grass. Not there until loadGrowth is done. */
     damp: undefined as Chart | undefined,
     /** Not there until then either. */
     hills: undefined as Hills | undefined,

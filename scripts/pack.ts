@@ -62,7 +62,8 @@ save('place/ground.bin', [
   },
 ]);
 
-// ---- The maps: how far inside the edge of each thing, a byte to a point, then how green and how shady
+// ---- The maps: how far inside the edge of each thing, a byte to a point, then how green, how shady and
+// how thick with grass
 const cover = new Uint8Array(read('place/cover.bin'));
 const wide = (columns - 1) * 2;
 save(
@@ -80,9 +81,14 @@ save(
 const damp = new Uint8Array(read('place/damp.bin'));
 save(
   'place/damp.bin',
-  [0, 1].map((k) => ({
-    // From 0 to 63, which the most of either still has to fit in
-    values: field(damp, 2, k, (v) => Math.min(63, Math.round(v / 4))),
+  [0, 1, 2, 3].map((k) => ({
+    // From 0 to 63, which the most of any still has to fit in, and the grass in fewer steps, as no two
+    // blades of it are alike. Textures hold two bytes to a point or four, but not three, so there is
+    // nothing in the last.
+    values: field(damp, 3, k % 3, (v) => {
+      if (k === 3) return 0;
+      return k === 2 ? Math.round(v / 17) * 4 : Math.min(63, Math.round(v / 4));
+    }),
     bytes: 1,
     guesses: [['around', columns - 1]],
   }))

@@ -93,8 +93,11 @@ fn meadow(p: vec2f, lush: f32, tone: vec3f, rough: f32) -> vec3f {
   return color * mix(vec3f(1.0), tone / max(luminance(tone), 0.05), 0.22) * mix(0.8, 1.15, luminance(tone));
 }
 
-/** Leaves the wind has already brought down, in the colors of the trees over them. */
-fn fallen(p: vec2f, amount: f32, footprint: f32) -> vec4f {
+/**
+ * Leaves the wind has already brought down, in the colors of the trees over them, and last year's stalks
+ * of grass, lying flat. Leaves and stalks are how likely each is to lie on a hand's breadth of ground.
+ */
+fn fallen(p: vec2f, leaves: f32, stalks: f32, footprint: f32) -> vec4f {
   var out = vec4f(0.0);
   for (var i = 0; i < 2; i++) {
     let wide = 0.16 + 0.09 * f32(i);
@@ -102,13 +105,16 @@ fn fallen(p: vec2f, amount: f32, footprint: f32) -> vec4f {
     let q = p / wide + f32(i) * 7.3;
     let cell = vec2i(floor(q));
     let seed = hashCell(cell.x, cell.y);
-    if (seed > amount) { continue; }
+    let isStalk = seed > 1.0 - stalks;
+    if (seed > leaves && !isStalk) { continue; }
     let turn = hashCell(cell.x + 31, cell.y) * TAU;
-    let o = fract(q) - 0.5 - (vec2f(hashCell(cell.x, cell.y + 57), hashCell(cell.x + 77, cell.y)) - 0.5) * 0.4;
+    let o = fract(q) - 0.5 - (vec2f(hashCell(cell.x, cell.y + 57), hashCell(cell.x + 77, cell.y)) - 0.5) * select(0.4, 0.1, isStalk);
     let along = vec2f(cos(turn) * o.x + sin(turn) * o.y, cos(turn) * o.y - sin(turn) * o.x);
     let leaf = length(along * vec2f(1.0, 1.9 + abs(along.x) * 2.0));
-    let cover = (1.0 - smoothstep(0.24, 0.30, leaf)) * saturate(1.6 - footprint / wide * 3.0);
-    let color = mix(srgb(0.86, 0.60, 0.16), srgb(0.62, 0.32, 0.13), hashCell(cell.x + 5, cell.y + 9));
+    // A stalk is thin, and thinner to one end
+    let stalk = max(abs(along.y) * 0.16 / 0.018 + along.x * 0.12, abs(along.x) * 0.60);
+    let cover = (1.0 - smoothstep(0.24, 0.30, select(leaf, stalk, isStalk))) * saturate(select(1.6, 1.3, isStalk) - footprint / wide * select(3.0, 14.0, isStalk));
+    let color = select(mix(srgb(0.86, 0.60, 0.16), srgb(0.62, 0.32, 0.13), hashCell(cell.x + 5, cell.y + 9)), srgb(0.72, 0.61, 0.42), isStalk);
     out = mix(out, vec4f(color * (0.7 + 0.5 * hashCell(cell.x + 19, cell.y)), 1.0), cover);
   }
   return out;
@@ -117,9 +123,11 @@ fn fallen(p: vec2f, amount: f32, footprint: f32) -> vec4f {
 fn layGround(p: vec3f, n: vec3f, away: f32, footprint: f32) -> Ground {
   let uv = mapUv(p.xz);
   let cover = fromEdge(textureSampleLevel(covers, smoothly, uv, 0.0));
-  let damp = textureSampleLevel(damps, smoothly, uv, 0.0).rg;
-  let broad = cloudy(p.xz * 0.16);
-  let mid = cloudy(p.xz * 1.3 + 57.0);
+  let damp = textureSampleLevel(damps, smoothly, uv, 0.0).rgb;
+  let broadly = octaves(p.xz * BROAD);
+  let middling = octaves(p.xz * MID + 57.0);
+  let broad = dot(broadly, OCTAVES);
+  let mid = dot(middling, OCTAVES);
   let fine = noise(p.xz * 17.0);
   let rough = 0.55 * mid + 0.45 * mix(fine, 0.5, saturate(footprint * 12.0));
   var out: Ground;
@@ -131,11 +139,15 @@ fn layGround(p: vec3f, n: vec3f, away: f32, footprint: f32) -> Ground {
   let road = smoothstep(-0.03, 0.03, cover.y);
   var color = vec3f(0.0);
   var id = 0.7;
+  var bare = 0.0;
   if (max(trail, max(slab, road)) < 1.0) {
-    // Grass, and under the trees bare earth and last year's leaves
+    // Grass, and earth wherever it is thin, darker under the trees with last year's leaves
     let tone = pow(textureSampleLevel(tones, smoothly, uv, 0.0).rgb, vec3f(2.2));
     color = meadow(p.xz, damp.r, tone, rough);
-    color = mix(color, mix(srgb(0.33, 0.25, 0.17), srgb(0.50, 0.38, 0.23), rough), smoothstep(0.25, 0.9, shade + (mid - 0.5) * 0.7) * (1.0 - 0.6 * smoothstep(0.5, 0.8, damp.r)));
+    bare = 1.0 - smoothstep(0.12, 0.62, swardAt(vec3f(broadly.xz, middling.y), cover.x, damp) + (rough - 0.5) * 0.35);
+    let shaded = smoothstep(0.25, 0.9, shade + (mid - 0.5) * 0.7) * (1.0 - 0.6 * smoothstep(0.5, 0.8, damp.r));
+    let earth = mix(srgb(0.33, 0.25, 0.17), srgb(0.50, 0.38, 0.23), rough) * mix(vec3f(1.62, 1.66, 1.95), vec3f(1.0), shaded);
+    color = mix(color, earth, max(bare, shaded));
   }
 
   // The creek bed is bars of tan gravel, with silt between them and a few larger cobbles
@@ -187,7 +199,7 @@ fn layGround(p: vec3f, n: vec3f, away: f32, footprint: f32) -> Ground {
   id = mix(id, 1.1, curb);
 
   let made = max(trail, max(slab, road));
-  let leaves = fallen(p.xz, saturate(shade * 0.55 + 0.03) * mix(1.0, 0.55, water) * (1.0 - bed), footprint);
+  let leaves = fallen(p.xz, saturate(shade * 0.55 + 0.03 + 0.10 * bare) * mix(1.0, 0.55, water) * (1.0 - bed), 0.8 * bare * mid * (1.0 - max(made, bed)), footprint);
   color = mix(color, leaves.rgb, leaves.a * 0.92);
   id = mix(id, id + 0.5, leaves.a * made);
 

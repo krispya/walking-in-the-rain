@@ -34,7 +34,7 @@ export function createMaps(device: GPUDevice, { area, heights, cover }: PlaceMap
   fill(ground, heights, 4);
   const covers = map('Cover', 'rgba8unorm', [cover.width, cover.height]);
   fill(covers, cover.data, cover.channels);
-  const damps = map('Damp', 'rg8unorm', [area.columns - 1, area.rows - 1]);
+  const damps = map('Damp', 'rgba8unorm', [area.columns - 1, area.rows - 1]);
   // An image is drawn into its texture, not copied
   const tones = map('Tone', 'rgba8unorm', [cover.width, cover.height], RENDER_ATTACHMENT);
   const skyline = map('Skyline', 'r32float', [HILLS.columns, 1]);

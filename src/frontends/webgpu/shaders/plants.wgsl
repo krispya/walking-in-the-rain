@@ -514,21 +514,27 @@ fn standAt(root: vec2f, seed: f32, oat: f32) -> Stand {
   var out: Stand;
   let uv = mapUv(root);
   let cover = fromEdge(textureSampleLevel(covers, smoothly, uv, 0.0));
-  let damp = textureSampleLevel(damps, smoothly, uv, 0.0).rg;
-  let patches = cloudy(root * 0.21 + 3.0);
+  let damp = textureSampleLevel(damps, smoothly, uv, 0.0).rgb;
   let paved = max(cover.y, cover.z);
   let inside = max(cover.x, paved);
   let bed = cover.w;
-  out.lawn = smoothstep(0.45, 0.62, damp.r);
-  out.dry = 1.0 - smoothstep(0.30, 0.62, damp.r + (patches - 0.5) * 0.3);
-  out.shade = damp.g;
-  out.room = -inside;
   if (inside > 0.02 - 0.3 * seed || paved > -0.05) { return out; }
   if (bed > -0.4 + seed || seed < 0.75 * damp.g - 0.12) { return out; }
 
-  let near = smoothstep(-1.5, 0.05, inside);
-  var tall = mix(0.24, 0.72, smoothstep(0.30, 0.72, patches)) * mix(0.65, 1.25, seed) * mix(1.0, 0.42, near);
-  tall = mix(tall * mix(1.0, 1.22, oat), 0.075, out.lawn);
+  // Where it is thin there are fewer blades and shorter ones, down to a weed here and there
+  let patches = patchesAt(root);
+  let sward = swardAt(patches, cover.x, damp);
+  if (fract(seed * 61.7) > smoothstep(0.03, 0.45, sward)) { return out; }
+  let stands = smoothstep(0.5, 0.95, sward);
+  out.lawn = smoothstep(0.45, 0.62, damp.r);
+  // The first rain brings up new grass soonest where the old does not stand over it
+  out.dry = (1.0 - smoothstep(0.30, 0.62, damp.r + (patches.x - 0.5) * 0.17)) * mix(0.55, 1.0, smoothstep(0.1, 0.5, sward));
+  out.shade = damp.g;
+  out.room = -inside;
+  // Up to the knee where it is thick, and in some places to the waist
+  let most = mix(0.40, 0.76, smoothstep(0.28, 0.66, patches.x));
+  var tall = mix(mix(0.07, 0.26, smoothstep(0.05, 0.55, sward)), most, stands) * mix(0.65, 1.25, seed);
+  tall = mix(tall * mix(1.0, 1.28, oat * stands), 0.075, out.lawn);
   // Short on the edge of the bank, where the water shows over it
   tall *= mix(1.0, 0.4, smoothstep(-3.9, -1.0, bed));
   // and mown along a street

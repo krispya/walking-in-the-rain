@@ -40,7 +40,7 @@ struct Frame {
 @group(0) @binding(1) var heights: texture_2d<f32>;
 // How far inside the edge of the trail, the asphalt, the concrete and the creek bed each point is
 @group(0) @binding(2) var covers: texture_2d<f32>;
-// How green the ground is, and how deep in the shade of trees
+// How green the ground is, how deep in the shade of trees, and how thick with grass
 @group(0) @binding(3) var damps: texture_2d<f32>;
 // The color of the ground from the air
 @group(0) @binding(4) var tones: texture_2d<f32>;
@@ -98,7 +98,14 @@ fn noise3(p: vec3f) -> f32 {
 
 /** Three octaves of it. */
 fn cloudy(p: vec2f) -> f32 {
-  return noise(p) * 0.57 + noise(p * 2.13 + 17.0) * 0.29 + noise(p * 4.37 + 41.0) * 0.14;
+  return dot(octaves(p), OCTAVES);
+}
+
+const OCTAVES = vec3f(0.57, 0.29, 0.14);
+
+/** The same, before they are added up, for what goes by one of them alone. */
+fn octaves(p: vec2f) -> vec3f {
+  return vec3f(noise(p), noise(p * 2.13 + 17.0), noise(p * 4.37 + 41.0));
 }
 
 /** Where a point of the ground is on the maps of the place. */
@@ -129,6 +136,29 @@ fn floorAt(p: vec2f) -> f32 {
 fn fromEdge(v: vec4f) -> vec4f {
   return (v - 0.5) * 8.0;
 }
+
+/**
+ * How thickly grass stands, from trodden earth at 0 to a stand of oats at 1. The large patches are the
+ * real ones, seen from the air, and the small ones are made up, of patchesAt. Inside is how far in from
+ * the edge of a path this is, in metres.
+ */
+fn swardAt(patches: vec3f, inside: f32, damp: vec3f) -> f32 {
+  let own = damp.b * 0.75 + 0.24 + dot(patches - 0.5, vec3f(0.8, 0.9, 0.5)) - 0.2 * damp.g;
+  // Feet and wheels keep the ground along a path bare, further out in some places than in others
+  let wide = patches.x * 0.75 + patches.y * 0.25;
+  let verge = smoothstep(-0.4 - 4.0 * wide * wide, 0.1, inside);
+  // and somebody waters a lawn
+  return mix(saturate(own - verge * 0.95), 1.0, smoothstep(0.45, 0.62, damp.r));
+}
+
+/** Patches of six metres, of a step or two, and of a tuft. layGround takes them out of noise it has. */
+fn patchesAt(p: vec2f) -> vec3f {
+  return vec3f(noise(p * BROAD), noise(p * BROAD * 4.37 + 41.0), noise((p * MID + 57.0) * 2.13 + 17.0));
+}
+
+/** How fine the noise is that lays the ground. */
+const BROAD = 0.16;
+const MID = 1.3;
 
 /** Turns a point round the y axis. */
 fn spun(p: vec3f, angle: f32) -> vec3f {

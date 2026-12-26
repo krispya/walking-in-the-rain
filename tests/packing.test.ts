@@ -47,7 +47,7 @@ await test('the trees have a record for each that the survey counts', async () =
     const count = blocks.reduce((sum, [, , n]) => sum + n, 0);
     for (const column of readColumns(file)) assert.equal(column.length, count);
   }
-  assert.equal(place.damp!.data.length, place.damp!.width * place.damp!.height * 2);
+  assert.equal(place.damp!.data.length, place.damp!.width * place.damp!.height * 4);
   assert.ok(place.damp!.data.some((v) => v > 250));
   const { skyline, picture } = place.hills!;
   assert.equal(skyline.length, picture.width);
