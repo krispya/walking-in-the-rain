@@ -16,6 +16,8 @@ const SHORE_HEIGHT = 1.5;
 const UNDER_BRIDGE = 8;
 /** Half as wide and half as high as a hydrant. */
 const HYDRANT: Vec3 = [0.12, 0.38, 0.12];
+/** The same for the trunk of a palm. */
+const PALM = 0.36;
 
 /** Gathers triangles that stop a body from either side. */
 function createSolid() {
@@ -128,7 +130,8 @@ export const placeActions = createActions((world) => ({
       );
     }
     // Some lean over the path, and what the lidar took for the middle of the tree is in the way
-    const trunks = place.trunks.filter(
+    const palms = place.palms.map(([x, , z]): [number, number, number] => [x, z, PALM]);
+    const trunks = [...place.trunks, ...palms].filter(
       ([x, z, radius]) => isNear(x, z) && place.nearest(x, z).across >= 1.2 + radius
     );
     for (const [x, z, radius] of trunks) {

@@ -6,8 +6,8 @@ import { SPECIES } from '../../place/species.ts';
  * between them, and whatever is behind it costs nothing to paint.
  */
 
-/** Numbers in a record, two bytes to a number, for a clump of leaves and for a mass alike. */
-const WORDS = 8;
+/** Numbers in a record of LEAF_LAYOUT, two bytes to a number, for a clump of leaves and for a mass alike. */
+export const LEAF_WORDS = 10;
 /** Steps to a metre along the ground and up, as they are packed. See packed() in build.py. */
 const GROUND_STEPS = 64;
 const HEIGHT_STEPS = 256;
@@ -30,7 +30,7 @@ export function gatherMasses(words: Uint16Array, first: number, count: number) {
   type Cube = { n: number; x: number; y: number; z: number; members: number[] };
   const cubes = new Map<number, Cube>();
   for (let i = first; i < first + count; i++) {
-    const at = i * WORDS;
+    const at = i * LEAF_WORDS;
     if ((words[at + 3]! & 255) === WEEDS) continue;
     const cell = (k: number, steps: number) => Math.floor(words[at + k]! / (CUBE * steps));
     // Only the leaves of one tree go together, for each has a color of its own
@@ -47,7 +47,7 @@ export function gatherMasses(words: Uint16Array, first: number, count: number) {
     cube.members.push(at);
   }
   const kept = [...cubes.values()].filter(({ n }) => n >= FEWEST);
-  const out = new Uint16Array(kept.length * WORDS);
+  const out = new Uint16Array(kept.length * LEAF_WORDS);
   const signed = (byte: number) => (byte << 24) >> 24;
   for (const [i, { n, x, y, z, members }] of kept.entries()) {
     const [mx, my, mz] = [x / n, y / n, z / n];
@@ -67,7 +67,7 @@ export function gatherMasses(words: Uint16Array, first: number, count: number) {
     const spread = Math.sqrt(sums[0]! / n);
     const mean = (k: number) => Math.round(sums[k]! / n);
     const radius = Math.min(WITHIN * spread, COVERED * Math.sqrt(sums[6]!));
-    const to = i * WORDS;
+    const to = i * LEAF_WORDS;
     out[to] = mx;
     out[to + 1] = my;
     out[to + 2] = mz;

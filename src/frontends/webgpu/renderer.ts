@@ -8,7 +8,7 @@ import { loadGrowth, type PlaceMap, type Survey } from '../../place/load.ts';
 import { Time } from '../../time/traits.ts';
 import { createBounce, type Bounce } from './bounce.ts';
 import { createCars, drawCars, writeCars, type Cars } from './cars.ts';
-import { FRAME_FLOATS, SUN_VIEWS, writeFrame } from './frame.ts';
+import { CHILD, FRAME_FLOATS, SUN_VIEWS, writeFrame } from './frame.ts';
 import { createGpu, drawFullscreen, type Gpu } from './gpu.ts';
 import { createMaps, loadTone, readAsset, readPlaceFile } from './maps.ts';
 import { readChild } from './meshes/child.ts';
@@ -358,7 +358,7 @@ export function drawFrame(renderer: RendererContext, world: World) {
     if (!i) drawChild(shade, pipelines.shades[i]!.child);
     drawCars(shade, pipelines.shades[i]!.car, cars);
     const sight = createSight(frameData.subarray(at, at + 16));
-    drawScenery(shade, pipelines, scenery, sight, view.position, {
+    drawScenery(shade, pipelines, scenery, sight, frameData.subarray(CHILD, CHILD + 3), {
       shade: i,
       sparse: quality.sparse,
       coarse: quality.coarse,

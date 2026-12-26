@@ -3,7 +3,14 @@ import type { Survey } from '../../../place/load.ts';
 import { CAR_LENGTH, CAR_WIDTH } from '../../../traffic/config.ts';
 import { RAINED, STANDING } from '../frame.ts';
 import { faceAround, LEAST_MASS_DABS, MASS_DABS } from '../crowns.ts';
-import { FAR_SHADE_SHARE, LAST_BLADE, LEAST_LEAF_DABS } from '../detail.ts';
+import {
+  FAR_SHADE_SHARE,
+  LAST_BLADE,
+  LEAST_LEAF_DABS,
+  SHOOT_SIGHT,
+  SHOOTS,
+  twigSight,
+} from '../detail.ts';
 import { kindConstants } from '../meshes/builder.ts';
 import { CURRENT_SCALE, mossLayers } from '../meshes/creek.ts';
 import { LEAFLET_ORDER, LIMB_SIDES, PINNAE } from '../meshes/plants.ts';
@@ -38,7 +45,7 @@ export type Shaders = ReturnType<typeof writeShaders>;
 /** Tells the shaders all that is known about the place and the tier before they are compiled. */
 export function writeShaders(
   { area, decks }: Survey,
-  { samples, shadeSize, leaves, shadeLeaves, blades, tile, steps }: Quality,
+  { samples, shadeSize, leaves, shadeLeaves, blades, tile, steps, sparse }: Quality,
   /** The radius of a limb too thin to leave a mark on each of the shadow maps. */
   twigs: readonly number[]
 ) {
@@ -80,6 +87,9 @@ export function writeShaders(
     `const PINNAE: u32 = ${PINNAE}u;`,
     `const LIMB_SIDES: u32 = ${LIMB_SIDES}u;`,
     `const SHADE_LEAVES: u32 = ${shadeLeaves}u;`,
+    `const SHOOTS: u32 = ${SHOOTS}u;`,
+    `const SHOOT_SIGHT: f32 = ${SHOOT_SIGHT};`,
+    `const TWIG_SIGHT: f32 = ${twigSight(sparse).toFixed(1)};`,
     `const LEAST_LEAF_DABS: f32 = ${LEAST_LEAF_DABS}.0;`,
     `const FAR_SHADE_SHARE: f32 = ${FAR_SHADE_SHARE};`,
     `const MASS_DABS: u32 = ${MASS_DABS}u;`,
@@ -124,6 +134,8 @@ export function writeShaders(
       // Samples along each side of a dab, and how much of the pencil shows through the dry paint
       `const DABS = ${isLight ? 2 : 3};`,
       `const PENCIL_LEFT = ${isLight ? '0.0' : '0.1'};`,
+      // Half a step of the colors that it is kept in
+      `const GRAIN: f32 = ${isLight ? '0.00049' : '0.0'};`,
       paintPass,
     ].join('\n'),
     rain: [shared, `const BURST_SIDE: u32 = ${BURST_SIDE}u;`, rainPass].join('\n'),

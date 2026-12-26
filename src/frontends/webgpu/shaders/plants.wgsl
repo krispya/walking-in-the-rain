@@ -74,10 +74,8 @@ fn foliage(kind: u32) -> Foliage {
     case 18u: { return Foliage(srgb(0.27, 0.35, 0.25), srgb(0.46, 0.50, 0.32), 0.44, 0.16, 0.95, 0.0, 0.06); }
     // Elm: small leaves, half of them turned
     case 19u: { return Foliage(srgb(0.46, 0.48, 0.18), srgb(0.72, 0.65, 0.21), 0.27, 0.54, 0.30, 0.1, 0.12); }
-    // Fan palm
-    case 20u: { return Foliage(srgb(0.24, 0.35, 0.16), srgb(0.44, 0.50, 0.23), 0.85, 0.15, 0.30, 0.0, 0.0); }
     // Mustard, hemlock and thistle, dead since the summer: stalks that stand up
-    case 21u: { return Foliage(srgb(0.47, 0.37, 0.25), srgb(0.66, 0.55, 0.37), 0.74, 0.08, -2.2, 0.0, 0.10); }
+    case 21u: { return Foliage(srgb(0.47, 0.37, 0.25), srgb(0.66, 0.55, 0.37), 0.72, TASSEL, -1.7, 0.0, 0.10); }
     default: { return Foliage(srgb(0.20, 0.33, 0.17), srgb(0.33, 0.43, 0.20), 0.21, 0.62, 0.00, 0.0, 0.0); }
   }
 }
@@ -85,6 +83,11 @@ fn foliage(kind: u32) -> Foliage {
 /** The four corners of a leaf from the numbers 0 to 3: its foot, either side, and its tip. */
 fn leafCorner(corner: u32) -> vec2f {
   return array<vec2f, 4>(vec2f(0.0, 0.0), vec2f(0.46, 0.5), vec2f(0.46, -0.5), vec2f(1.0, 0.0))[corner];
+}
+
+/** How long and wide a dab is. A plain one is a stroke of the brush, or trees would have the corners of a box. */
+fn strokeOf() -> vec2f {
+  return select(vec2f(1.0, 0.9), vec2f(1.15, 0.56), DAB && VIEW == 0u);
 }
 
 /** Nothing grows between the eye and the child, or right in front of the eye. */
@@ -126,9 +129,16 @@ fn clearOfLimb(a: vec3f, b: vec3f) -> f32 {
 
 // How much of each thing is drawn at a distance, in step with detail.ts.
 
-/** How far off something is taken to be, when choosing how much of it to draw. */
+/**
+ * How far off something is taken to be, when choosing how much of it to draw. For its shadow that is
+ * from the child, for one that changed as the camera went round would be seen to.
+ */
 fn awayFrom(p: vec3f) -> f32 {
-  return distance(p, frame.camera.xyz) * frame.detail.x;
+  return distance(p, whoLooks()) * frame.detail.x;
+}
+
+fn whoLooks() -> vec3f {
+  return select(frame.camera.xyz, frame.child.xyz, VIEW > 0u);
 }
 
 /** How many clumps of leaves are left, of all there are. */
@@ -148,12 +158,48 @@ fn finestLimb(away: f32) -> f32 {
 // Whether each is a plain dab, for those too far off to tell the leaves of
 override DAB: bool = false;
 
+struct Shoot {
+  foot: vec3f,
+  tip: vec3f,
+};
+
+/** Where the twig of a clump comes from, next to the middle of it. In step with twigs.ts. */
+fn twigBack(twig: u32) -> vec3f {
+  return -unpack4x8snorm(twig).xyz * 4.0;
+}
+
+/** One of the shoots round the end of a twig, that its leaves are on. The first is the end of it. */
+fn shootOf(middle: vec3f, size: f32, around: vec3f, twig: u32, instance: u32, shoot: u32) -> Shoot {
+  let back = twigBack(twig);
+  let gap = max(length(back), 0.01);
+  let ahead = -back / gap;
+  if (shoot == 0u) { return Shoot(middle, middle + (ahead * 0.45 + around * 0.2) * size); }
+  let salt = instance * 97u + shoot * 1301u;
+  let r = vec3f(hash1(salt), hash1(salt + 1u), hash1(salt + 2u));
+  // Round it by a little more than a third of a turn from one to the next, more of them to the light
+  let side = normalize(cross(ahead, select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(ahead.y) > 0.9)));
+  let turn = (f32(shoot) + 0.6 * r.x) * 2.4 + f32(instance & 63u);
+  let out_ = side * cos(turn) + cross(ahead, side) * sin(turn);
+  let foot = middle - ahead * min(gap * 0.8, size * 0.62 * (f32(shoot) - 0.6 * r.y) / f32(SHOOTS));
+  return Shoot(foot, foot + (normalize(out_ + ahead * mix(0.2, 0.9, r.y) + around * 0.45)) * size * mix(0.5, 0.82, r.z));
+}
+
+/**
+ * The same for a clump, which goes as one with its twig, or the last of its leaves would hang in the air.
+ * It is soon done, too: there is nothing small about a leaf this close that has shrunk to a speck.
+ */
+fn clearOfClump(middle: vec3f, twig: u32) -> f32 {
+  if (VIEW > 0u || distance(middle, frame.camera.xyz) > distance(frame.child.xyz, frame.camera.xyz) + 5.0) { return 1.0; }
+  return smoothstep(0.4, 0.7, clearOfLimb(middle, middle + twigBack(twig)));
+}
+
 @vertex
 fn leafVertex(
   // Where the clump is, and in the fourth what kind it is and how big
   @location(0) packed: vec4u,
   @location(1) facing: u32,
   @location(2) more: u32,
+  @location(3) twig: u32,
   @builtin(vertex_index) index: u32,
   @builtin(instance_index) instance: u32
 ) -> PlantOut {
@@ -189,17 +235,29 @@ fn leafVertex(
   let ball = vec3f(cos(turn) * sqrt(1.0 - level * level), level * mix(1.0, 0.45, looks.level), sin(turn) * sqrt(1.0 - level * level));
   var foot = middle + (ball * pow(r.z, 0.4) * 0.66 + around * 0.12) * size;
   let larger = sqrt(f32(LEAVES) / (count * min(1.0, 1.1 * share))) * kept * stays * mix(0.75, 1.25, s.x + 0.5);
-  let long = looks.long * size * larger * 1.75 * clearOfView(foot);
+  let normal = normalize(around * 0.9 + ball * 0.7 + s * 1.5 + vec3f(0.0, 0.35 + looks.level, 0.0));
+  var way = ball * 0.3;
+  if (twig >> 24u != 0u) {
+    // On a shoot of the twig: one at its tip, and then to one side and the other of it on the way back
+    let shoot = shootOf(middle, size, around, twig, instance, leaf % SHOOTS);
+    let rank = leaf / SHOOTS;
+    let back = select((f32(rank) - 0.7 * r.x) / ceil(f32(LEAVES) / f32(SHOOTS)), 0.0, rank == 0u);
+    foot = mix(shoot.tip, shoot.foot, back * 0.85);
+    let run = normalize(shoot.tip - shoot.foot);
+    let hand = select(-1.0, 1.0, (rank & 1u) == 0u);
+    way = 1.5 * run + (hand * normalize(cross(run, normal)) * select(1.2, 0.0, rank == 0u) + s * 0.8);
+  }
+  let long = looks.long * size * larger * 1.75 * clearOfClump(middle, twig) * smoothstep(0.4, 0.7, clearOfView(foot));
   if (long <= 0.0) { return hidden(); }
 
-  var normal = normalize(around * 0.9 + ball * 0.7 + s * 1.5 + vec3f(0.0, 0.35 + looks.level, 0.0));
-  var axis = normalize(cross(normal, vec3f(s.y, s.z, s.x)) + vec3f(0.0, -looks.droop, 0.0) + ball * 0.3);
+  let axis = normalize(cross(normal, vec3f(s.y, s.z, s.x)) + vec3f(0.0, -looks.droop, 0.0) + way);
   let side = normalize(cross(axis, normal));
   // A square that a sprig is cut out of. Far off its shadow is only a blot, about as large.
   let square = vec2f(f32(index & 1u), f32((index >> 1u) & 1u) - 0.5);
   let corner = select(square, leafCorner(index & 3u), VIEW > 1u || DAB);
   let wind = windAt(foot) * (0.12 + 0.25 * state.y) * min(1.0, size);
-  let p = foot + axis * corner.x * long + side * corner.y * long * 0.9
+  let stroke = strokeOf();
+  let p = foot + axis * corner.x * long * stroke.x + side * corner.y * long * stroke.y
     + normal * (abs(corner.y) - 0.3) * long * 0.12 + wind * (0.5 + 0.5 * corner.x);
 
   var out: PlantOut;
@@ -257,10 +315,11 @@ fn massVertex(
   let square = vec2f(f32(index & 1u), f32((index >> 1u) & 1u) - 0.5);
   let corner = select(square, leafCorner(index & 3u), VIEW > 1u || DAB);
   // Close by, its leaves are as large as those outside it. Further off it has only to be solid.
-  let fine = mix(min(1.0, looks.long * 1.4 / whole), 1.0, smoothstep(20.0, 80.0, away));
+  let fine = mix(min(1.0, looks.long * 1.4 / whole), 1.0, smoothstep(34.0, 90.0, away));
   let long = radius * 1.5 * fine * sqrt(f32(MASS_DABS) / count) * kept * mix(0.8, 1.2, s.x + 0.5);
   let heart = middle - around * 0.15 + toward * vec3f(1.0, mix(1.0, 0.6, looks.level), 1.0) * radius * mix(0.7, 1.0, s.y + 0.5);
-  let p = heart + (axis * (corner.x - 0.5) + side * corner.y * 0.9) * long + windAt(middle) * 0.15;
+  let stroke = strokeOf();
+  let p = heart + (axis * (corner.x - 0.5) * stroke.x + side * corner.y * stroke.y) * long + windAt(middle) * 0.15;
 
   var out: PlantOut;
   out.world = p;
@@ -388,6 +447,78 @@ fn dabFragment(in: PlantOut) -> SceneOut {
   return out;
 }
 
+/** Which way an end of a limb is cut, from twelve bits. In step with packWay in plants.ts. */
+fn cutOf(bits: u32, square: vec3f) -> vec3f {
+  if ((bits & 0xfffu) == 0u) { return square; }
+  let o = (vec2f(f32(bits & 63u), f32((bits >> 6u) & 63u)) - 1.0) / 31.0 - 1.0;
+  var way = vec3f(o.x, 1.0 - abs(o.x) - abs(o.y), o.y);
+  if (way.y < 0.0) { way = vec3f((1.0 - abs(o.y)) * select(1.0, -1.0, o.x < 0.0), way.y, (1.0 - abs(o.x)) * select(1.0, -1.0, o.y < 0.0)); }
+  return normalize(way);
+}
+
+fn barkOf(kind: u32) -> vec3f {
+  switch kind {
+    // Sycamore is pale and patched, and cedar and redwood are warm
+    case 2u: { return srgb(0.66, 0.59, 0.48); }
+    case 3u, 5u: { return srgb(0.47, 0.42, 0.37); }
+    case 7u: { return srgb(0.31, 0.26, 0.23); }
+    case 8u: { return srgb(0.40, 0.26, 0.19); }
+    case 17u: { return srgb(0.54, 0.49, 0.43); }
+    // A eucalyptus is smooth and pale where its bark has come off
+    case 18u: { return srgb(0.72, 0.65, 0.55); }
+    case 20u: { return srgb(0.45, 0.39, 0.33); }
+    // A pole that was tarred once, and the wires on it
+    case 22u: { return srgb(0.42, 0.35, 0.29); }
+    case 23u: { return srgb(0.17, 0.17, 0.19); }
+    default: { return srgb(0.33, 0.27, 0.23); }
+  }
+}
+
+/** The twig that a clump of leaves is on, and then the shoots at the end of it: strips that face the eye. */
+@vertex
+fn twigVertex(
+  @location(0) packed: vec4u,
+  @location(1) facing: u32,
+  @location(2) more: u32,
+  @location(3) twig: u32,
+  @builtin(vertex_index) index: u32,
+  @builtin(instance_index) instance: u32
+) -> PlantOut {
+  let part = index >> 2u;
+  let middle = vec3f(AREA.x + f32(packed.x) / 64.0, f32(packed.y) / 256.0 - 10.0, AREA.y + f32(packed.z) / 64.0);
+  let sight = TWIG_SIGHT * select(SHOOT_SIGHT, 1.0, part == 0u);
+  let stays = 1.0 - smoothstep(0.55 * sight, sight, awayFrom(middle));
+  if (stays <= 0.0 || twig >> 24u == 0u) { return hidden(); }
+  let kind = packed.w & 255u;
+  let size = f32(packed.w >> 8u) * 0.02;
+  let girth = f32(twig >> 24u) / 4000.0;
+  var run = Shoot(middle + twigBack(twig), middle);
+  var ends = vec2f(girth, max(girth * 0.65, 0.003));
+  if (part > 0u) {
+    run = shootOf(middle, size, unpack4x8snorm(facing).xyz, twig, instance, part - 1u);
+    ends = vec2f(max(min(girth * 0.65, 0.0065), 0.003), 0.0015);
+  }
+  let end = f32((index >> 1u) & 1u);
+  let hand = f32(index & 1u) * 2.0 - 1.0;
+  let at = mix(run.foot, run.tip, end);
+  let toEye = normalize(frame.camera.xyz - at);
+  let side = normalize(cross(run.tip - run.foot + vec3f(0.0, 1e-4, 0.0), toEye) + vec3f(1e-5));
+  // A little thicker than it is, further off, where its leaves would seem to hang in the air
+  let finest = min(awayFrom(middle), 26.0) * select(0.00035, 0.0006, part == 0u);
+  let radius = max(mix(ends.x, ends.y, end), finest) * stays * clearOfClump(middle, twig);
+  // It moves as the leaves on it do
+  let p = at + side * hand * radius + windAt(at) * (0.12 + 0.25 * unpack4x8unorm(more).y) * 0.5 * min(1.0, size);
+  var out: PlantOut;
+  out.world = p;
+  out.clip = project(p);
+  out.previous = frame.previousViewProjection * vec4f(p, 1.0);
+  out.normal = vec4f(normalize(side * hand + toEye * 0.8), 0.5);
+  out.color = vec4f(barkOf(kind) * 0.9, 0.0);
+  out.id = 36.0;
+  out.leaf = vec2f(f32(kind), girth);
+  return out;
+}
+
 @vertex
 fn limbVertex(
   @location(0) foot: vec4u,
@@ -408,26 +539,62 @@ fn limbVertex(
   let finest = finestLimb(awayFrom(a));
   let stays = select(1.0, smoothstep(finest * 0.8, finest * 1.3, f32(foot.w) / 8192.0), finest > 0.0);
   let radius = mix(f32(foot.w), f32(tip.w), end) / 8192.0 * stays * clearOfLimb(a, b);
-  let knot = 1.0 + 0.16 * (noise(vec2f(angle * 2.0, at.y * 1.7 + at.x * 0.4)) - 0.5);
-  let p = at + out_ * radius * knot + windAt(at) * 0.02 * end;
+  let knot = 1.0 + 0.16 * (noise(at.xz * 1.9 + at.y * 1.3 + out_.xz * 0.7) - 0.5);
+  // Each end is cut slantwise where another limb goes on from it, so that the two meet
+  let cut = cutOf(select(more >> 8u, more >> 20u, index >= LIMB_SIDES), run);
+  let slant = run * dot(out_, cut) / max(dot(run, cut), 0.4);
+  let p = at + (out_ - slant) * radius * knot + windAt(at) * 0.02;
   var out: PlantOut;
   out.world = p;
   out.clip = project(p);
   out.previous = frame.previousViewProjection * vec4f(p, 1.0);
   out.normal = vec4f(out_, 0.62);
-  var bark = srgb(0.33, 0.27, 0.23);
-  // Sycamore is pale and patched, and cedar and redwood are warm
-  if (kind == 2u) { bark = srgb(0.66, 0.59, 0.48); }
-  if (kind == 3u || kind == 5u) { bark = srgb(0.47, 0.42, 0.37); }
-  if (kind == 7u) { bark = srgb(0.31, 0.26, 0.23); }
-  if (kind == 8u) { bark = srgb(0.40, 0.26, 0.19); }
-  if (kind == 17u) { bark = srgb(0.54, 0.49, 0.43); }
-  // A eucalyptus is smooth and pale where its bark has come off
-  if (kind == 18u) { bark = srgb(0.72, 0.65, 0.55); }
-  if (kind == 20u) { bark = srgb(0.45, 0.39, 0.33); }
-  out.color = vec4f(bark * mix(0.8, 1.15, noise(vec2f(angle * 4.0, at.y * 5.0))), 0.0);
+  out.color = vec4f(barkOf(kind) * mix(0.8, 1.15, noise(vec2f(angle * 4.0, at.y * 5.0))), 0.0);
   out.id = 36.0;
   out.leaf = vec2f(f32(kind), f32(foot.w) / 8192.0);
+  return out;
+}
+
+/**
+ * A leaf of a Mexican fan palm: a stalk, and a pleated fan at the end of it that is whole as far as the
+ * middle and then parts into fingers with hanging tips. Its leaflets are the fingers, but for the pair
+ * that is there from furthest off, which is the stalk.
+ */
+fn fanLeaf(head: vec3f, heading: vec3f, frond: vec4f, corner: vec2f, hand: f32, isStalk: bool, t: f32, wider: f32) -> PlantOut {
+  let dead = frond.w;
+  let sway = windAt(head + heading) * 0.05 * (1.0 - dead);
+  let along = heading * cos(frond.x) + vec3f(0.0, sin(frond.x), 0.0);
+  let across = vec3f(-heading.z, 0.0, heading.x);
+  let hub = head + along * -frond.y + sway;
+  // The fan tips over from the way its stalk goes, by its weight
+  let over = frond.x - mix(0.55, 0.15, dead);
+  let ahead = heading * cos(over) + vec3f(0.0, sin(over), 0.0);
+  let up = cross(across, ahead) * -1.0;
+  var p: vec3f;
+  var normal = up;
+  if (isStalk) {
+    p = mix(head, hub, corner.x) + across * corner.y * hand * 0.05;
+  } else {
+    let size = mix(0.92, 1.18, frond.z) * mix(1.0, 0.8, dead);
+    // Fingers from the middle round to either side of the stalk, and folded up on both sides of it
+    let turn = hand * t * mix(2.25, 1.1, dead);
+    let finger = ahead * cos(turn) + across * sin(turn);
+    let side = across * cos(turn) - ahead * sin(turn);
+    let long = size * mix(1.0, 0.72, t * t) * mix(0.9, 1.08, hash1(u32(t * 997.0) + u32(frond.z * 4096.0)));
+    let width = 1.55 * 2.25 / f32(PINNAE) * long * min(wider, 2.6);
+    p = hub + (finger * corner.x + side * corner.y * width) * long + up * (0.16 * sin(abs(turn)) * corner.x * long);
+    p.y -= (corner.x * corner.x * corner.x) * long * mix(0.34, 0.12, dead);
+    normal = normalize(up + side * (corner.y * 1.1 + hand * 0.25));
+  }
+  var out: PlantOut;
+  out.world = p;
+  out.clip = project(p);
+  out.previous = frame.previousViewProjection * vec4f(p, 1.0);
+  out.normal = vec4f(normalize(normal + normalize(p - head + vec3f(0.0, 0.4, 0.0)) * 0.6), mix(0.45, 1.0, saturate(frond.x + 0.7)));
+  var color = mix(srgb(0.23, 0.38, 0.16), srgb(0.47, 0.57, 0.24), 0.25 + 0.45 * corner.x + 0.3 * frond.z);
+  color = mix(color, srgb(0.52, 0.39, 0.24) * mix(0.75, 1.1, frond.z), dead);
+  out.color = vec4f(color, mix(0.36, 0.12, dead));
+  out.id = leafyId(20u, 0.5);
   return out;
 }
 
@@ -451,8 +618,9 @@ fn frondVertex(
   let count = leafletCount(awayFrom(head.xyz));
   let kept = saturate(count - f32(LEAFLET_RANK[leaflet >> 1u]));
   if (kept <= 0.0) { return hidden(); }
-  let long = frond.y;
   let heading = vec3f(cos(head.w), 0.0, sin(head.w));
+  if (frond.y < 0.0) { return fanLeaf(head.xyz, heading, frond, corner, hand, LEAFLET_RANK[leaflet >> 1u] == 0u, t, kept * f32(PINNAE) / count); }
+  let long = frond.y;
   // It rises, and then its own weight brings it over
   let sway = windAt(head.xyz + heading * long) * 0.16;
   let bend = mix(1.55, 0.7, saturate(frond.x)) + sway.y;
@@ -466,7 +634,7 @@ fn frondVertex(
   let blade = 0.52 * sin(3.14159 * pow(mix(0.10, 0.97, t), 0.72)) * (0.85 + 0.3 * hash1(index / 4u + u32(frond.z * 997.0)));
   let aim = normalize(across * hand + along * 0.75 + up * (0.42 - 0.7 * frond.w) - vec3f(0.0, 0.25 * t, 0.0));
   let flat = normalize(cross(aim, along));
-  let width = 0.052 * select(1.0, 1.9, VIEW > 0u) * (1.0 + smoothstep(25.0, 90.0, distance(head.xyz, frame.camera.xyz)) * 1.6) * kept * f32(PINNAE) / count;
+  let width = 0.052 * select(1.0, 1.9, VIEW > 0u) * (1.0 + smoothstep(25.0, 90.0, distance(head.xyz, whoLooks())) * 1.6) * kept * f32(PINNAE) / count;
   let p = rib + aim * corner.x * blade + along * corner.y * width;
   var out: PlantOut;
   out.world = p;

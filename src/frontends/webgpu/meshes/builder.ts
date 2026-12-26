@@ -63,6 +63,17 @@ export const kindConstants = [KINDS, CLOTHES]
 
 export type Mesh = { vertices: Float32Array; indices: Uint32Array };
 
+/** Which way a flat polygon faces. */
+export const faceOf = (points: Vec3[]) =>
+  vec3.normalize(
+    vec3.create(),
+    vec3.cross(
+      vec3.create(),
+      vec3.subtract(vec3.create(), points[1]!, points[0]!),
+      vec3.subtract(vec3.create(), points[2]!, points[0]!)
+    )
+  );
+
 /**
  * Collects triangles. Each vertex carries a position, a normal and two numbers the shader reads as
  * it likes.
@@ -89,16 +100,7 @@ export function createBuilder() {
     },
     /** A flat polygon with its corners in order. Without a normal it takes the one it has. */
     polygon(points: Vec3[], normal?: Vec3, extra?: number[]) {
-      const n =
-        normal ??
-        vec3.normalize(
-          vec3.create(),
-          vec3.cross(
-            vec3.create(),
-            vec3.subtract(vec3.create(), points[1]!, points[0]!),
-            vec3.subtract(vec3.create(), points[2]!, points[0]!)
-          )
-        );
+      const n = normal ?? faceOf(points);
       const first = builder.vertex(points[0]!, n, extra?.[0]);
       for (let i = 1; i < points.length; i++) {
         builder.vertex(points[i]!, n, extra?.[i]);

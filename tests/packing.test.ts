@@ -3,10 +3,13 @@ import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
+import { vec3 } from 'math';
 import { writeColumns } from '../scripts/columns.ts';
 import { readChild } from '../src/frontends/webgpu/meshes/child.ts';
 import { readColumns } from '../src/place/columns.ts';
+import { endLimbs } from '../src/place/limbs.ts';
 import { loadGrowth } from '../src/place/load.ts';
+import { SPECIES } from '../src/place/species.ts';
 import { readPlace, readPlaceFile } from './place.ts';
 
 const unpack = (file: Uint8Array) => [...readColumns(new Uint8Array(file).buffer)];
@@ -52,6 +55,41 @@ await test('the trees have a record for each that the survey counts', async () =
   const { skyline, picture } = place.hills!;
   assert.equal(skyline.length, picture.width);
   assert.equal(picture.data.length, picture.width * picture.height * picture.channels);
+});
+
+await test('wood goes on from where the last length of it ended', async () => {
+  const { limbs } = await loadGrowth(readPlaceFile, await readPlace());
+  const [ax, ay, az, bx, by, bz, foot, tip, kind] = endLimbs(unpack(new Uint8Array(limbs)));
+  let on = 0;
+  for (let i = 0; i < kind.length; i++) {
+    assert.ok(kind[i]! < SPECIES.length);
+    // 32 steps to a metre
+    const long = Math.hypot(bx[i]! - ax[i]!, by[i]! - ay[i]!, bz[i]! - az[i]!) / 32;
+    assert.ok(long < 18 || SPECIES[kind[i]!] === 'wire', `${long} m in one length`);
+    assert.ok(foot[i]! > 0 && tip[i]! >= 0);
+    if (bx[i] === ax[i + 1] && by[i] === ay[i + 1] && bz[i] === az[i + 1]) on++;
+  }
+  assert.ok(on > kind.length * 0.4);
+});
+
+await test('no bough has an elbow', async () => {
+  const { limbs } = await loadGrowth(readPlaceFile, await readPlace());
+  const [ax, ay, az, bx, by, bz, , , kind, tree] = endLimbs(unpack(new Uint8Array(limbs)));
+  const wayOf = (i: number) => {
+    const way = [bx[i]! - ax[i]!, by[i]! - ay[i]!, bz[i]! - az[i]!] as const;
+    return way.map((v) => v / Math.hypot(...way)) as [number, number, number];
+  };
+  let [joints, sharp] = [0, 0];
+  for (let i = 1; i < kind.length; i++) {
+    const goesOn =
+      tree[i] === tree[i - 1] && ax[i] === bx[i - 1] && ay[i] === by[i - 1] && az[i] === bz[i - 1];
+    if (!goesOn || ['pole', 'wire'].includes(SPECIES[kind[i]!]!)) continue;
+    joints++;
+    if (vec3.dot(wayOf(i), wayOf(i - 1)) < Math.cos((50 * Math.PI) / 180)) sharp++;
+  }
+  assert.ok(joints > 1e4);
+  // Where a trunk parts, one of the ways on is first in the file, and may well leave at an angle
+  assert.ok(sharp < 0.02 * joints, `${sharp} of ${joints} turn sharply`);
 });
 
 await test('either child is whole, and as tall as the other', () => {

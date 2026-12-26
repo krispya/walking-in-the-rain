@@ -40,15 +40,20 @@ fn nooksFragment(in: NooksOut) -> @location(0) vec4f {
   let away = 1.0 - smoothstep(60.0, 150.0, depth);
   if (away <= 0.0) { return vec4f(0.0); }
 
-  // A step at the child's feet, and more of the big shapes further off
-  let reach = 0.95 + 0.035 * depth;
+  let isPlant = surface.z < -0.3;
+  let isChild = childCover(surface.z) > 0.5;
+  // Only what faces the eye is seen, so if it would not facing up it is the underside of something
+  var n = vec3f(surface.x, sqrt(max(1.0 - dot(surface.xy, surface.xy), 0.0)), surface.y);
+  if (dot(n, in.ray) > 0.03 * length(in.ray)) { n.y = -n.y; }
+  let isGround = smoothstep(0.35, 0.8, n.y);
+  let isBuilt = !isPlant && !isChild;
+  // A step at the child's feet, and more of the big shapes further off. Under a porch or an eave it is
+  // dark from as far off as the roof is high.
+  let reach = 0.95 + 0.035 * depth + select(0.0, 1.5 * (1.0 - isGround), isBuilt);
   let wide = min(reach / (length(in.down) * depth), 0.14) * size.y;
   // Every pixel of a square of sixteen looks another way, and the mirror takes the mean of them
   let cell = vec2u(in.clip.xy) & vec2u(3u);
   let turn = f32((cell.x * 5u + cell.y * 11u + (cell.x ^ cell.y) * 3u) % 16u) / 16.0;
-  let isPlant = surface.z < -0.3;
-  let isChild = childCover(surface.z) > 0.5;
-  let n = vec3f(surface.x, sqrt(max(1.0 - dot(surface.xy, surface.xy), 0.0)), surface.y);
   let p = in.ray * depth;
 
   var dark = 0.0;
@@ -66,22 +71,26 @@ fn nooksFragment(in: NooksOut) -> @location(0) vec4f {
       dark += smoothstep(0.01, 0.13, deep) * (1.0 - smoothstep(1.3, 3.2, before));
     } else {
       let q = (in.along * o.x / size.x + in.down * o.y / size.y);
-      dark += 0.5 * (hides((in.ray + q) * a.w - p, n, a.z, isChild, reach) + hides((in.ray - q) * b.w - p, n, b.z, isChild, reach));
+      dark += 0.5 * (hides((in.ray + q) * a.w - p, n, a, isChild, reach) + hides((in.ray - q) * b.w - p, n, b, isChild, reach));
     }
   }
-  // A few that meet something are enough for it to be dark, the more so on the ground, for only the
-  // near side of what stands on it is seen. In a crown nearly all of them do.
-  let strong = select(mix(5.0, 16.0, smoothstep(0.6, 0.95, n.y)), 1.5, isPlant);
+  // On the ground a few that meet something are enough for it to be dark, for only the near side of what
+  // stands on it is seen. All round a wall there is something to meet, and a thin post in front of it
+  // keeps off next to nothing. In a crown nearly all of them do.
+  let strong = select(select(mix(2.3, 16.0, smoothstep(0.5, 0.95, n.y)), 5.0, isChild), 1.5, isPlant);
   let much = 1.0 - pow(1.0 - min(dark / f32(PAIRS), 1.0), strong);
   return vec4f(much * away);
 }
 
 /** How much of the sky something keeps off a surface, by the way to it: only if close, and above it. */
-fn hides(way: vec3f, n: vec3f, id: f32, isChild: bool, reach: f32) -> f32 {
+fn hides(way: vec3f, n: vec3f, there: vec4f, isChild: bool, reach: f32) -> f32 {
   // The child has a shade of their own on the ground. See underChild.
-  if (!isChild && childCover(id) > 0.0) { return 0.0; }
+  if (!isChild && childCover(there.z) > 0.0) { return 0.0; }
   let far = length(way);
   let close = saturate(1.0 - far / reach);
   // Low enough over it and it is only a bump in the ground
-  return smoothstep(0.22, 0.65, dot(way, n) / max(far, 0.001)) * close * (2.0 - close);
+  let square = smoothstep(0.22, 0.65, dot(way, n) / max(far, 0.001));
+  // The ground in front of a wall gives back some of the light that it keeps off
+  let isFloor = there.z > -0.3 && dot(there.xy, there.xy) < 0.2 && way.y < 0.0;
+  return square * close * (2.0 - close) * select(1.0, 0.55, isFloor);
 }

@@ -7,19 +7,21 @@ import type { PlaceMap } from './load.ts';
  * ends, for nobody to get in behind it, and stays close to the street.
  */
 const LIMITS: readonly (readonly [along: number, left: number, right: number])[] = [
-  [0, 30, 22],
-  [40, 70, 30],
-  [75, 70, 37],
-  [95, 70, 37],
-  [115, 70, 22],
-  [330, 70, 22],
-  [440, 60, 22],
-  [480, 50, 6],
-  [503, 40, 6],
-  [514, 40, 16],
-  [545, 24, 16],
-  [570, 12, 12],
-  [590, 11, 11],
+  [0, 34, 34],
+  [30, 34, 30],
+  [50, 30, 22],
+  [90, 70, 30],
+  [125, 70, 37],
+  [145, 70, 37],
+  [165, 70, 22],
+  [380, 70, 22],
+  [490, 60, 22],
+  [530, 50, 6],
+  [553, 40, 6],
+  [564, 40, 16],
+  [595, 24, 16],
+  [620, 12, 12],
+  [640, 11, 11],
 ];
 
 /** How far to one side of the walk anyone can go, so many metres along it. */
@@ -30,6 +32,37 @@ export function limitAt(along: number, isLeft: boolean) {
   const [a, b] = [LIMITS[Math.max(0, next - 1)]!, LIMITS[next]!];
   if (a === b) return a[side];
   return a[side] + ((b[side] - a[side]) * (along - a[0])) / (b[0] - a[0]);
+}
+
+/**
+ * The grounds of the church, from the fence behind the next house to the sidewalk on College Avenue. Anyone
+ * can cross them whichever way they like, however far that is from the walk.
+ */
+const GROUNDS: readonly (readonly [x: number, z: number])[] = [
+  [31, -98],
+  [31, -213],
+  [184, -213],
+  [178, -196],
+  [150, -160],
+  [150, -84],
+  [72, -84],
+  [72, -98],
+];
+
+/** Whether that is on the grounds of the church, and the nearest place on the edge of them. */
+export function findGrounds(x: number, z: number) {
+  let isOn = false;
+  let away = Infinity;
+  let edge: [x: number, z: number] = [x, z];
+  for (const [i, [ax, az]] of GROUNDS.entries()) {
+    const [bx, bz] = GROUNDS[(i + 1) % GROUNDS.length]!;
+    if (az > z !== bz > z && x < ax + ((z - az) / (bz - az)) * (bx - ax)) isOn = !isOn;
+    const [dx, dz] = [bx - ax, bz - az];
+    const t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
+    const far = Math.hypot(x - ax - dx * t, z - az - dz * t);
+    if (far < away) [away, edge] = [far, [ax + dx * t, az + dz * t]];
+  }
+  return { isOn, away, edge };
 }
 
 /** A square that is well within the limits, next to one that is near or a little past them. */
@@ -57,6 +90,16 @@ export function markWithin({ area, route }: PlaceMap, margin: number) {
         const at = v * columns + u;
         within[at] = far < (most - margin - 0.5) ** 2 ? INSIDE : within[at] || 1;
       }
+    }
+  }
+  const across = GROUNDS.map(([x]) => x - west);
+  const down = GROUNDS.map(([, z]) => z - north);
+  for (let j = Math.min(...down) - margin; j <= Math.max(...down) + margin; j++) {
+    for (let i = Math.min(...across) - margin; i <= Math.max(...across) + margin; i++) {
+      const { isOn, away } = findGrounds(west + i, north + j);
+      const at = j * columns + i;
+      if (isOn && away > 0.5) within[at] = INSIDE;
+      else if (isOn || away <= margin) within[at] ||= 1;
     }
   }
   return within;

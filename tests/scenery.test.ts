@@ -5,6 +5,7 @@ import { mat4, vec3 } from 'math';
 import {
   faceAround,
   gatherMasses,
+  LEAF_WORDS,
   LEAST_MASS_DABS,
   MASS_DABS,
 } from '../src/frontends/webgpu/crowns.ts';
@@ -75,12 +76,12 @@ await test('clumps of one tree that are close together have a mass inside them, 
     // and a twig far from the rest
     [40, 9, 40, 1],
   ] as const;
-  const words = new Uint16Array(clumps.length * 8);
+  const words = new Uint16Array(clumps.length * LEAF_WORDS);
   for (const [i, [x, y, z, tree]] of clumps.entries()) {
-    words.set([x * 64, y * 256, z * 64, 3 | (50 << 8), 0, 0, tree, 0], i * 8);
+    words.set([x * 64, y * 256, z * 64, 3 | (50 << 8), 0, 0, tree, 0], i * LEAF_WORDS);
   }
   const masses = gatherMasses(words, 0, clumps.length);
-  assert.equal(masses.length, 8);
+  assert.equal(masses.length, LEAF_WORDS);
   assert.deepEqual(
     [masses[0]! / 64, masses[1]! / 256, masses[2]! / 64].map((v) => Math.round(v * 10) / 10),
     [2.5, 2.5, 2.5]

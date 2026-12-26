@@ -41,7 +41,7 @@ async function start() {
   loading.remove();
 
   // The address can start the picture further along, as in ?stage=3, and the walk too, as in
-  // ?at=535 for so many metres.
+  // ?at=585 for so many metres.
   const params = new URLSearchParams(location.search);
   const { showStage, wait, begin } = paintingActions(world);
   showStage(Number(params.get('stage') ?? 1) - 1);

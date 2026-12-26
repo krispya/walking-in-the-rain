@@ -4,8 +4,9 @@ import type { PlaceMap } from '../../../place/load.ts';
 import { VERTEX_FLOATS } from '../gpu.ts';
 import type { Range } from '../scenery.ts';
 import { emptyBox, growBox } from '../sight.ts';
-import { createBuilder, type Builder, type Kind, type Mesh } from './builder.ts';
+import { createBuilder, faceOf, type Builder, type Kind, type Mesh } from './builder.ts';
 import { addCreek } from './creek.ts';
+import { createShelter, cutUp } from './shelter.ts';
 
 /** What a corner of a house is, in the order build.py numbers them. */
 const HOUSE_KINDS: [kind: Kind, share: number][] = [
@@ -26,7 +27,12 @@ const HOUSE_KINDS: [kind: Kind, share: number][] = [
   ['steel', 0.9],
   ['hedge', 0],
   ['tank', 0],
+  // Blocks of concrete
+  ['brick', 0.9],
 ];
+
+/** How long a normal is where there is no sky to see at all. In step with land.wgsl. */
+const LEAST_OPEN = 0.25;
 
 const FENCE_HEIGHT = 1.83;
 const BOARD = 0.143;
@@ -131,10 +137,51 @@ export function sortByBlock({ vertices, indices }: Mesh, area: PlaceMap['area'])
   return { vertices, indices: sorted, blocks };
 }
 
-function addHouses(builder: Builder, { houses }: PlaceMap) {
-  for (const { kind, tint, corners } of houses) {
-    builder.kind(...HOUSE_KINDS[kind]!, tint / 256);
-    builder.polygon(corners);
+/** How far from the walk anybody sees that it is darker in a porch, in metres. */
+const PORCH_SIGHT = 36;
+/** What the shade of a roof shows on: walls, doors, floors, and the posts and rails between them. */
+const SHADED: ReadonlySet<Kind> = new Set(['stucco', 'trim', 'timber', 'stain', 'concrete', 'brick']);
+
+function addHouses(builder: Builder, place: PlaceMap) {
+  const shelter = createShelter(place);
+  // Told by the square, for there are thousands of corners and the whole walk to look through for each
+  const near = new Map<string, boolean>();
+  const isInSight = (x: number, z: number) => {
+    const [i, j] = [Math.round(x / 4), Math.round(z / 4)];
+    const key = `${i} ${j}`;
+    const isNear = near.get(key) ?? place.nearest(i * 4, j * 4).across < PORCH_SIGHT;
+    near.set(key, isNear);
+    return isNear;
+  };
+  for (const { kind, tint, corners } of place.houses) {
+    const [what, share] = HOUSE_KINDS[kind]!;
+    builder.kind(what, share, tint / 256);
+    const [[x, , z]] = corners;
+    if (!SHADED.has(what) || !isInSight(x, z) || !shelter.isNear(corners)) {
+      builder.polygon(corners);
+      continue;
+    }
+    const n = faceOf(corners);
+    const [a, b, c] = corners;
+    const middle = vec3.lerp(vec3.create(), vec3.lerp(vec3.create(), a, b, 0.5), c, 1 / 3);
+    const level = Math.hypot(n[0], n[2]);
+    const out = shelter.outward(middle, [n[0] / level, 0, n[2] / level]);
+    const known = new Map<string, number>();
+    const openAt = (p: Vec3) => {
+      const key = p.map((v) => Math.round(v * 100)).join();
+      const open = known.get(key) ?? (level < 0.4 ? shelter.openOver(p) : shelter.openAt(p, out));
+      known.set(key, open);
+      return open;
+    };
+    const made = new Map<Vec3, number>();
+    // A normal is as long as there is sky to see from there
+    const vertexAt = (p: Vec3) => {
+      const long = LEAST_OPEN + (1 - LEAST_OPEN) * openAt(p);
+      const vertex = made.get(p) ?? builder.vertex(p, vec3.scale(vec3.create(), n, long));
+      made.set(p, vertex);
+      return vertex;
+    };
+    cutUp(corners, openAt, (a, b, c) => builder.triangle(vertexAt(a), vertexAt(b), vertexAt(c)));
   }
 }
 

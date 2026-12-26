@@ -42,6 +42,8 @@ export type Survey = {
   traffic: [x: number, z: number][];
   /** Where each palm stands, and how high its crown reaches. */
   palms: [x: number, y: number, z: number, height: number][];
+  /** The same for the one that has fans and not fronds. Its trunk is among the limbs. */
+  fanPalms: [x: number, y: number, z: number, height: number][];
   tanks: [x: number, y: number, z: number, radius: number, height: number][];
   /** Trees near enough to the walk to bump into. */
   trunks: [x: number, z: number, radius: number][];
@@ -70,7 +72,7 @@ export const HILLS = { columns: 4096, rows: 64, steep: 50000 };
 export type Hills = {
   /** The tangent of how high they stand over the horizon in each direction. */
   skyline: Float32Array<ArrayBuffer>;
-  /** From there down to the horizon: how light they are, how far off, how wooded and how misty. */
+  /** From there down to the horizon: how light they are, how far off, how near an oak and how misty. */
   picture: Chart;
 };
 
@@ -150,7 +152,7 @@ function readHills(file: ArrayBuffer): Hills {
   const channels = layers.length;
   const data = new Uint8Array(width * height * channels);
   for (const [k, layer] of layers.entries())
-    for (let i = 0; i < layer.length; i++) data[i * channels + k] = (layer[i]! * 255) / 63;
+    for (let i = 0; i < layer.length; i++) data[i * channels + k] = layer[i]!;
   return {
     skyline: Float32Array.from(skyline, (v) => v / steep),
     picture: { width, height, channels, data },

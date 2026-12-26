@@ -5,8 +5,8 @@ Usage, with what build.py needs, from any folder:
 Writes scripts/raw/place/hills.bin. After it run scripts/pack.ts.
 
 Nobody gets nearer to them on the walk, so they are one picture, taken from the middle of it: which
-hill is seen in each direction, how far off, how the low sun falls on it, how many oaks it has and
-where mist would lie. Each column of the picture goes from the skyline down to the floor of the valley,
+hill is seen in each direction, how far off, how the low sun falls on it, where an oak stands and where
+mist would lie. Each column of the picture goes from the skyline down to the floor of the valley,
 however high the skyline is there, so that no part of it is wasted on the sky.
 
 These are rolling hills, and drawn taller than they are every gully in them would make a peak. So the
@@ -45,18 +45,25 @@ FINER = 2
 NEAR, FAR = 1500.0, 74000.0
 # In step with kilometers in shaders/sky.wgsl
 FAR_STEPS = 6.3
-# In step with TO_SUN in src/frontends/webgpu/sun.ts, but with y to the north and z up
-SUN = np.array([0.81, 0.43, 0.42]) / math.hypot(0.81, 0.43, 0.42)
+# Which way the sun is, clockwise from the north. In step with TO_SUN in src/frontends/webgpu/sun.ts
+SUN = math.atan2(0.81, 0.43)
 # In life they are only one to three degrees high, and would be lost behind the grass. Whoever draws hills
 # makes them too tall, and so are these. Those that stand at IN_LIFE are drawn at TALLEST, both as the tangent
 # of the angle, and lower ones gain the more, the nearer EVENED is to nothing
 TALLEST, IN_LIFE, EVENED = 0.125, 0.05, 0.38
-# How many times steeper it is lit
-RELIEF = 3.0
+# The sun is behind whoever looks west, and what is lit from there looks flat. So its light comes to those hills
+# from so far round to the right, and less and less to those on either side
+SWUNG, SWUNG_FOR = math.radians(62), math.radians(55)
+# and from a little lower, for the hills to throw longer shadows on each other
+LOW_SUN = math.radians(20)
+# How much of the picture is in shade before any sun falls on it. In step with hillAt in shaders/sky.wgsl
+SHADE = 0.3
 # How much of the ground is taken together, as a part of how far off it is, for each time taller it is
 # drawn, and the steps it is done in
 SMOOTH = 0.0077
-SMOOTHED = (40, 80, 160, 320, 640, 1280)
+SMOOTHED = (20, 40, 80, 160, 320, 640, 1280)
+# The radius of an oak that is 6 km off, as an angle: larger than life, as the hills are
+OAK = 0.0031
 
 
 def fetch(name, url, half, count, **more):
@@ -165,15 +172,6 @@ def look_round(heights, oaks):
     x, y = EYE[0] + east[:, 0] * distance, EYE[1] + north[:, 0] * distance
 
     smooth = distance * SMOOTH * rise
-    # The folds down the side of a hill show in the light on it, if not in its outline
-    fine = smooth * 0.65
-    reach = fine / 2
-    dx = (heights(x + reach, y, fine) - heights(x - reach, y, fine)) / (2 * reach) * RELIEF
-    dy = (heights(x, y + reach, fine) - heights(x, y - reach, fine)) / (2 * reach) * RELIEF
-    light = np.clip((SUN[2] - dx * SUN[0] - dy * SUN[1]) / np.sqrt(1 + dx**2 + dy**2), 0, 1)
-    # An eye makes the most of what light there is, whether they face the sun or have it behind them
-    broad = nd.gaussian_filter(light, (rows / 3, columns / 24), mode=("nearest", "wrap"))
-    light = np.clip(0.2 + 0.6 * broad + 1.05 * (light - broad), 0, 1)
     # Where it lies among the ground about it, from the lowest to the highest
     z = heights(x, y, smooth)
     ring = [heights(x + np.cos(a) * r, y + np.sin(a) * r, smooth) for r in (smooth * 3, smooth * 6) for a in np.arange(12) * np.pi / 6]
@@ -181,13 +179,104 @@ def look_round(heights, oaks):
     mist = 1 - (z - lowest) / np.maximum(highest - lowest, 20)
     # Nearer than it looks there is nothing to see but that
     blank = smoothstep(NEAR * 1.5, NEAR, distance)
-    light, mist = light + (0.5 - light) * blank, np.maximum(mist, blank)
+    mist = np.maximum(mist, blank)
 
-    # Groves, not trees, which the shader draws in
-    trees = nd.gaussian_filter(oaks(x, y), (1.5 * FINER, 5 * FINER), mode=("nearest", "wrap"))
+    ground = Ground(heights, x, y, smooth, rise)
+    light = light_up(ground, turn, mist)
+    light += (SHADE + 0.1 - light) * blank
+    oak = plant(ground, distance, skyline * rise, oaks(x, y), mist, blank)
 
     smaller = lambda a: a.reshape(TALL, FINER, WIDE, FINER).mean((1, 3))
-    return [(skyline * rise).reshape(WIDE, FINER).mean(1)] + [smaller(v) for v in (light, np.log2(distance / 1000) / FAR_STEPS, trees, mist)]
+    return [(skyline * rise).reshape(WIDE, FINER).mean(1)] + [
+        smaller(light), smaller(np.log2(distance / 1000) / FAR_STEPS), oak, smaller(mist)]
+
+
+class Ground:
+    """The ground at every point of the picture, as many times taller as it is drawn."""
+
+    def __init__(self, heights, x, y, smooth, rise):
+        self.heights, self.x, self.y, self.smooth, self.rise = heights, x, y, smooth, rise
+
+    def rises(self, angle, reach, fine):
+        """How steeply it goes up or down from each point to one so far off, in a direction from the north."""
+        there = self.heights(self.x + np.sin(angle) * reach, self.y + np.cos(angle) * reach, fine)
+        return (there - self.heights(self.x, self.y, fine)) * self.rise / reach
+
+    def facing(self, sun, part):
+        """How squarely it faces the sun, with the folds in it as fine as a part of how smooth it is drawn."""
+        fine = self.smooth * part
+        x, y, r = self.x, self.y, fine / 2
+        east = (self.heights(x + r, y, fine) - self.heights(x - r, y, fine)) / fine * self.rise
+        north = (self.heights(x, y + r, fine) - self.heights(x, y - r, fine)) / fine * self.rise
+        return np.clip((sun[2] - east * sun[0] - north * sun[1]) / np.sqrt(1 + east**2 + north**2), 0, 1)
+
+    def open(self, part):
+        """How much of the sky is over it, next to flat ground."""
+        fine = self.smooth * part
+        shut = 0
+        for angle in np.arange(8) * np.pi / 4:
+            steep = np.maximum(np.max([self.rises(angle, fine * k, fine) for k in (1.5, 3, 6)], 0), 0)
+            shut = shut + steep / np.sqrt(1 + steep**2)
+        return 1 - shut / 8
+
+
+def light_up(ground, turn, mist):
+    """The shade there is, darker in the hollows, up to SHADE, and what sun falls on it, from there to 1."""
+    behind = (turn - SUN) % (2 * np.pi) - np.pi
+    angle = SUN + SWUNG * np.exp(-((behind / SWUNG_FOR) ** 2))
+    sun = np.sin(angle) * math.cos(LOW_SUN), np.cos(angle) * math.cos(LOW_SUN), math.sin(LOW_SUN)
+    shadow = 1
+    fine = ground.smooth * 0.65
+    for k in range(12):
+        steep = ground.rises(angle, fine * 1.6 * 1.38**k, fine)
+        shadow = np.minimum(shadow, 1 - smoothstep(-0.1, 0.1, steep - math.tan(LOW_SUN)))
+    # The whole roundness of a hill, and the folds down the side of it
+    light = 0.55 * ground.facing(sun, 0.65) + 0.45 * ground.facing(sun, 0.34)
+    # An eye makes the most of what light there is, the more the less it varies
+    rows, columns = light.shape
+    evened = lambda a: nd.gaussian_filter(a, (rows / 3, columns / 30), mode=("nearest", "wrap"))
+    broad = evened(light)
+    varies = np.sqrt(evened((light - broad) ** 2))
+    folds = (light - broad) * np.clip(0.21 / np.maximum(varies, 0.01), 1.1, 2.8)
+    light = np.clip(1.45 * np.minimum(broad, 0.46) + 1.5 * folds, 0, 1) * (0.25 + 0.75 * shadow)
+    # It gets to the tops first, and to the foot of them last
+    light *= 0.68 + 0.32 * smoothstep(0.95, 0.35, mist)
+    return SHADE * smoothstep(0.62, 0.97, ground.open(0.5)) + (1 - SHADE) * light
+
+
+def plant(ground, distance, skyline, oaks, mist, blank):
+    """
+    Oaks, one by one: how near each point is to the middle of one, where a half is the edge of it. The sun
+    dries out the tops, and none grow there. They stand in the hollows down the sides, where the photographs
+    have them, a few together and more of them on the hills close by.
+    """
+    rows, columns = distance.shape
+    random = np.random.default_rng(7)
+    count = 260000
+    across, down = random.uniform(0, columns, count), random.uniform(0, rows, count)
+    at = lambda layer: nd.map_coordinates(layer, [down, across], order=1, mode="nearest")
+    top = np.interp(across, np.arange(columns), skyline)
+    away = at(distance) / 1000
+    size = OAK * (6 / away) ** 0.3 * random.uniform(0.7, 1.5, count)
+    sides = smoothstep(0.34, 0.62, at(mist)) * smoothstep(1, 0.9, at(blank))
+    hollow = smoothstep(0.93, 0.76, at(ground.open(0.25)))
+    groves = nd.gaussian_filter(random.normal(size=(rows, columns)), (rows / 11, columns / 330), mode=("nearest", "wrap"))
+    grove = smoothstep(0.2, 1.4, at(groves / groves.std()))
+    seen = nd.gaussian_filter(oaks, (3, 5), mode=("nearest", "wrap"))
+    cover = sides * (0.10 + 0.90 * hollow) * (0.25 + 0.75 * at(seen)) * (0.3 + 1.2 * grove)
+    cover *= 0.16 + 0.26 * smoothstep(14, 4, away)
+    keep = random.uniform(size=count) < cover * top * 2 * np.pi / count / (np.pi * size**2 * 0.8)
+
+    out = np.zeros((TALL, WIDE))
+    wide = 2 * np.pi / WIDE
+    for x, y, r, high in zip(across[keep] / FINER, down[keep] / FINER, size[keep], top[keep] / TALL):
+        i = np.arange(int(x - 2 * r / wide) - 1, int(x + 2 * r / wide) + 2)
+        j = np.arange(max(0, int(y - 2 * r / high) - 1), min(TALL, int(y + 2 * r / high) + 2))
+        # A little wider than it is tall
+        far = np.hypot((i + 0.5 - x) * wide * 0.9, (j[:, None] + 0.5 - y) * high * 1.1) / r
+        out[np.ix_(j, i % WIDE)] = np.maximum(out[np.ix_(j, i % WIDE)], 1 - far / 2)
+    print(f"{keep.sum()} oaks")
+    return np.maximum(out, 0)
 
 
 def draw(path, skyline, *layers):
@@ -204,7 +293,7 @@ def draw(path, skyline, *layers):
 
 if __name__ == "__main__":
     skyline, *layers = look_round(read_heights(), read_oaks())
-    print(f"{math.degrees(skyline.min()):.1f} to {math.degrees(skyline.max()):.1f} degrees high, {layers[2].mean():.0%} under trees")
+    print(f"{math.degrees(skyline.min()):.1f} to {math.degrees(skyline.max()):.1f} degrees high, {(layers[2] > 0.5).mean():.1%} under trees")
     RAW.mkdir(parents=True, exist_ok=True)
     (RAW / "hills.bin").write_bytes(
         np.array([WIDE, TALL], np.uint32).tobytes() + b"".join(v.astype(np.float32).tobytes() for v in [skyline, *layers]))

@@ -61,11 +61,14 @@ fn sunOnLeaf(p: vec3f) -> f32 {
 
 /** From a point a little off the surface, and one further off it for the wider and coarser view. */
 fn sunRead(p: vec3f, wide: vec3f, reads: i32) -> f32 {
-  let near = abs((frame.sunViews[0] * vec4f(p, 1.0)).xy);
-  if (max(near.x, near.y) < 0.97) { return shadeIn(0u, p, 0.00012, reads); }
-  let q = frame.sunViews[1] * vec4f(wide, 1.0);
-  let far = max(abs(q.x), abs(q.y));
-  return mix(shadeIn(1u, wide, 0.0006, reads), 0.75, smoothstep(0.85, 0.98, far));
+  let q = abs((frame.sunViews[0] * vec4f(p, 1.0)).xy);
+  // The two are drawn with more and with less, so one goes over into the other a little at a time
+  let far = smoothstep(0.78, 0.98, max(q.x, q.y));
+  if (far <= 0.0) { return shadeIn(0u, p, 0.00012, reads); }
+  let r = abs((frame.sunViews[1] * vec4f(wide, 1.0)).xy);
+  let sun = mix(shadeIn(1u, wide, 0.0006, reads), 0.75, smoothstep(0.80, 0.98, max(r.x, r.y)));
+  if (far >= 1.0) { return sun; }
+  return mix(shadeIn(0u, p, 0.00012, reads), sun, far);
 }
 
 /**

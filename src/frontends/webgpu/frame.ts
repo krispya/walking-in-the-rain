@@ -66,7 +66,6 @@ export type FrameSize = {
 const _inverse = mat4.create();
 const _ball = vec3.create();
 const _part = mat4.create();
-const _middle = vec3.create();
 
 /** Writes where the nearest cars stand, and their yaw. Where there are none they are far below. */
 function writeStanding(frame: Float32Array, world: World, eye: ArrayLike<number>) {
@@ -121,12 +120,9 @@ export function writeFrame(frame: Float32Array, world: World, size: FrameSize) {
   frame.set([lines, color, child, walked], PAINTING);
   frame.set([...TO_SUN, WIND], SUN);
   frame.set([size.coarse, Math.min(size.sparse, 1e9)], DETAIL);
-  // The last row of a perspective view is the way the camera faces
-  const [aheadX, aheadZ] = [view.viewProjection[3]!, view.viewProjection[11]!];
-  for (const [i, { radius, ahead }] of SHADES.entries()) {
+  for (const [i, shade] of SHADES.entries()) {
     if (!size.isShadeDue(i, cut)) continue;
-    vec3.set(_middle, position[0] + aheadX * ahead, position[1], position[2] + aheadZ * ahead);
-    aimSun(frame.subarray(SUN_VIEWS + i * 16), _middle, radius, size.shadeSize);
+    aimSun(frame.subarray(SUN_VIEWS + i * 16), position, shade, size.shadeSize);
   }
   for (const [part, unbind] of UNBIND.entries()) {
     const start = part * 16;

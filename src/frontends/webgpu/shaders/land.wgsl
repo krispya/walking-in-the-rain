@@ -94,27 +94,37 @@ fn meadow(p: vec2f, lush: f32, tone: vec3f, rough: f32) -> vec3f {
 }
 
 /**
- * Leaves the wind has already brought down, in the colors of the trees over them, and last year's stalks
- * of grass, lying flat. Leaves and stalks are how likely each is to lie on a hand's breadth of ground.
+ * What lies about at the end of a dry summer: twigs, chips of bark, acorns, crumbled leaves of last year
+ * the color of the earth, and stalks of dead grass. Wood and stalks are how likely either is to lie on a
+ * hand's breadth of ground.
  */
-fn fallen(p: vec2f, leaves: f32, stalks: f32, footprint: f32) -> vec4f {
+fn fallen(p: vec2f, wood: f32, stalks: f32, footprint: f32) -> vec4f {
   var out = vec4f(0.0);
   for (var i = 0; i < 2; i++) {
-    let wide = 0.16 + 0.09 * f32(i);
-    if (footprint > wide * 0.53) { continue; }
-    let q = p / wide + f32(i) * 7.3;
+    let wide = 0.11 + 0.12 * f32(i);
+    if (footprint > wide * 0.4) { continue; }
+    // Squares that lie askew, or it would show that there are rows of them
+    let q = vec2f(p.x * 0.83 - p.y * 0.56, p.x * 0.56 + p.y * 0.83) / wide + f32(i) * 7.3;
     let cell = vec2i(floor(q));
     let seed = hashCell(cell.x, cell.y);
     let isStalk = seed > 1.0 - stalks;
-    if (seed > leaves && !isStalk) { continue; }
+    if (seed > wood && !isStalk) { continue; }
     let turn = hashCell(cell.x + 31, cell.y) * TAU;
-    let o = fract(q) - 0.5 - (vec2f(hashCell(cell.x, cell.y + 57), hashCell(cell.x + 77, cell.y)) - 0.5) * select(0.4, 0.1, isStalk);
-    let along = vec2f(cos(turn) * o.x + sin(turn) * o.y, cos(turn) * o.y - sin(turn) * o.x);
-    let leaf = length(along * vec2f(1.0, 1.9 + abs(along.x) * 2.0));
-    // A stalk is thin, and thinner to one end
-    let stalk = max(abs(along.y) * 0.16 / 0.018 + along.x * 0.12, abs(along.x) * 0.60);
-    let cover = (1.0 - smoothstep(0.24, 0.30, select(leaf, stalk, isStalk))) * saturate(select(1.6, 1.3, isStalk) - footprint / wide * select(3.0, 14.0, isStalk));
-    let color = select(mix(srgb(0.86, 0.60, 0.16), srgb(0.62, 0.32, 0.13), hashCell(cell.x + 5, cell.y + 9)), srgb(0.72, 0.61, 0.42), isStalk);
+    let sort = hashCell(cell.x + 5, cell.y + 9);
+    let isTwig = isStalk || sort < 0.34;
+    let small = mix(0.45, 1.0, hashCell(cell.x + 43, cell.y + 3));
+    let o = (fract(q) - 0.5 - (vec2f(hashCell(cell.x, cell.y + 57), hashCell(cell.x + 77, cell.y)) - 0.5) * select(0.62, 0.1, isTwig)) / small;
+    var along = vec2f(cos(turn) * o.x + sin(turn) * o.y, cos(turn) * o.y - sin(turn) * o.x);
+    // Neither a twig nor a stalk is quite straight, and each is thinner to one end
+    along.y += (along.x * along.x - 0.04) * (sort - 0.17) * select(1.6, 0.5, isStalk);
+    let thin = max(abs(along.y) * wide / select(0.028, 0.018, isStalk) + along.x * 0.12, abs(along.x) * 0.60);
+    // A chip has corners, an acorn or a small stone has none
+    let chip = max(abs(along.x) * 0.95 + abs(along.y) * 0.5, abs(along.y) * 2.1);
+    let nut = length(along * vec2f(1.7, 2.3));
+    let shape = select(select(nut, chip, sort < 0.82), thin, isTwig);
+    let cover = (1.0 - smoothstep(0.24, 0.30, shape)) * saturate(select(1.5, 1.3, isTwig) - footprint / (wide * small) * select(3.4, 12.0, isTwig));
+    var color = mix(srgb(0.36, 0.26, 0.18), srgb(0.55, 0.42, 0.29), hashCell(cell.x + 23, cell.y + 9));
+    if (isStalk) { color = srgb(0.72, 0.61, 0.42); }
     out = mix(out, vec4f(color * (0.7 + 0.5 * hashCell(cell.x + 19, cell.y)), 1.0), cover);
   }
   return out;
@@ -204,17 +214,22 @@ fn layGround(p: vec3f, n: vec3f, away: f32, footprint: f32) -> Ground {
   id = mix(id, 1.1, curb);
 
   let made = max(trail, max(slab, road));
-  let leaves = fallen(p.xz, saturate(shade * 0.55 + 0.03 + 0.10 * bare) * mix(1.0, 0.55, water) * (1.0 - bed), 0.8 * bare * mid * (1.0 - max(made, bed)), footprint);
-  color = mix(color, leaves.rgb, leaves.a * 0.92);
-  id = mix(id, id + 0.5, leaves.a * made);
+  // Feet and wheels keep the middle of a path clear. What they kick aside gathers along its edges, in
+  // drifts, thickest under the trees.
+  let inside = max(cover.x, max(cover.y, cover.z));
+  let edge = exp(-pow((inside - 0.06) / 0.24, 2.0));
+  let strewn = mix(0.10 + 0.42 * shade + 0.10 * bare, 0.0, smoothstep(0.0, 0.42, inside + (mid - 0.5) * 0.3)) + edge * (0.14 + 0.5 * shade);
+  let litter = fallen(p.xz, saturate(strewn * smoothstep(0.30, 0.68, 0.5 * mid + 0.5 * broad + 0.22 * shade)) * (1.0 - water) * (1.0 - bed), 0.8 * bare * mid * (1.0 - max(made, bed)), footprint);
+  color = mix(color, litter.rgb, litter.a * 0.9);
+  id = mix(id, id + 0.22, litter.a * made);
 
   // Everything is darker for being wet, and standing water shows the sky
   let film = max(road * 0.30, max(slab * 0.20, trail * 0.14));
   color *= mix(1.0, 0.66, max(film, bed * 0.28));
-  color = mix(color, color * vec3f(0.42, 0.44, 0.48), water * (1.0 - leaves.a));
+  color = mix(color, color * vec3f(0.42, 0.44, 0.48), water * (1.0 - litter.a));
   out.color = color;
   out.id = mix(id, id + 0.3, water * made);
-  out.gloss = max(max(film * (0.6 + 0.8 * mid), water), 0.09 * waterline * bed) * (1.0 - leaves.a);
+  out.gloss = max(max(film * (0.6 + 0.8 * mid), water), 0.09 * waterline * bed) * (1.0 - litter.a);
   let near = 1.0 - smoothstep(9.0, 24.0, away);
   var rings = 0.0;
   if (near > 0.0) {
@@ -284,7 +299,10 @@ fn landFragment(in: LandOut) -> SceneOut {
   var it: Lit;
   it.n = normalize(in.normal);
   if (dot(it.n, toEye) < 0.0 && in.kind != GROUND) { it.n = -it.n; }
-  it.open = 1.0;
+  // Under a roof the normal is short, by how much of the sky is out of sight. See addHouses.
+  it.open = saturate((length(in.normal) - 0.25) / 0.72);
+  // and nothing but the floor lights a ceiling
+  if (it.n.y < -0.35) { it.open *= 0.45; }
   it.thin = 0.0;
   it.wander = cloudy(p.xz * 3.1 + p.y * 2.7);
   var grain = 0.0;
@@ -474,6 +492,18 @@ fn landFragment(in: LandOut) -> SceneOut {
       // Courses of brick with pale mortar between them. Flat on the ground they lie the same way.
       let isFlat = abs(in.normal.y) > 0.6;
       let along = dot(p, normalize(vec3f(-in.normal.z, 0.0, in.normal.x) + vec3f(1e-5, 0.0, 0.0)));
+      if (in.mark.x > 0.5) {
+        // or blocks of tan concrete, stained where the rain runs down and where it splashes up
+        let high = p.y - groundAt(p.xz);
+        var b = vec2f(along, high) / vec2f(0.406, 0.203);
+        b.x += 0.5 * (floor(b.y) - 2.0 * floor(floor(b.y) * 0.5));
+        let near = 1.0 - smoothstep(0.03, 0.12, footprint);
+        let gap = max(smoothstep(0.465, 0.485, abs(fract(b.x) - 0.5)), smoothstep(0.43, 0.47, abs(fract(b.y) - 0.5)));
+        let runs = noise(vec2f(along * 2.3, high * 0.25));
+        it.color = srgb(0.62, 0.54, 0.44) * mix(1.0, mix(0.88, 1.08, hashCell(i32(floor(b.x)), i32(floor(b.y)))), near) * mix(0.84, 1.06, grain);
+        it.color *= (1.0 - 0.30 * gap * near) * (1.0 - 0.24 * smoothstep(0.45, 0.8, runs) * smoothstep(0.4, 1.9, high)) * mix(0.72, 1.0, smoothstep(0.0, 0.45, high + 0.2 * (grain - 0.5)));
+        break;
+      }
       var q = vec2f(along, p.y) / vec2f(0.215, 0.076);
       if (isFlat) { q = p.xz / vec2f(0.215, 0.108); }
       let course = floor(q.y);

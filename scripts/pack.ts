@@ -8,6 +8,7 @@
 // scripts/child.py and scripts/child-light.ts write, and writes public/assets.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
+import { GOES_ON } from '../src/place/limbs.ts';
 import { HILLS, type Survey } from '../src/place/load.ts';
 import { writeColumns, type Plan } from './columns.ts';
 
@@ -95,7 +96,7 @@ save(
 );
 
 // ---- The hills: how high the skyline is, in steps too small to see, and then a picture
-// of how light, how far, how wooded and how misty they are, from 0 to 63 but in no more steps than show
+// of how light and how far they are, where an oak stands and how misty it is, in no more steps than show
 {
   const file = read('place/hills.bin');
   const [wide, tall] = new Uint32Array(file, 0, 2) as unknown as [number, number];
@@ -107,10 +108,9 @@ save(
       bytes: 2,
       guesses: plain,
     },
-    ...[1, 1, 7, 3].map((step, k): Plan => ({
-      values: Array.from(
-        picture.subarray(k * wide * tall, (k + 1) * wide * tall),
-        (v) => Math.round((v * 63) / step) * step
+    ...[2, 4, 12, 12].map((step, k): Plan => ({
+      values: Array.from(picture.subarray(k * wide * tall, (k + 1) * wide * tall), (v) =>
+        Math.min(255, Math.round((v * 255) / step) * step)
       ),
       bytes: 1,
       guesses: [['around', wide]],
@@ -151,17 +151,24 @@ save(
   const [from, to] = [0, 4].map((end) =>
     steps.map((step, k) => field(words, 10, end + k, over(step)))
   );
-  const sort = sortByPlace(survey.limbs, from!);
+  const [foot, tip] = [3, 7].map((at) => field(words, 10, at, over(8)));
+  const kind = field(new Uint8Array(words.buffer), 20, 16);
+  // One that the next goes on from is not told where it ends
+  for (const [, first, count] of survey.limbs) {
+    for (let i = first; i < first + count - 1; i++) {
+      if (tip![i] !== foot![i + 1] || to!.some((end, k) => end[i] !== from![k]![i + 1])) continue;
+      kind[i]! += GOES_ON;
+      tip![i] = foot![i]!;
+      for (const [k, end] of to!.entries()) end[i] = from![k]![i]!;
+    }
+  }
   save('place/limbs.bin', [
-    ...from!.map((values): Plan => ({ values: sort(values), bytes: 2, guesses: plain })),
-    ...to!.map((values, k): Plan => ({
-      values: sort(values),
-      bytes: 2,
-      guesses: [['beside', k], ...plain],
-    })),
-    { values: sort(field(words, 10, 3, over(8))), bytes: 2, guesses: plain },
-    { values: sort(field(words, 10, 7, over(8))), bytes: 2, guesses: [['beside', 6], ...plain] },
-    { values: sort(field(new Uint8Array(words.buffer), 20, 16)), bytes: 1, guesses: plain },
+    ...from!.map((values): Plan => ({ values, bytes: 2, guesses: plain })),
+    ...to!.map((values, k): Plan => ({ values, bytes: 2, guesses: [['beside', k], ...plain] })),
+    { values: foot!, bytes: 2, guesses: plain },
+    { values: tip!, bytes: 2, guesses: [['beside', 6], ...plain] },
+    { values: kind, bytes: 1, guesses: plain },
+    { values: field(new Uint8Array(words.buffer), 20, 17), bytes: 1, guesses: plain },
   ]);
 }
 

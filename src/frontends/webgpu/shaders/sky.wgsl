@@ -59,33 +59,39 @@ fn treetopsAt(turn: f32) -> f32 {
   return 0.004 + 0.015 * groves * groves + 0.009 * sqrt(crowns) * (0.4 + groves) + 0.0022 * twigs;
 }
 
-/** The hills at a point under the skyline, in flat tones: gold grass, dark oaks, and all the air in front. */
+/**
+ * The hills at a point under the skyline: gold grass, a few dark oaks, and all the air in front. Their
+ * shape is in the light on them, from the picture that scripts/place/hills.py takes.
+ */
 fn hillAt(turn: f32, up: f32, top: f32, near: f32) -> Hill {
-  let tall = f32(textureDimensions(slopes).y);
-  let row = clamp(1.0 - up / max(top, 0.0001), 0.5 / tall, 1.0 - 0.5 / tall);
-  let slope = textureSampleLevel(slopes, smoothly, vec2f(turn, row), 0.0);
+  let size = vec2f(textureDimensions(slopes));
+  let row = clamp(1.0 - up / max(top, 0.0001), 0.5 / size.y, 1.0 - 0.5 / size.y);
+  let at = vec2f(turn, row);
+  let slope = textureSampleLevel(slopes, smoothly, at, 0.0);
   let away = exp2(slope.g * 6.3);
 
   // Holes in the clouds let the sun onto one hill and then the next
   let time = frame.camera.w;
   let open = noise(vec2f(turn * 40.0 + time * 0.02, slope.g * 9.0 - time * 0.013));
-  let light = slope.r * mix(0.72, 1.12, smoothstep(0.3, 0.6, open));
-  let lit = 0.35 * smoothstep(0.20, 0.30, light) + 0.4 * smoothstep(0.38, 0.46, light) + 0.25 * smoothstep(0.62, 0.70, light);
-
-  // Oaks stand in clumps, which are smaller the further off they are
-  let small = 3400.0 / (0.6 + 0.09 * away);
-  let at = vec2f(turn, up * 0.3) * small;
-  let clump = noise(vec2f(at.x + at.y * 0.7, at.y - at.x * 0.5)) * 0.62 + noise(vec2f(at.x - at.y * 0.4, at.y + at.x * 0.6) * 2.6 + 9.0) * 0.38;
-  let oaks = smoothstep(0.0, 0.10, slope.b * 0.9 - clump);
+  let sun = saturate((slope.r - 0.22) / 0.72) * mix(0.72, 1.12, smoothstep(0.3, 0.6, open));
+  // Round, with the edge of a brush here and there
+  let lit = saturate(0.6 * sun + 0.2 * smoothstep(0.22, 0.34, sun) + 0.2 * smoothstep(0.50, 0.62, sun));
 
   // The first rains have brought up some green in the low ground
   let green = saturate(slope.a * 0.9 + noise(vec2f(turn * 60.0, up * 40.0)) * 0.7 - 0.4 + 0.3 * smoothstep(9.0, 30.0, away));
-  let grass = mix(
-    mix(srgb(0.47, 0.41, 0.42), srgb(0.39, 0.44, 0.40), green),
-    mix(srgb(1.0, 0.80, 0.46), srgb(0.80, 0.78, 0.42), green), lit);
-  // The tops of the crowns catch the light, and the gaps between them do not
-  let wood = mix(srgb(0.17, 0.26, 0.30), srgb(0.53, 0.57, 0.28), lit * smoothstep(0.62, 0.30, clump));
-  var color = mix(grass, wood, oaks);
+  // The hollows see less of the sky
+  let shade = mix(srgb(0.42, 0.36, 0.44), srgb(0.34, 0.39, 0.44), green) * mix(0.50, 1.10, smoothstep(0.0, 0.3, slope.r));
+  var color = mix(shade, mix(srgb(1.0, 0.79, 0.47), srgb(0.88, 0.77, 0.45), green), lit);
+  // and the tops are the first that the sun gets to
+  color += vec3f(0.32, 0.19, 0.05) * smoothstep(0.72, 1.0, lit) * smoothstep(0.55, 0.1, slope.a);
+
+  // An oak is light on the side that is up and toward the sun, and throws a shadow to the other
+  let toward = vec2f(1.1e-3 / TAU, -1.4e-3 / max(top, 0.0001));
+  let behind = textureSampleLevel(slopes, smoothly, at + toward, 0.0).b;
+  let thrower = textureSampleLevel(slopes, smoothly, at + toward * vec2f(1.6, 0.4), 0.0).b;
+  color *= 1.0 - 0.35 * lit * smoothstep(0.42, 0.60, thrower);
+  let crown = mix(srgb(0.17, 0.25, 0.28), srgb(0.50, 0.52, 0.24), (0.25 + 0.75 * lit) * smoothstep(0.02, 0.14, slope.b - behind));
+  color = mix(color, crown, smoothstep(0.44, 0.56, slope.b));
 
   // The rain in the air takes the color out of them, the more the further off, and mist lies between them
   let air = hazeAt(near);
@@ -146,7 +152,10 @@ fn skyFragment(in: SkyOut) -> SceneOut {
   let treetops = treetopsAt(turn);
   let town = smoothstep(0.0, pixel, treetops - up);
   if (town > 0.0) {
-    let crown = noise(vec2f(turn * 1400.0, up * 260.0));
+    // Rounded, and in no rows
+    let at = vec2f(turn * TAU, up) * 210.0;
+    let slanted = vec2f(at.x * 0.8 - at.y * 0.6, at.x * 0.6 + at.y * 0.8);
+    let crown = 0.65 * noise(slanted) + 0.35 * noise(vec2f(at.x * 0.6 + at.y * 1.9, at.y * 0.6 - at.x * 1.9) + 17.0);
     let sunny = smoothstep(0.50, 0.58, crown + 0.5 * smoothstep(0.012, 0.0, treetops - up) - 0.2);
     let leaves = mix(srgb(0.27, 0.35, 0.40), srgb(0.47, 0.52, 0.39), sunny);
     color = mix(color, mix(leaves, hazeAt(near), 0.34 + 0.45 * smoothstep(0.008, -0.004, up)), town);

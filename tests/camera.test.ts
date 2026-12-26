@@ -63,9 +63,9 @@ await test('a camera stays on the near side of a hedge, and goes back out past i
     };
     run(1);
     // Beside the white house, with a tall hedge on one side and the street on the other
-    walkActions(world).goTo(682);
+    walkActions(world).goTo(732);
     world.set(MoveInput, { y: 0 });
-    const ahead = world.get(Place)!.yawAt(682);
+    const ahead = world.get(Place)!.yawAt(732);
     turn(ahead + Math.PI / 2);
     const left = away();
     turn(ahead - Math.PI / 2);

@@ -45,7 +45,7 @@ struct Frame {
 // The color of the ground from the air
 @group(0) @binding(4) var tones: texture_2d<f32>;
 // How high the hills stand in each direction, all the way round, and what is seen of them from there
-// down: how light it is, how far off, how wooded and how misty
+// down: how light it is, how far off, how near the middle of an oak, and how misty
 @group(0) @binding(5) var skyline: texture_2d<f32>;
 @group(0) @binding(6) var slopes: texture_2d<f32>;
 @group(0) @binding(7) var eddies: texture_2d<f32>;

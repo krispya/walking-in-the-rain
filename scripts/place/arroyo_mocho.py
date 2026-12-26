@@ -7,7 +7,8 @@ stood here before the bed was cleared and the eucalyptus was felled. Points are 
 and to the north, as in build.py.
 """
 
-from shapely.geometry import Polygon
+from shapely.geometry import Polygon, box
+from shapely.ops import unary_union
 
 # What each crown is, by its middle. The live oaks are the ones that are dark in March. The valley oaks
 # are bare then, and round and dark in July. Close to the water, whatever was yellow in the fall and
@@ -42,7 +43,7 @@ KINDS = {
         (-332.8, -27), (-319.6, -82.2), (-311.4, -72.5), (-305.1, -37.8), (-298, -71.5), (-274.9, -49.1), (-248.7, -33.3), (-208, -48.9), (-183.8, -61.8),
         (-157.4, -60.2), (-141.5, -66), (-133.5, -62.8), (-117.5, -53.4), (-111.6, -53.2), (-100, -61.9), (-81, -75), (-72.9, -74.9), (-71.1, -63.5), (-60.7, -60.5),],
     "elm": [
-        (-487.7, -112.5), (-483.7, -121.1), (-474, -123.4), (8.6, -73.5), (10.2, -39.8), (27.2, -67.8), (27.3, -45.2), (28.9, -55.7), (35, -71.2), (36.2, -43.7),
+        (8.6, -73.5), (10.2, -39.8), (27.2, -67.8), (27.3, -45.2), (28.9, -55.7), (35, -71.2), (36.2, -43.7),
         (41.2, -64.6), (45, -58.9),],
     "sycamore": [
         (-343, -31.7), (-327, -45.1), (-201.9, -69.4), (-199.5, -77.2), (-190, -53.6), (-164.8, -61.7), (-29.4, -42.6), (-5.8, -64.8), (2.7, -64.8),],
@@ -59,7 +60,7 @@ KINDS = {
 }
 # What only came up after 2012, or is the edge of a roof or of the water tank and not a tree
 GROWN_SINCE = [
-    (-532.7, -114.7), (-523.2, -84.8), (-498.6, -75.6), (-482.7, -68.3), (-470.8, -86.7), (-461.8, -78.2), (-454.6, -76.3), (-451.5, -62.6), (-400.6, -130.9),
+    (-487.7, -112.5), (-483.7, -121.1), (-474, -123.4), (-532.7, -114.7), (-523.2, -84.8), (-498.6, -75.6), (-482.7, -68.3), (-470.8, -86.7), (-461.8, -78.2), (-454.6, -76.3), (-451.5, -62.6), (-400.6, -130.9),
     (-385.6, -78.2), (-378.4, -95.7), (-371.2, -74.6), (-367.9, -131.9), (-366.4, -79.4), (-328.8, -72.8), (-185.1, -36.8), (-181.7, -34.1), (-160, -32.7),
     (-32.4, -22.6), (22.2, -33.9),]
 
@@ -72,11 +73,56 @@ GUMS = [
     (-61, -25, 27, 4.2), (-56, -30, 29, 4.6), (-50, -27, 26, 4.2), (-93, -38.4, 28, 4.6), (-86, -39, 30, 4.8), (-77, -38.2, 31, 4.8), (-70, -41, 29, 4.6),
     (-62, -38.4, 30, 4.8), (-55, -42, 28, 4.6), (-48, -39.8, 27, 4.4), (-66, -47, 26, 4.4), (-76, -46.5, 25, 4.2), (-44, -45, 24, 4.0)]
 
+# The ways from the park down to the track along the creek, as walkers had worn them by 2010, from the
+# photograph of that year. The narrow ones over the rise show best in 2022 and 2025, when less grew on it.
+# Each is half as wide as its first number, in meters.
+PARK_PATHS = [
+    # The one that the walk comes down starts further back, and has somewhere to come from
+    (0.75, [(-443.6, -136.5), (-444.6, -132.8), (-451.4, -128.8), (-457.2, -126.2), (-462.6, -123.2)]),
+    # It meets the track at both corners, and the track goes on to the west past the end of the street
+    (0.8, [(-477.6, -90), (-478.4, -86), (-481, -82.4)]),
+    (1.75, [(-560, -76), (-545, -76.4), (-520, -77.4), (-500, -78.7), (-480, -80.6), (-469, -81.1)]),
+    # Along the top of the lawn from the street, down to the track again, and along the wall
+    (0.95, [(-549.5, -91.2), (-530, -92.2), (-513, -93), (-497, -93.9), (-484, -94.4), (-476.8, -95.6)]),
+    (0.85, [(-510, -93), (-509.8, -87), (-508, -79)]),
+    (1.05, [(-515.2, -94), (-515.3, -110), (-514.9, -135), (-513.9, -170), (-513.6, -229)]),
+    # To the water
+    (0.5, [(-476.5, -80), (-474.4, -73), (-471.4, -65.5), (-468.8, -60)]),
+    # Up to the water tanks, inside their fence, and the way to that from the east
+    (0.85, [(-387.2, -82.5), (-386.6, -87.4), (-386.5, -92.5), (-387.9, -98), (-390.6, -105.3), (-394.9, -112), (-400.2, -117.2), (-406.4, -122), (-411.8, -129), (-415, -138)]),
+    (0.7, [(-374.6, -85.4), (-380.4, -89.4), (-386.6, -94.6)]),
+    # One track after another over the rise: along it, up onto it from the park, on to its far end, and down to the creek
+    (0.42, [(-476.6, -88.8), (-470, -90.3), (-464.5, -92.2), (-456, -96.6), (-448, -99), (-440.5, -100.1), (-430, -100.8), (-421, -100.1), (-411, -98.2), (-401, -97), (-392, -97.4), (-387.6, -98.6)]),
+    (0.45, [(-449.6, -129.4), (-446.4, -124.3), (-444.2, -118.7), (-442.4, -113), (-439, -108.5), (-436, -104.5), (-434.4, -100.6)]),
+    (0.42, [(-439, -108.5), (-435.8, -113), (-431.3, -116.3), (-425.5, -119), (-421.5, -123.5), (-420.4, -130)]),
+    (0.4, [(-433.4, -76.4), (-431.6, -82), (-430.2, -88), (-430.9, -95), (-430.2, -100.8)]),
+    # And to the water again, further down the creek
+    (0.45, [(-357.2, -84), (-357.6, -75), (-356.8, -68.4), (-359.5, -65), (-363.4, -58.5), (-365, -53)]), (0.4, [(-356.8, -68.4), (-352, -67), (-346.5, -64.5)]),
+    (0.45, [(-190, -89.5), (-188.3, -82), (-188, -74), (-187, -68.5)])]
+# Of concrete, over the lawns from the court to the road, south of the footbridge
+POURED_PATHS = [(0.75, [(22.9, -101.2), (24.7, -98), (26.6, -93.9), (29.1, -87.3), (30.7, -83.8), (34.1, -81), (40.7, -78.5), (47.6, -76), (52.3, -76.9), (55.8, -79.1), (57.6, -81.4)])]
+# Of asphalt, from the trail up to the end of the footbridge and on to the road
+PAVED_PATHS = [(1.35, [(9.6, -33.9), (13.6, -31.4), (17.6, -28.6), (22, -27.8), (25.6, -26.9), (27.4, -24.6), (27.2, -21)]), (1.4, [(27.4, -34.9), (26.9, -31), (26.6, -27)])]
+# The paved trail is concrete where it goes down under the two bridges, and up to a street on the far bank
+POURED = unary_union([Polygon([(14, -36.6), (17.6, -33.2), (30, -33), (66, -30), (66, -49), (14, -49)]), box(-225, -23, -219, -10)])
+# Where these stand in for what the street map has, which goes from corner to corner
+RETRACED = unary_union([Polygon([(-489, -139), (-438, -139), (-438, -83), (-489, -83)]), box(9, -39, 29, -21), box(16, -110.8, 57.4, -75)])
+# What was watered and mowed in 2010
+LAWN = Polygon([(-513, -96), (-482, -96.4), (-479, -100), (-477.6, -107.5), (-475.8, -113.6), (-471.6, -118.6), (-463.4, -124.3), (-452, -129.8), (-446, -133.6),
+                (-446.6, -139), (-450.6, -146.5), (-463, -158), (-467.2, -169.5), (-467.2, -181), (-464, -189.6), (-458.8, -199.2), (-450, -217), (-446.5, -229), (-512, -229)])
+# A wall of concrete block parts the gardens from the creek and the park. The lidar has it to the
+# centimeter: as high as a tall man behind the corner house, and half as high to the sidewalk.
+WALL = [([(-541.6, -95.9), (-517.55, -95.9), (-517.55, -117.4), (-517.8, -138.8), (-517.8, -160), (-517.8, -182), (-517.8, -204), (-517.8, -228)], 1.9),
+        ([(-549.4, -96), (-541.6, -95.9)], 0.92)]
+# What keeps cars that come to the end of the street off the track
+BARRIER = [(-557.6, -94.5), (-553.4, -94.6)]
+
 # Two Canary Island date palms that came up by themselves, and how high they are. The lidar shows every
 # frond of the one that stands under the oaks.
 PALMS = [(-78.8, -56, 10.6), (-174.3, -23, 8.0)]
-# and a fan palm by the path, on a thin trunk that is the straightest line on the whole creek: as high as
-# its shadow of 2010 has it, with its head as wide as the lidar does
+# and a Mexican fan palm by the path. The lidar has its trunk 35 centimeters thick and straighter than
+# anything else on the creek, too thin for the Californian kind, under a head less than five meters wide.
+# It was 19 meters high by 2021. This is as high as its shadow of 2010 has it.
 FAN_PALM = (-159.2, -78.3, 13.5, 2.1)
 
 # The thicket along the water, and in the bend above the ford, that was green in May of 2012 and has been

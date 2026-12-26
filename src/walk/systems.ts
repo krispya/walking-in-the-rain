@@ -3,7 +3,7 @@ import { BoomState, Following, Shot } from '../camera/traits.ts';
 import { Painting } from '../painting/traits.ts';
 import { placeCharacter } from '../physics/context.ts';
 import { Character, Physics } from '../physics/traits.ts';
-import { limitAt } from '../place/roam.ts';
+import { findGrounds, limitAt } from '../place/roam.ts';
 import { Place } from '../place/traits.ts';
 import { Head, IsPlayer } from '../player/traits.ts';
 import { Transform } from '../spatial/traits.ts';
@@ -24,7 +24,10 @@ export const trackWalk = system((world) => {
     .query(Transform, R(Character), Global(Walk), R(Global(Place, Physics)), IsPlayer)
     .each((transform, body, walk, place, physics) => {
       const { $0: x, $1: y, $2: z } = transform.position;
-      const { along, across, isLeft } = place.nearest(x, z, walk.along);
+      const grounds = findGrounds(x, z);
+      // Whoever cuts across the grass comes out much further along
+      const guess = grounds.isOn ? undefined : walk.along;
+      const { along, across, isLeft } = place.nearest(x, z, guess);
       walk.along = along;
       walk.across = across;
       const [px, pz] = place.pointAt(along);
@@ -32,10 +35,13 @@ export const trackWalk = system((world) => {
       const isBeside = place.floorHeight(px, pz) > y + BESIDE;
       walk.isOff = isBeside || across > (walk.isOff ? ON_PATH : OFF_PATH);
       const most = limitAt(along, isLeft);
-      if (across <= most) return;
+      if (across <= most || grounds.isOn) return;
+      // Back to whichever edge is nearer, that of the grounds or as far from the walk as it goes
       const back = most / across;
-      transform.position.write([px + (x - px) * back, y, pz + (z - pz) * back]);
-      placeCharacter(physics, body, [px + (x - px) * back, y, pz + (z - pz) * back]);
+      const [toX, toZ] =
+        grounds.away < across - most ? grounds.edge : [px + (x - px) * back, pz + (z - pz) * back];
+      transform.position.write([toX, y, toZ]);
+      placeCharacter(physics, body, [toX, y, toZ]);
     });
 });
 

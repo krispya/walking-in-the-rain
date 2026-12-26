@@ -2,7 +2,7 @@
 
 [Take the walk](https://krispya.github.io/walking-in-the-rain/) in a browser with WebGPU, on a computer or a phone. An iPhone needs iOS 26 or later.
 
-A child walks down a path in the rain. At first there is only white paper, their footsteps, and the shape the rain makes as it breaks on them. As they go on, the world is drawn in around them in pencil, then the color runs out over it, and last of all the child is painted too. It is a real path in Livermore, California: along a creek, over a footbridge, up the road and through a church parking lot with big palm trees.
+A child walks down a path in the rain. At first there is only white paper, their footsteps, and the shape the rain makes as it breaks on them. As they go on, the world is drawn in around them in pencil, then the color runs out over it, and last of all the child is painted too. It is a real path in Livermore, California: down out of a park, along a creek, over a footbridge, up the road and through a church parking lot with big palm trees.
 
 Leave the controls alone and the child walks by themselves. At the end the rain washes the picture away and it begins again.
 
@@ -16,7 +16,7 @@ On a phone, touch anywhere and drag to walk. Swipe with a second finger to look 
 
 The screen stays on while the walk is open, once you have touched it. To play with no browser round the picture, add the page to your home screen: in Safari, Share and then Add to Home Screen.
 
-Add `?stage=3` to the address to start further into the painting, `?at=535` to start so many metres along the walk, and `?stats` to see the frame rate.
+Add `?stage=3` to the address to start further into the painting, `?at=585` to start so many metres along the walk, and `?stats` to see the frame rate.
 
 ## Running it
 
@@ -32,8 +32,8 @@ The files in `public/assets` are made by the scripts in `scripts`. After `script
 ## Where it comes from
 
 - **The map.** Streets, paths and buildings are from [OpenStreetMap](https://www.openstreetmap.org/copyright), © OpenStreetMap contributors, under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). What is derived from it, in `public/assets/place`, is available under the same license.
-- **The ground and the trees.** The trees stand where the [USGS 3D Elevation Program](https://www.usgs.gov/3d-elevation-program) lidar struck them. Along the street, those that were cut down since are put back from a USGS photograph from the air of June 1993. The color of the ground is from the USDA National Agriculture Imagery Program. All three are in the public domain. Along the creek, the eucalyptus and the willows that are gone are put back from photographs of 2010 and 2012. The grass is thick, thin or worn away in the same places as in a photograph of May 2016, with smaller patches made up between.
-- **The hills.** They stand all the way round as they do in life, from the same two surveys, for 75 km. They are smoothed, and drawn three to eight times taller than they are, the lowest the most, or they would be lost behind the grass.
+- **The ground and the trees.** The trees stand where the [USGS 3D Elevation Program](https://www.usgs.gov/3d-elevation-program) lidar struck them. Along the street, those that were cut down since are put back from a USGS photograph from the air of June 1993. The color of the ground is from the USDA National Agriculture Imagery Program. All three are in the public domain. Along the creek, the eucalyptus and the willows that are gone are put back from photographs of 2010 and 2012. The wood of each tree is grown from its foot out to the leaves that the lidar struck. The grass is thick, thin or worn away in the same places as in a photograph of May 2016, with smaller patches made up between.
+- **The hills.** They stand all the way round as they do in life, from the same two surveys, for 75 km. They are smoothed, and drawn three to eight times taller than they are, the lowest the most, or they would be lost behind the grass. Their tops are bare, for the sun dries them out, and a few oaks stand down the sides.
 - **The plants.** Which kinds grow where was told with the help of sightings on [iNaturalist](https://www.inaturalist.org).
 - **The child.** Modeled in Blender, with a head and hands from [MakeHuman](http://www.makehumancommunity.org) ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)).
 - **The sound.** Cut from [Freesound](https://freesound.org) recordings, all CC0, by jmbphilmes, nyoz, CAT-FOX_ALEX, NickTayloe, VKProduktion, audioninja001, Yuval, Whats_T, OBXJohn and launemax. `scripts/sound.py` lists each of them.

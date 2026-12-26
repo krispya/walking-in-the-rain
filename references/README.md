@@ -54,11 +54,20 @@ Drawn from the survey of Alameda County of 2021 by the [USGS 3D Elevation Progra
 - **Further off** it comes in patches a few meters across: tall oats, short thin grass with earth between, and straw lying flat. `scripts/place/build.py` finds the large ones in the picture of May 2016, by how alive, how yellow and how bright the ground is, and the shaders make up the small ones.
 - **Under the trees** there is little but leaves, and clumps at their feet.
 
+## What stood along the creek, and when
+
+- **The way in** from the park, and the narrower ways over the rise, are as walkers had worn them by 2010. They were traced from the photograph from the air of that year, and how the ground falls is from the lidar.
+- **The wall** between the lawn and the gardens is of concrete block, 1.9 meters high by the lidar.
+- **The white fences** of three rails at the north end of the footbridge are in the photographs of 2005.
+- **The power line** at the end of the walk, with its poles, arms and wires, is from the lidar.
+- **On the ground** in the dry months are twigs, bark, acorns and stalks, more of them under the trees, and few where people walk.
+
 ## How the trees by the creek were told apart
 
 - **The path** runs on the track in every picture from 2010 to 2026, to within a meter or two.
 - **Live oaks** are dark in March. **Valley oaks** are bare then, and round and dark in July.
 - **The eucalyptus** on the north bank stood until after July of 2018 and was gone by May of 2021. One of them is left, by the footbridge.
+- **The fan palm** beside the path is the Mexican kind, _Washingtonia robusta_. Its trunk is 35 centimeters thick in the lidar, half of what the Californian kind has, and its head is less than five meters wide. By its shadow it was 13.5 meters high in 2010, and it was 19 in 2021.
 - **The willows** along the water and in the bend were green in May of 2012, and have been washed out or cleared.
 - **Elms** by the footbridge, by a photograph of their leaves, and the shape and seasons of the rest.
 - **Less sure:** which of the trees by the water are cottonwood, sycamore, walnut or willow.
@@ -67,4 +76,5 @@ Drawn from the survey of Alameda County of 2021 by the [USGS 3D Elevation Progra
 
 - On how Mixtape is made: [Creative Bloq](https://www.creativebloq.com/3d/video-game-design/the-opposite-of-ai-slop-how-mixtapes-handmade-animation-builds-real-emotion), [Unreal Engine](https://www.unrealengine.com/developer-interviews/mixtape-making-the-magic-of-nostalgia-come-alive-in-unreal-engine-5), [80 Level](https://80.lv/articles/interview-how-mixtape-synchronizes-gameplay-animation-music-with-ue5), [This Week in Videogames](https://thisweekinvideogames.com/feature/how-to-make-a-mixtape-beethoven-and-dinosaur-developer-interview/)
 - What grows along the walk: [iNaturalist](https://www.inaturalist.org/observations?iconic_taxa=Plantae&nelat=37.6755&nelng=-121.7655&swlat=37.6700&swlng=-121.7755)
+- How the two fan palms differ: [University of Florida](https://ask.ifas.ufl.edu/publication/ST669), [Horticultural Flora of South-eastern Australia](https://hortflora.rbg.vic.gov.au/taxon/adadd1c4-5340-11e7-b82b-005056b0018f)
 - The church: [how its roof was redone](https://bertolinidirect.com/blog/case-study-cedar-grove-community-church)

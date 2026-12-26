@@ -9,4 +9,4 @@ export const OFF_PATH = 2.5;
 export const ON_PATH = 1.2;
 
 /** Places along the walk to go straight to, in metres: the oaks, the footbridge, the road, the palms. */
-export const PLACES = { oaks: 205, bridge: 535, road: 640, palms: 827 } as const;
+export const PLACES = { oaks: 255, bridge: 585, road: 690, palms: 877 } as const;

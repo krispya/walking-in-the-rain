@@ -267,6 +267,7 @@ export async function createPipelines(
     shades,
     grass,
     ground,
+    twig,
     leafDab,
     massDab,
     sky,
@@ -313,6 +314,7 @@ export async function createPipelines(
       )
     ),
     drawScene('ground', [], { fragment: 'land' }),
+    drawScene('twig', [LEAF_LAYOUT], { fragment: 'plant' }),
     drawScene('leaf', [LEAF_LAYOUT], { fragment: 'dab', constants: { DAB: 1 } }),
     drawScene('mass', [LEAF_LAYOUT], { fragment: 'dab', constants: { DAB: 1 } }),
     drawScene('sky', [], { depth: { depthWriteEnabled: false, depthCompare: 'less-equal' } }),
@@ -410,6 +412,7 @@ export async function createPipelines(
     shades: shades.map(byName),
     grass,
     ground,
+    twig,
     dabs: { leaf: leafDab, mass: massDab },
     sky,
     print,

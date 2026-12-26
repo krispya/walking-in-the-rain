@@ -28,11 +28,11 @@ export const clumpShare = (away: number, sparse: number) =>
 export const isDab = (away: number, sparse: number) => away > 2 * sparse;
 
 /**
- * The same for the dark inside the crowns. Where every leaf is drawn they hide the edges of it from
- * close by, and what a plain dab hides costs nothing to paint. On a phone there are too few of them.
+ * The same for the dark inside the crowns. What a plain dab hides costs nothing to paint, but nearer
+ * than this its corners show between the leaves.
  */
 export const isMassDab = (away: number, sparse: number) =>
-  Number.isFinite(sparse) ? isDab(away, sparse) : away > 12;
+  Number.isFinite(sparse) ? isDab(away, sparse) : away > 18;
 
 /** Pairs of leaflets along the frond of a palm. */
 export const leafletCount = (most: number, away: number, sparse: number) =>
@@ -41,6 +41,12 @@ export const leafletCount = (most: number, away: number, sparse: number) =>
 /** The radius of the thinnest limb worth drawing. Past `sparse` a twig is thinner than a pixel. */
 export const finestLimb = (away: number, sparse: number) =>
   Number.isFinite(sparse) ? away * 0.0004 : 0;
+
+/** How far off a twig shows, and the shoots that its leaves are on, which are thinner. */
+export const twigSight = (sparse: number) => (Number.isFinite(sparse) ? 0.75 * sparse : 42);
+export const SHOOT_SIGHT = 0.55;
+/** Shoots to a clump of leaves. See shootOf in plants.wgsl. */
+export const SHOOTS = 5;
 
 /** Sides to a limb. */
 export const limbSides = (away: number, sparse: number) =>

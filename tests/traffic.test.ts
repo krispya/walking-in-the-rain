@@ -18,7 +18,7 @@ import { createWorld } from '../src/world.ts';
 import { readPlace } from './place.ts';
 
 /** Where the walk crosses the street, in metres along the walk. */
-const CROSSING = [580, 601] as const;
+const CROSSING = [630, 651] as const;
 
 async function scene(t: TestContext) {
   const world = createWorld(await createPhysics(), await readPlace());
@@ -54,7 +54,7 @@ function look(world: World) {
 
 await test('cars go both ways, each on the right, and never into one another', async (t) => {
   const { world, run } = await scene(t);
-  walkActions(world).goTo(300);
+  walkActions(world).goTo(350);
   const seen = new Set<number>();
   run(90, () => {
     const cars = drives(world);
@@ -92,7 +92,7 @@ await test('cars stop for the child to cross, and then go on', async (t) => {
   let stopped = 0;
   for (let k = 0; k < 6; k++) {
     // Each time with the cars somewhere else
-    walkActions(world).goTo(400);
+    walkActions(world).goTo(450);
     run(5 + k * 3.7);
     walkActions(world).goTo(CROSSING[0] - 9);
     let hasStopped = false;
@@ -114,7 +114,7 @@ await test('the child can stand in the road, and cannot walk through a car', asy
   const place = world.get(Place)!;
   const { street } = world.get(Traffic)!;
   // In the lane that comes up the street, facing down it
-  walkActions(world).goTo(640);
+  walkActions(world).goTo(690);
   const [x, z] = street.pointAt(240, -LANE);
   const [ax, az] = street.pointAt(241, -LANE);
   playerActions(world).teleport([x, place.floorHeight(x, z), z], Math.atan2(x - ax, z - az));

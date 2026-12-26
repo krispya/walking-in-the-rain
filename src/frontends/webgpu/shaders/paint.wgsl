@@ -251,5 +251,7 @@ fn paintFragment(in: PaintOut) -> @location(0) vec4f {
   // The corners of the picture fall away
   let corner = in.uv - 0.5;
   picture *= 1.0 - settled * 0.42 * smoothstep(0.18, 0.62, dot(corner, corner) * 1.35);
+  // A soft sky would come out in bands where each color has few steps. The upscaler takes the grain out.
+  if (GRAIN > 0.0) { picture += GRAIN * (2.0 * hashCell(i32(in.clip.x), i32(in.clip.y) + i32(frame.camera.w * 60.0)) - 1.0); }
   return vec4f(picture, 1.0);
 }
