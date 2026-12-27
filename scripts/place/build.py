@@ -35,6 +35,7 @@ import arroyo_mocho  # noqa: E402
 import cedar_grove  # noqa: E402
 import college  # noqa: E402
 import flat_top  # noqa: E402
+import june_1993  # noqa: E402
 import peppertree  # noqa: E402
 import roofs  # noqa: E402
 import survey  # noqa: E402
@@ -615,11 +616,15 @@ clumps = np.concatenate(clumps)
 struck_trees, many = [k for k, t in trees.items() if not t.get("planted")], np.bincount(clumps[:, 8].astype(int), minlength=max(trees) + 1)
 # and one bush has the shape of another, whatever they are
 BUSHES = ("willow", "muleFat", "coyoteBrush", "elder")
-in_thicket = [(name, *bush) for name, bushes in arroyo_mocho.THICKET.items() for bush in bushes]
-planted = [clumps]
-for name, a, b, high, wide in arroyo.PLANTED + in_thicket:
+then = june_1993.Photograph(WEST, NORTH, (ROWS, COLS))
+in_thicket = [(name, *bush) for name, bushes in arroyo_mocho.THICKET.items() for bush in bushes if then.crown(*bush[:2], bush[3])[0] > 0.75]
+struck, as_struck = clumps, {k: dict(trees[k]) for k in struck_trees}
+
+
+def after_its_kind(name, a, b, high, wide):
+    """Plants one, with the leaves of whichever is most like it."""
     k, base = plant_one(name, a, b, high, wide)
-    if high < 7 and name not in BUSHES:
+    if high < 7 and name not in (*BUSHES, "liveOak", "valleyOak"):
         # A young tree is a ball of leaves, a little ragged, on a bare stem
         many_ = round(6.5 * wide * high * 0.62)
         rise, turn = 1 - 2 * (np.arange(many_) + 0.5) / many_, np.arange(many_) * 2.39996 + rng.random() * 6.283
@@ -627,12 +632,11 @@ for name, a, b, high, wide in arroyo.PLANTED + in_thicket:
         deep = 0.62 + 0.4 * rng.random((many_, 1)) ** 0.6
         p = np.array([a, b, base + 0.64 * high]) + way_out * deep * [wide - 0.3, wide - 0.3, 0.34 * high]
         column = np.ones(many_)
-        planted.append(np.c_[p, way_out * 0.92, 0.65 + 0.3 * rise, column * 0.8, column * k, p[:, 2] - base])
-        continue
+        return np.c_[p, way_out * 0.92, 0.65 + 0.3 * rise, column * 0.8, column * k, p[:, 2] - base]
     alike = lambda t: abs(math.log(t["H"] / high)) + 0.6 * abs(math.log(t["R"] / t["H"] * high / wide)) + 0.004 * abs(t["away"] - trees[k]["away"])
     kin = BUSHES if name in BUSHES else (name,)
-    model = min((j for j in struck_trees if trees[j]["name"] in kin and many[j] > 9 * high * wide), key=lambda j: alike(trees[j]))
-    leaves, tree = clumps[clumps[:, 8] == model].copy(), trees[model]
+    model = min((j for j in struck_trees if as_struck[j]["name"] in kin and many[j] > 9 * high * wide), key=lambda j: alike(as_struck[j]))
+    leaves, tree = struck[struck[:, 8] == model].copy(), as_struck[model]
     heart, turn = np.median(leaves[:, :2], 0), rng.random() * 6.283
     turned = np.array([[math.cos(turn), -math.sin(turn)], [math.sin(turn), math.cos(turn)]])
     out = (leaves[:, :2] - heart) @ turned.T
@@ -644,7 +648,10 @@ for name, a, b, high, wide in arroyo.PLANTED + in_thicket:
         # Fewer and larger ones, where nobody comes close
         leaves = leaves[rng.random(len(leaves)) < 0.5]
         leaves[:, 7] *= 1.35
-    planted.append(leaves)
+    return leaves
+
+
+planted = [clumps] + [after_its_kind(*one) for one in arroyo.PLANTED + in_thicket]
 print(len(planted) - 1, "after others of their kind,", sum(len(p) for p in planted[1:]), "clumps")
 
 
@@ -661,7 +668,9 @@ def tuft(k, base, at, wide, size, tall=0.75):
 
 # A eucalyptus is a bare trunk that parts in two or three on the way up, with its leaves in tufts at the
 # ends of thin boughs and the sky between them
-for a, b, high, wide in arroyo_mocho.GUMS:
+grove = contains_xy(june_1993.GROVE, then.x, then.y)
+gums = arroyo_mocho.GUMS + [(a, b, rng.uniform(24, 29), wide) for a, b, wide, _ in then.others(grove, [(a, b, wide) for a, b, _, wide in arroyo_mocho.GUMS], 2.0, 4.4)]
+for a, b, high, wide in gums:
     k, base = plant_one("eucalyptus", a, b, high, wide)
     foot = np.array([a, b, base])
     parting = high * rng.uniform(0.28, 0.5)
@@ -687,7 +696,9 @@ for a, b, high, wide in arroyo_mocho.GUMS:
     planted += [tuft(k, base, end, rng.uniform(1.2, 2.0), 1.35) for _, end in boughs]
 
 # The fans of a fan palm are drawn as the fronds of the others are, so only its trunk is grown here
-plant_one("fanPalm", *arroyo_mocho.FAN_PALM)
+fan_palms = [palm for palm in [arroyo_mocho.FAN_PALM] if then.crown(*palm[:2], palm[3])[0]]
+for palm in fan_palms:
+    plant_one("fanPalm", *palm)
 
 # Dead weeds, in drifts
 for patch in arroyo_mocho.WEEDS:
@@ -702,7 +713,7 @@ for patch in arroyo_mocho.WEEDS:
     size = 0.62 + 0.4 * drift + rng.uniform(-0.12, 0.12, len(a))
     column = np.ones(len(a))
     planted.append(np.c_[a, b, height_at(a, b) + 0.42 * size, column * 0, column * 0, column, 0.8 * column, size, k * column, 0.42 * size])
-shading |= drawn([Point(a, b).buffer(0.8 * wide) for a, b, _, wide in arroyo_mocho.GUMS + [bush for bushes in arroyo_mocho.THICKET.values() for bush in bushes if bush[2] > 3]])
+shading |= drawn([Point(a, b).buffer(0.8 * wide) for a, b, _, wide in gums + [bush for _, *bush in in_thicket if bush[2] > 3]])
 clumps = np.concatenate(planted)
 clumps = clumps[np.isin(clumps[:, 8], list(trees))]
 # Whoever looks after the path keeps it clear for people to walk under
@@ -714,15 +725,23 @@ arch = lambda t: landings[0] + (landings[1] - landings[0]) * t + CAMBER * 4 * t 
 across = (FOOTBRIDGE[0][1] - way[:, 1]) / (FOOTBRIDGE[0][1] - FOOTBRIDGE[1][1])
 on_bridge = (across > 0) & (across < 1) & (np.abs(way[:, 0] - 31) < 7)
 way_high = np.where(on_bridge, arch(across), height_at(way[:, 0], way[:, 1]))
-off, k = way_tree.query(clumps[:, :2])
-clumps = clumps[(off > 2.1) | (clumps[:, 2] > way_high[k] + 3.1) | (clumps[:, 2] < way_high[k] - 0.8)]
-# and so do the cars that go by
-r, c = cells(clumps[:, 0], clumps[:, 1])
-by_hand = [k for k, t in trees.items() if t.get("planted")]
-clumps = clumps[~curb[r, c] | (clumps[:, 9] > 3.4) | np.isin(clumps[:, 8], by_hand)]
-# What the laser struck of the garden wall is no bush, and those right behind it would come through it
-for line, high in arroyo_mocho.WALL:
-    clumps = clumps[~(contains_xy(LineString(line).buffer(1.1), clumps[:, 0], clumps[:, 1]) & (clumps[:, 9] < high + 0.3))]
+
+
+def cleared(clumps):
+    """Without what would be in the way of whoever goes by."""
+    off, k = way_tree.query(clumps[:, :2])
+    clumps = clumps[(off > 2.1) | (clumps[:, 2] > way_high[k] + 3.1) | (clumps[:, 2] < way_high[k] - 0.8)]
+    # Cars too, on the road
+    r, c = cells(clumps[:, 0], clumps[:, 1])
+    by_hand = [k for k, t in trees.items() if t.get("planted")]
+    clumps = clumps[~curb[r, c] | (clumps[:, 9] > 3.4) | np.isin(clumps[:, 8], by_hand)]
+    # What the laser struck of the garden wall is no bush, and those right behind it would come through it
+    for line, high in arroyo_mocho.WALL:
+        clumps = clumps[~(contains_xy(LineString(line).buffer(1.1), clumps[:, 0], clumps[:, 1]) & (clumps[:, 9] < high + 0.3))]
+    return clumps
+
+
+clumps = cleared(clumps)
 print(len(clumps), "clumps of leaves")
 
 # ---- The wood that holds them up
@@ -972,6 +991,63 @@ clumps = clumps[clumps[:, 8] > 0]
 few = [k for k, tree in trees.items() if tree["H"] > 2.5 and 0 < (clumps[:, 8] == k).sum() < 7]
 clumps = clumps[~np.isin(clumps[:, 8], few)]
 print(len(parted), "plants stood under others, and", slices, "were slices")
+
+# ---- Back to June of 1993, along the creek
+
+
+def under(clumps):
+    """The ground that has leaves over it, higher than a person."""
+    leaves = np.zeros((ROWS, COLS), bool)
+    leaves[cells(*clumps[clumps[:, 9] > 2, :2].T)] = True
+    return nd.binary_dilation(leaves, iterations=2)
+
+
+was_under = under(clumps)
+gone, smaller, drop = 0, 0, np.zeros(len(clumps), bool)
+for k, tree in trees.items():
+    here = np.array([tree["x"], tree["y"]])
+    if tree.get("planted") or tree["name"] in ("cypress", *growth.SPIRES) or not june_1993.REACH.contains(Point(here)):
+        continue
+    its = np.flatnonzero(clumps[:, 8] == k)
+    size, there = then.crown(*here, tree["R"])
+    if from_creek[cells(*here)] < 4:
+        # Brush, at least. What is dark at the edge of the water may be the water.
+        size, there = max(size, min(1, 2.6 / tree["H"])), here
+    elif tree.get("set"):
+        size, there = max(size, 0.6), here
+    if tree["H"] * size < 1.2:
+        drop[its] = True
+        gone += 1
+    elif size < 0.93:
+        # The same tree, only smaller. Its leaves are no smaller, so there are fewer.
+        clumps[its, :2] = there + (clumps[its, :2] - here) * size
+        clumps[its, 9] *= size
+        clumps[its, 2] = height_at(*clumps[its, :2].T) + clumps[its, 9]
+        drop[its] = rng.random(len(its)) > size**1.6
+        tree.update(x=float(there[0]), y=float(there[1]), H=tree["H"] * size, R=tree["R"] * size)
+        smaller += 1
+clumps = clumps[~drop]
+# and what stood there then and does not now: young trees, and brush
+room = (wild | park) & (from_route < 70) & (from_route > 1.4) & (from_creek > 3) & (roof == 0) & ~grove & contains_xy(june_1993.REACH, then.x, then.y)
+standing = np.unique(clumps[:, 8]).astype(int)
+young, saplings = [], 0
+for a, b, wide, is_tree in then.others(room, [(trees[k]["x"], trees[k]["y"], trees[k]["R"]) for k in standing], 1.1, 3.4):
+    r, c = cells(a, b)
+    draw = (math.sin(a * 12.9898 + b * 78.233) * 43758.5453) % 1
+    if from_route[r, c] < 1 + 0.5 * wide:
+        continue
+    if is_tree:
+        # The smaller, the taller for its width
+        name, high = "willow" if from_creek[r, c] < 12 else "liveOak" if draw < 0.6 else "valleyOak", 1.7 * wide + 1.2
+    else:
+        name, high = "muleFat" if from_creek[r, c] < 14 else "coyoteBrush" if draw < 0.7 else "elder", 1.35 * min(wide, 2)
+    young.append(after_its_kind(name, a, b, high, wide))
+    saplings += is_tree
+clumps = cleared(np.concatenate([clumps, *young]))
+now_under = under(clumps)
+taken_away = was_under & ~now_under
+shading = shading & ~nd.binary_dilation(taken_away) | now_under
+print("In 1993", gone, "were not there,", smaller, "were smaller, and", saplings, "young trees and", len(young) - saplings, "bushes stood there that do not now")
 
 order = np.argsort(clumps[:, 8], kind="stable")
 clumps = clumps[order]
@@ -1272,6 +1348,8 @@ shaded = nd.gaussian_filter((shading | drawn(arroyo.MULCH)).astype(np.float32), 
 # Crowns reach a little further in the photograph than in the lidar, and make lawn of the dry ground by the creek
 rims = nd.binary_dilation((canopy > 2) & (wild | park), iterations=3) | nd.binary_dilation(bared, iterations=6)
 fair = (ceiling < 0.5) & (canopy < 0.5) & (bright > 0.30) & ~solid & ~rims
+# Nor do the shadows count of those that are left out
+fair &= (bright > 0.45) | ~nd.binary_dilation(taken_away, iterations=12)
 
 
 def filled(image, fair=fair):
@@ -1285,7 +1363,8 @@ def filled(image, fair=fair):
 
 
 tone = filled(((rgb - 0.14) / 0.60).clip(0, 1))
-lush = filled(green[..., None])[..., 0]
+# Green between two trees that stand close by the creek is more of their leaves, and no lawn
+lush = filled(green[..., None], fair & (nd.binary_opening(fair, iterations=2) | ~(wild | park)))[..., 0]
 lush = ((lush - 0.02) / 0.26).clip(0, 1)
 lush = np.maximum(lush, nd.gaussian_filter(np.maximum(0.9 * drawn([*arroyo.LAWNS, arroyo_mocho.LAWN]), 0.6 * drawn(arroyo.YARDS)), 1.5))
 # A photograph sees no grass on a path, nor how it is right beside one
@@ -1311,8 +1390,8 @@ on_map = lambda line: [(round(float(a), 2), round(-float(b), 2)) for a, b in lin
     creek=[(*game(a, b, h), round(float(w), 2)) for (a, b), h, w in zip(stream, water, half)],
     traffic=on_map(through),
     fences=[dict(kind=kind, points=[game(a, b, height_at(a, b)) for a, b in line]) for kind, line in fence_rows],
-    palms=[(*game(a, b, g), round(h, 2)) for a, b, g, h in palms],
-    fanPalms=[(*game(a, b, height_at(a, b)), high) for a, b, high, _ in [arroyo_mocho.FAN_PALM]],
+    palms=[(*game(a, b, g), round(h, 2)) for a, b, g, h in palms if (a, b, h) not in arroyo_mocho.PALMS],
+    fanPalms=[(*game(a, b, height_at(a, b)), high) for a, b, high, _ in fan_palms],
     tanks=[(*game(a, b, g), round(r, 2), round(h, 2)) for a, b, g, r, h in tanks],
     trunks=[(round(float(t["x"]), 2), round(-float(t["y"]), 2), round(0.016 * t["H"] + 0.04, 2)) for t in trees.values() if t["H"] > 5 and (t["away"] < 76 or 28 < t["x"] < 188 and 80 < t["y"] < 216) and (t["clumps"] or t["name"] == "fanPalm")],
     leaves=leaf_blocks, limbs=limb_blocks), separators=(",", ":")))

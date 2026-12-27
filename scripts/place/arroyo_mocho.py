@@ -3,8 +3,8 @@
 The lidar has the shape of every tree as it was in the summer of 2021. What each one is was told from
 pictures from the air in twelve years, by when its leaves turn and when they are gone, from the lidar
 seen from the side, and from photographs taken on the ground. Those of 2010 and 2012 also have what
-stood here before the bed was cleared and the eucalyptus was felled. Points are in meters to the east
-and to the north, as in build.py.
+stood here before the bed was cleared and the eucalyptus was felled. How much of all this was there in
+1993 is in june_1993.py. Points are in meters to the east and to the north, as in build.py.
 """
 
 from shapely.geometry import Polygon, box
@@ -117,12 +117,14 @@ WALL = [([(-541.6, -95.9), (-517.55, -95.9), (-517.55, -117.4), (-517.8, -138.8)
 # What keeps cars that come to the end of the street off the track
 BARRIER = [(-557.6, -94.5), (-553.4, -94.6)]
 
-# Two Canary Island date palms that came up by themselves, and how high they are. The lidar shows every
+# Two Canary Island date palms that came up by themselves, and how high they are now. In 1993 they were
+# seedlings, so they are left out. The lidar shows every
 # frond of the one that stands under the oaks.
 PALMS = [(-78.8, -56, 10.6), (-174.3, -23, 8.0)]
 # and a Mexican fan palm by the path. The lidar has its trunk 35 centimeters thick and straighter than
 # anything else on the creek, too thin for the Californian kind, under a head less than five meters wide.
-# It was 19 meters high by 2021. This is as high as its shadow of 2010 has it.
+# It was 19 meters high by 2021, and 13.5 by its shadow of 2010. In June of 1993 there was only bare ground
+# where it stands, so it is left out as well.
 FAN_PALM = (-159.2, -78.3, 13.5, 2.1)
 
 # The thicket along the water, and in the bend above the ford, that was green in May of 2012 and has been
