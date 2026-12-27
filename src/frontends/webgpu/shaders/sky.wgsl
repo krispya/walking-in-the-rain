@@ -124,19 +124,22 @@ fn skyFragment(in: SkyOut) -> SceneOut {
   let evening = eveningIn(offSun(dir));
   var dab = vec4f(dir, 0.5);
   if (evening > 0.0) { dab = strokeAt(dir); }
-  let seen = normalize(mix(dir, dab.xyz, 0.45 * evening));
+  let seen = normalize(mix(dir, dab.xyz, 0.30 * evening));
   let off = max(offSun(seen) + (dab.w - 0.5) * 0.05, 0.0);
   var color = clearSky(seen);
 
   // Clouds in heaps, dark under and lit along the side that is toward the sun. They hang on a flat
   // ceiling, so they crowd together further off.
   let high = seen.xz / (max(seen.y, 0.0) + 0.17);
-  let drift = vec2f(time * 0.006, time * 0.003);
+  // To begin with there is a break in them for the sun
+  let drift = (time + 500.0) * vec2f(0.006, 0.003);
   let heap = heaps(high * 0.95 + drift);
   let toLight = heap - heaps(high * 0.95 + drift + normalize(toSun.xz) * 0.13);
   let bank = noise(high * 0.42 + 7.0 + drift * 0.5);
-  let cover = smoothstep(0.40, mix(0.47, 0.54, evening), heap * 0.72 + bank * 0.36 - 0.20 * pow(near, 5.0));
-  let deep = smoothstep(0.42, 0.72, heap);
+  // It has been raining all day, so there is more of them than there is sky
+  let gathered = heap * 0.72 + bank * 0.20 + 0.11 - 0.02 * pow(near, 9.0) - 0.13 * pow(near, 110.0);
+  let cover = smoothstep(mix(0.33, 0.29, evening), mix(0.42, 0.45, evening), gathered);
+  let deep = smoothstep(0.32, 0.62, heap * 0.70 + bank * 0.36);
 
   // Under them, toward the sun, thin cloud is drawn out into long streaks that fan out from it. The
   // light comes from below, so where one is thin it glows and where it is thick it is gray.
@@ -148,22 +151,41 @@ fn skyFragment(in: SkyOut) -> SceneOut {
   // They are heaped as well, and no edge of one runs straight
   let laid = broad * 0.44 + fine * 0.24 + heap * 0.42;
   let streak = smoothstep(0.34, 0.62, laid) * evening;
-  let thin = eveningAt(off + 0.05) * mix(0.90, 1.10, dab.w);
+  let thin = mix(eveningAt(off + 0.05), vec3f(0.44, 0.44, 0.52), 0.85 * smoothstep(0.16, 0.42, off)) * mix(0.90, 1.10, dab.w);
   // Not next to the sun, where violet and gold would come to brown
-  let thick = mix(eveningAt(off + 0.21), VIOLET, 0.52 * smoothstep(0.15, 0.36, off)) * mix(0.90, 1.15, dab.w);
-  color = mix(color, mix(thin, thick, smoothstep(0.50, 0.74, laid)), streak * 0.85);
+  let thick = mix(eveningAt(off + 0.21), SLATE, 0.90 * smoothstep(0.05, 0.22, off)) * mix(0.98, 1.14, dab.w);
+  color = mix(color, mix(thin, thick, smoothstep(0.34, 0.47, laid)), streak * 0.94);
 
-  let belly = mix(mix(srgb(0.60, 0.63, 0.72), srgb(0.38, 0.43, 0.55), deep), mix(mix(CORAL, ROSE, deep), mix(ORCHID, VIOLET, deep), smoothstep(0.12, 0.30, off)) * mix(0.85, 1.1, dab.w), evening);
-  let crown = mix(srgb(0.80, 0.78, 0.84), eveningAt(off * 0.70), evening);
+  // The sun comes through one that is right in front of it, and a little way off they are plain gray
+  let lamp = mix(vec3f(1.60, 0.66, 0.34), vec3f(0.86, 0.45, 0.38), deep);
+  let ember = mix(vec3f(0.74, 0.44, 0.45), vec3f(0.43, 0.34, 0.41), deep);
+  let plain = mix(vec3f(0.42, 0.43, 0.50), SLATE, deep);
+  let under = mix(mix(lamp, ember, smoothstep(0.02, 0.11, off)), plain, smoothstep(0.05, 0.15, off));
+  let belly = mix(mix(srgb(0.66, 0.70, 0.76), srgb(0.51, 0.56, 0.64), deep), under * mix(0.93, 1.05, dab.w), evening);
+  let above = mix(srgb(0.60, 0.45, 0.56), srgb(0.62, 0.64, 0.72), smoothstep(0.02, 0.18, off));
+  let crown = mix(srgb(0.77, 0.78, 0.83), above * mix(0.94, 1.05, dab.w), evening);
   // In two flat tones and a rim, as if laid on with a wide brush
   let soft = 0.05 * evening;
-  let light = 0.5 * smoothstep(-soft, 0.03 + soft, toLight) + 0.5 * smoothstep(0.06 - soft, 0.10 + soft, toLight);
+  let light = 0.5 * smoothstep(0.0, 0.03 + soft, toLight - 0.7 * soft) + 0.5 * smoothstep(0.06, 0.10 + soft, toLight - 0.7 * soft);
   var cloud = mix(belly, crown, light);
-  cloud += GOLD * 0.7 * smoothstep(0.0, 0.5, cover) * smoothstep(1.0, 0.5, cover) * pow(near, 4.0);
+  // Toward the sun only the rims catch fire, and the rest of a cloud stays as gray as its rain
+  let rim = smoothstep(0.02, 0.12, toLight) * smoothstep(1.0, 0.55, cover) + 0.55 * smoothstep(0.22, 0.34, toLight);
+  cloud = mix(cloud, eveningAt(off * 0.75), saturate(rim) * evening * smoothstep(0.62, 0.12, off));
+  cloud += GOLD * 0.5 * smoothstep(0.0, 0.5, cover) * smoothstep(1.0, 0.5, cover) * pow(near, 4.0);
   color = mix(color, cloud, cover * 0.97);
   // They stop short of the hills, and leave a strip of bare, bright sky for those to stand against
   let strip = smoothstep(0.17, 0.07, dir.y + 0.06 * (bank - 0.5));
-  color = mix(color, mix(vec3f(0.74, 0.86, 1.02), mix(vec3f(2.9, 0.80, 0.42), PEACH, smoothstep(0.2, 0.6, off)), evening), strip * 0.8);
+  let low = mix(vec3f(2.9, 0.80, 0.42), mix(PEACH, LILAC, smoothstep(0.22, 0.46, off)), smoothstep(0.12, 0.34, off));
+  color = mix(color, mix(vec3f(0.74, 0.86, 1.02), low, evening), strip * 0.8);
+  // Under the clouds hangs the rain that is on its way, in thin veils that the wind drags to one side
+  // and go all the way round without a seam
+  let hang = turn * TAU + up * 0.30;
+  let circle = vec2f(cos(hang), sin(hang));
+  let curtain = 0.48 * noise(circle * 5.0 + time * 0.007 + 3.0) + 0.34 * noise(circle * 17.0 + time * 0.011 + up + 9.0)
+    + 0.18 * noise(circle * 61.0 + up * 1.7 + 31.0);
+  let falling = smoothstep(0.32, 0.68, curtain) * smoothstep(0.62, 0.20, up + 0.12 * bank);
+  let gray = mix(srgb(0.60, 0.66, 0.75), mix(mix(PEACH, ROSE, 0.5), mix(LILAC, SLATE, 0.12), smoothstep(0.04, 0.24, off)), evening);
+  color = mix(color, gray, falling * 0.50);
   var id = 40.0;
   var away = 820.0;
 

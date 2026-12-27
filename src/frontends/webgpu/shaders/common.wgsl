@@ -191,21 +191,22 @@ const CORAL = vec3f(1.95, 0.36, 0.16);
 const ROSE = vec3f(1.12, 0.23, 0.22);
 const ORCHID = vec3f(0.42, 0.21, 0.33);
 const VIOLET = vec3f(0.135, 0.145, 0.285);
-const PEACH = vec3f(1.70, 0.58, 0.32);
-const LILAC = vec3f(0.48, 0.35, 0.50);
-const CLEAR = vec3f(0.20, 0.41, 0.66);
+const PEACH = vec3f(1.18, 0.46, 0.33);
+const LILAC = vec3f(0.42, 0.395, 0.50);
+const CLEAR = vec3f(0.21, 0.35, 0.50);
+const SLATE = vec3f(0.275, 0.300, 0.365);
 
-/** The sky with no clouds: gold round the sun, and deep blue where the storm still is. */
+/** The sky behind the clouds: gold right round the sun, and gray with rain or a washed blue away from it. */
 fn clearSky(dir: vec3f) -> vec3f {
   let off = offSun(dir);
-  let cool = mix(srgb(0.62, 0.68, 0.80), srgb(0.26, 0.35, 0.54), smoothstep(0.02, 0.65, dir.y));
+  let cool = mix(srgb(0.66, 0.71, 0.80), srgb(0.40, 0.50, 0.66), smoothstep(0.02, 0.65, dir.y));
   // Rosy along the foot of it, and washed clear by the rain higher up
-  let foot = mix(PEACH, LILAC, smoothstep(0.25, 0.75, off));
+  let foot = mix(PEACH, LILAC, smoothstep(0.07, 0.28, off));
   var warm = mix(foot, CLEAR, smoothstep(0.08, 0.40, dir.y) * smoothstep(0.12, 0.40, off));
-  warm = mix(GOLD, warm, smoothstep(0.05, 0.30, off));
+  warm = mix(GOLD, warm, smoothstep(0.01, 0.12, off));
   let near = saturate(1.0 - off * off);
   return mix(cool, warm, smoothstep(0.86, 0.42, off))
-    + vec3f(2.3, 1.25, 0.5) * (pow(near, 90.0) * 0.4 + pow(near, 500.0) * 2.0);
+    + vec3f(2.3, 1.25, 0.5) * (pow(near, 90.0) * 0.10 + pow(near, 500.0) * 0.8);
 }
 
 /**
@@ -261,7 +262,7 @@ fn airTo(p: vec3f) -> vec4f {
   let away = length(ray);
   let toward = saturate(dot(ray / max(away, 0.001), frame.sun.xyz));
   // Through lilac, for blue and gold make brown
-  let air = mix(mix(vec3f(0.36, 0.44, 0.62), vec3f(0.66, 0.42, 0.58), smoothstep(0.25, 0.75, toward)), vec3f(1.75, 0.58, 0.40), pow(toward, 5.0));
+  let air = mix(mix(vec3f(0.36, 0.44, 0.62), vec3f(0.42, 0.40, 0.53), smoothstep(0.25, 0.75, toward)), vec3f(1.50, 0.56, 0.38), pow(toward, 7.0));
   let thick = min(1.0 - exp(-away * mix(0.0036, 0.0076, toward * toward)), 0.93);
   return vec4f(air * thick, thick);
 }
