@@ -103,7 +103,9 @@ fn hillAt(turn: f32, up: f32, top: f32, near: f32) -> Hill {
   let clear = exp(-away / mix(62.0, 15.0, near)) * (1.0 - mist);
   color = mix(air, color, clear);
   // They stand behind the last of the trees, in the same air, and that is thickest along the ground
-  let front = airOver(FURTHEST_TREES, near) * mix(0.72, 0.3, smoothstep(0.0, 1.0, up / max(top, 0.0001)));
+  let thinner = mix(0.72, 0.3, smoothstep(0.0, 1.0, up / max(top, 0.0001)));
+  // Toward the sun it glows all the way up. A hill seen between pale trees there is as pale as they are.
+  let front = airOver(FURTHEST_TREES, near) * mix(thinner, 1.0, smoothstep(0.78, 0.97, near));
   color = mix(color, airToward(near), front);
   return Hill(color, away);
 }
