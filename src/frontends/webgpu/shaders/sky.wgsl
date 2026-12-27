@@ -144,7 +144,12 @@ fn skyFragment(in: SkyOut) -> SceneOut {
   // Here and there they part for a while, and it is blue behind them. Not at the sun, where it is gold.
   // The thin ones go first, so the edges of a gap are those of the clouds round it.
   let ragged = (heap - 0.42) * vec2f(1.5, -1.1) + 0.35 * bank;
-  let gap = smoothstep(0.55, 0.88, noise(high * 1.15 + drift * 1.2 + ragged + 31.0)) * (1.0 - pow(near, 12.0));
+  // There are wide ones and small ones, so that a little blue is in sight whichever way the walk turns
+  // and never so much that nothing is left for the rain to fall from.
+  let wide = noise(high * 1.15 + drift * 1.2 + ragged + 190.0);
+  let small = noise(high * 2.3 + drift * 1.7 + 2.4 * ragged + 179.0);
+  let parted = 0.35 * wide + 0.65 * small + 0.35 * (heap - 0.42) + 0.05 * evening - 0.30 * smoothstep(0.46, 0.10, off);
+  let gap = smoothstep(0.48, 0.74, parted);
   gathered -= 0.46 * gap;
   color = mix(color, blueSky(seen), smoothstep(0.0, 0.3, gap));
   let cover = smoothstep(mix(0.33, 0.29, evening), mix(0.42, 0.45, evening), gathered);
@@ -160,7 +165,7 @@ fn skyFragment(in: SkyOut) -> SceneOut {
   // They are heaped as well, and no edge of one runs straight
   let laid = broad * 0.44 + fine * 0.24 + heap * 0.42;
   let streak = smoothstep(0.34, 0.62, laid) * evening * (1.0 - 0.9 * smoothstep(0.1, 0.5, gap));
-  let thin = mix(eveningAt(off + 0.05), vec3f(0.44, 0.44, 0.52), 0.85 * smoothstep(0.16, 0.42, off)) * mix(0.90, 1.10, dab.w);
+  let thin = mix(eveningAt(off + 0.05), vec3f(0.44, 0.42, 0.56), 0.62 * smoothstep(0.16, 0.46, off)) * mix(0.90, 1.10, dab.w);
   // Not next to the sun, where violet and gold would come to brown
   let thick = mix(eveningAt(off + 0.21), SLATE, 0.90 * smoothstep(0.05, 0.22, off)) * mix(0.98, 1.14, dab.w);
   color = mix(color, mix(thin, thick, smoothstep(0.34, 0.47, laid)), streak * 0.94);
@@ -172,9 +177,9 @@ fn skyFragment(in: SkyOut) -> SceneOut {
   // While it is behind them there is only a pale place where it is
   let bright = mix(plain * 1.4 + vec3f(0.10, 0.03, 0.0), mix(lamp, ember, smoothstep(0.02, 0.11, off)), mix(0.12, 1.0, sunny));
   let under = mix(bright, plain, smoothstep(0.05, 0.15, off));
-  let belly = mix(mix(srgb(0.66, 0.70, 0.76), srgb(0.51, 0.56, 0.64), deep), under * mix(0.93, 1.05, dab.w), evening);
+  let belly = mix(mix(srgb(0.65, 0.71, 0.80), srgb(0.48, 0.56, 0.68), deep), under * mix(0.93, 1.05, dab.w), evening);
   let above = mix(srgb(0.62, 0.64, 0.72), srgb(0.60, 0.45, 0.56), sunny * smoothstep(0.18, 0.02, off));
-  let crown = mix(srgb(0.77, 0.78, 0.83), above * mix(0.94, 1.05, dab.w), evening);
+  let crown = mix(srgb(0.84, 0.83, 0.86), above * mix(0.94, 1.05, dab.w), evening);
   // In two flat tones and a rim, as if laid on with a wide brush
   let soft = 0.05 * evening;
   let light = 0.5 * smoothstep(0.0, 0.03 + soft, toLight - 0.7 * soft) + 0.5 * smoothstep(0.06, 0.10 + soft, toLight - 0.7 * soft);

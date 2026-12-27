@@ -193,13 +193,13 @@ const ORCHID = vec3f(0.42, 0.21, 0.33);
 const VIOLET = vec3f(0.135, 0.145, 0.285);
 const PEACH = vec3f(1.18, 0.46, 0.33);
 const LILAC = vec3f(0.42, 0.395, 0.50);
-const CLEAR = vec3f(0.21, 0.35, 0.50);
-const BLUE = vec3f(0.215, 0.365, 0.63);
+const CLEAR = vec3f(0.16, 0.34, 0.60);
+const BLUE = vec3f(0.120, 0.315, 0.74);
 const SLATE = vec3f(0.275, 0.300, 0.365);
 
 /** Clear sky, washed out along the foot of it. */
 fn blueSky(dir: vec3f) -> vec3f {
-  return mix(srgb(0.68, 0.75, 0.85), BLUE, smoothstep(0.06, 0.52, dir.y));
+  return mix(srgb(0.60, 0.76, 0.91), BLUE, smoothstep(0.04, 0.48, dir.y));
 }
 
 /** The sky behind the clouds: gold right round the sun, and gray with rain or a washed blue away from it. */
