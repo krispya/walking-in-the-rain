@@ -33,51 +33,71 @@ struct Foliage {
   bare: f32,
 };
 
-/** Late in the fall, in the order of SPECIES: the oaks and cedars green, the creek trees turned. */
+/** In spring, in the order of SPECIES: new leaf on all that were bare, pale, yellow or bronze before it is green. */
 fn foliage(kind: u32) -> Foliage {
   switch kind {
-    // Live oak: small, dark and dense
-    case 0u: { return Foliage(srgb(0.21, 0.31, 0.15), srgb(0.36, 0.43, 0.19), 0.25, 0.60, 0.15, 0.2, 0.0); }
-    // Valley oak: tan and olive, and going
-    case 1u: { return Foliage(srgb(0.50, 0.47, 0.19), srgb(0.68, 0.49, 0.19), 0.29, 0.62, 0.25, 0.1, 0.22); }
-    // Sycamore: broad leaves, rust and gold
-    case 2u: { return Foliage(srgb(0.74, 0.47, 0.16), srgb(0.60, 0.53, 0.20), 0.39, 0.88, 0.35, 0.1, 0.25); }
-    // Cottonwood: clear yellow
-    case 3u: { return Foliage(srgb(0.90, 0.68, 0.14), srgb(0.72, 0.65, 0.20), 0.27, 0.92, 0.45, 0.0, 0.18); }
-    // Arroyo willow, a thicket of twigs that stand up: long and thin, grey under, and thinning out
-    case 4u: { return Foliage(srgb(0.45, 0.47, 0.26), srgb(0.66, 0.57, 0.27), 0.40, 0.19, 0.10, 0.0, 0.20); }
-    // Buckeye: brown since the summer
-    case 5u: { return Foliage(srgb(0.45, 0.29, 0.17), srgb(0.55, 0.38, 0.22), 0.30, 0.40, 0.80, 0.0, 0.55); }
-    // Walnut
-    case 6u: { return Foliage(srgb(0.64, 0.57, 0.19), srgb(0.49, 0.50, 0.20), 0.36, 0.34, 0.50, 0.0, 0.20); }
+    // Live oak: small, dark and dense, with its new shoots and catkins a dull gold over it
+    case 0u: { return Foliage(srgb(0.20, 0.31, 0.15), srgb(0.44, 0.47, 0.20), 0.25, 0.60, 0.15, 0.2, 0.0); }
+    // Valley oak: just out, a haze of chartreuse and pale yellow
+    case 1u: { return Foliage(srgb(0.45, 0.60, 0.22), srgb(0.66, 0.70, 0.36), 0.29, 0.62, 0.25, 0.1, 0.16); }
+    // Sycamore: broad leaves, new and downy, a pale gray green
+    case 2u: { return Foliage(srgb(0.50, 0.60, 0.33), srgb(0.70, 0.70, 0.44), 0.39, 0.88, 0.35, 0.1, 0.25); }
+    // Cottonwood: the brightest green there is
+    case 3u: { return Foliage(srgb(0.40, 0.60, 0.19), srgb(0.60, 0.72, 0.24), 0.27, 0.92, 0.45, 0.0, 0.12); }
+    // Arroyo willow, a thicket of twigs that stand up: long and thin, grey under, yellow green with catkins
+    case 4u: { return Foliage(srgb(0.42, 0.56, 0.24), srgb(0.68, 0.70, 0.30), 0.40, 0.19, 0.10, 0.0, 0.14); }
+    // Buckeye: the first in leaf, apple green
+    case 5u: { return Foliage(srgb(0.30, 0.52, 0.18), srgb(0.48, 0.64, 0.22), 0.30, 0.40, 0.80, 0.0, 0.15); }
+    // Walnut: late, and bronze as it comes out
+    case 6u: { return Foliage(srgb(0.46, 0.56, 0.21), srgb(0.64, 0.52, 0.27), 0.36, 0.34, 0.50, 0.0, 0.20); }
     // Deodar cedar: blue-green sprays, level, with their tips hanging
     case 7u: { return Foliage(srgb(0.15, 0.27, 0.22), srgb(0.29, 0.41, 0.30), 0.56, SPRAY, 0.55, 0.7, 0.0); }
     // Redwood
     case 8u: { return Foliage(srgb(0.17, 0.27, 0.15), srgb(0.30, 0.37, 0.19), 0.46, SPRAY, 0.40, 0.6, 0.0); }
     // Whatever grows in a yard
     case 9u: { return Foliage(srgb(0.24, 0.37, 0.17), srgb(0.47, 0.50, 0.20), 0.29, 0.58, 0.20, 0.1, 0.05); }
-    // Chinese pistache, the reddest thing in town
-    case 10u: { return Foliage(srgb(0.80, 0.24, 0.09), srgb(0.88, 0.46, 0.11), 0.32, 0.36, 0.35, 0.1, 0.10); }
+    // Chinese pistache: late too, light green, and bronze where it is only just out
+    case 10u: { return Foliage(srgb(0.48, 0.62, 0.23), srgb(0.64, 0.53, 0.25), 0.32, 0.36, 0.35, 0.1, 0.10); }
     // Coyote brush
     case 11u: { return Foliage(srgb(0.36, 0.42, 0.25), srgb(0.47, 0.49, 0.32), 0.21, 0.50, 0.00, 0.0, 0.0); }
     // Mule fat
     case 12u: { return Foliage(srgb(0.37, 0.46, 0.25), srgb(0.55, 0.56, 0.31), 0.39, 0.18, 0.10, 0.0, 0.05); }
-    // Tamarisk: a feathery orange
-    case 13u: { return Foliage(srgb(0.68, 0.47, 0.24), srgb(0.76, 0.58, 0.31), 0.44, 0.11, 0.40, 0.0, 0.10); }
+    // Tamarisk: feathery, gray green, in pink plumes
+    case 13u: { return Foliage(srgb(0.42, 0.52, 0.32), srgb(0.80, 0.58, 0.62), 0.44, 0.11, 0.40, 0.0, 0.10); }
     // Elder
-    case 14u: { return Foliage(srgb(0.45, 0.50, 0.24), srgb(0.62, 0.57, 0.26), 0.31, 0.38, 0.40, 0.0, 0.20); }
+    case 14u: { return Foliage(srgb(0.34, 0.52, 0.20), srgb(0.56, 0.66, 0.28), 0.31, 0.38, 0.40, 0.0, 0.12); }
     // Italian cypress: dark, dense and upright
     case 16u: { return Foliage(srgb(0.13, 0.24, 0.13), srgb(0.22, 0.33, 0.17), 0.30, 0.20, -0.9, 0.0, 0.0); }
     // She-oak: olive needles as fine as hair, hanging
     case 17u: { return Foliage(srgb(0.27, 0.32, 0.18), srgb(0.45, 0.47, 0.25), 0.58, TASSEL, 1.30, 0.0, 0.0); }
     // Eucalyptus: grey-green sickles, hanging
     case 18u: { return Foliage(srgb(0.27, 0.35, 0.25), srgb(0.46, 0.50, 0.32), 0.44, 0.16, 0.95, 0.0, 0.06); }
-    // Elm: small leaves, half of them turned
-    case 19u: { return Foliage(srgb(0.46, 0.48, 0.18), srgb(0.72, 0.65, 0.21), 0.27, 0.54, 0.30, 0.1, 0.12); }
+    // Elm: small leaves, light green
+    case 19u: { return Foliage(srgb(0.38, 0.56, 0.20), srgb(0.60, 0.68, 0.27), 0.27, 0.54, 0.30, 0.1, 0.12); }
     // Mustard, hemlock and thistle, up with the rain: stalks that stand up
     case 21u: { return Foliage(srgb(0.27, 0.36, 0.15), srgb(0.58, 0.64, 0.25), 0.72, TASSEL, -1.7, 0.0, 0.10); }
     default: { return Foliage(srgb(0.20, 0.33, 0.17), srgb(0.33, 0.43, 0.20), 0.21, 0.62, 0.00, 0.0, 0.0); }
   }
+}
+
+/** The same for one tree. Of what grows in a yard, a few are in blossom, and a plum is purple after it. */
+fn foliageOf(kind: u32, tree: u32) -> Foliage {
+  var looks = foliage(kind);
+  if (kind != 9u) { return looks; }
+  let which = hash1(tree * 131u + 9u);
+  if (which < 0.09) {
+    // A pear, white all over, with the first green in it
+    looks.one = srgb(0.84, 0.85, 0.78);
+    looks.two = srgb(0.68, 0.76, 0.52);
+  } else if (which < 0.16) {
+    // A plum in pink
+    looks.one = srgb(0.82, 0.60, 0.66);
+    looks.two = srgb(0.60, 0.36, 0.40);
+  } else if (which < 0.22) {
+    looks.one = srgb(0.40, 0.23, 0.25);
+    looks.two = srgb(0.56, 0.34, 0.28);
+  }
+  return looks;
 }
 
 /** The four corners of a leaf from the numbers 0 to 3: its foot, either side, and its tip. */
@@ -216,7 +236,7 @@ fn leafVertex(
   let open = unpack4x8unorm(facing).w;
   let tree = u32(state.x * 255.0 + 0.5);
   let leaf = index >> 2u;
-  let looks = foliage(kind);
+  let looks = foliageOf(kind, tree);
 
   // Fewer, larger dabs further off. The last of them shrinks away rather than going out.
   let away = awayFrom(middle);
@@ -299,7 +319,7 @@ fn massVertex(
   let around = unpack4x8snorm(facing).xyz;
   let state = unpack4x8unorm(more);
   let tree = u32(state.x * 255.0 + 0.5);
-  let looks = foliage(kind);
+  let looks = foliageOf(kind, tree);
   let away = awayFrom(middle);
   let share = clumpShare(away / grainOf(f32(clump & 65535u) * 0.02));
   let stays = saturate((1.2 * share - f32(more >> 16u) / 65535.0) / (0.2 * share));
