@@ -888,7 +888,7 @@ def grow(tree, crown):
     """Runs branches from the foot of a tree to the middle of each part of its crown."""
     tree["x"], tree["y"] = beside(np.array([tree["x"], tree["y"]]), 2.7)
     foot = np.array([tree["x"], tree["y"], float(height_at(tree["x"], tree["y"]))])
-    name, H = tree["name"], tree["H"]
+    name, H, tree["foot"] = tree["name"], tree["H"], foot
     if name in SPIRES:
         grow_spire(tree, crown, foot)
         return
@@ -932,7 +932,7 @@ def hold(tree, crown, mine):
             kept[near_by if len(near_by) < 5 else far[groups[far] == groups[k]] if len(loose) else near_by] = False
             continue
         # From where it goes on much as the wood there does, and does not turn back
-        b = over(crown[k].copy())
+        b = over(growth.drawn_in(crown[k], tree["foot"], tree["name"], tree["H"]))
         there = b - wood
         far = np.linalg.norm(there, axis=1)
         a = wood[np.argmin(far * (1.7 - (there * runs).sum(1) / np.maximum(far, 1e-6)) + 0.5 * (there[:, 2] < -0.6 * far) * far)]
@@ -1077,6 +1077,57 @@ clumps = cleared(np.concatenate([clumps, *young]))
 feet = np.array([[trees[int(k)]["x"], trees[int(k)]["y"]] for k in clumps[:, 8]])
 over_there = intersects(linestrings(np.stack([feet, clumps[:, :2]], 1)), LineString(route))
 clumps = clumps[~(over_there & (clumps[:, 9] < 3.6))]
+
+
+def stands(clumps):
+    """The same leaves, with none on a plant that is further from its foot than a plant of its kind goes.
+
+    The crowns are as the laser found them, and where two touch, some of one was taken for the other: a
+    strip of low leaves far out to one side, which a bough would have to go a long way for. Of a tree,
+    such leaves stand on their own if they come down near the ground, and are left out if they hang in the
+    air. A thicket is as many bushes as it takes, each on its own stems. A hedge stays as it was clipped."""
+    clumps = clumps[np.argsort(clumps[:, 8], kind="stable")]
+    keep, apart, dropped = np.ones(len(clumps), bool), 0, 0
+    turn = [(int(k), np.arange(a, a + n)) for k, a, n in zip(*np.unique(clumps[:, 8], return_index=True, return_counts=True))]
+    while turn:
+        k, its = turn.pop()
+        tree = trees[k]
+        if tree["name"] in ("fanPalm", "cypress", "weeds", "hedge") or "gum" in tree:
+            continue
+        foot = beside(np.array([tree["x"], tree["y"]]), 2.7)
+        out = np.hypot(*(clumps[its, :2] - foot).T) > growth.outmost(tree["name"], tree["H"], clumps[its, 9]) + growth.HANG
+        if not out.any():
+            continue
+        many = tree["name"] in (*BUSHES, "buckeye", "tamarisk")
+        rest = its[out]
+        parts = growth.groups(clumps[rest, :3], 1.9 * clumps[rest[0], 7])
+        for part in np.unique(parts):
+            group = rest[parts == part]
+            top = float(np.percentile(clumps[group, 9], 96)) + 0.3
+            if not many and (len(group) < 12 or clumps[group, 9].min() > 0.45 * top or top < 1.2):
+                keep[group] = False
+                dropped += len(group)
+                continue
+            if many and len(group) < 5:
+                continue
+            r, c = cells(*clumps[group, :2].mean(0))
+            name = tree["name"] if many else ("willow" if from_creek[r, c] < 9 else "elder" if top > 2.6 else "coyoteBrush") if wild[r, c] or park[r, c] else "garden" if top > 2.8 else "hedge"
+            # It comes up where its leaves are thickest
+            wide = float(growth.outmost(name, top, top))
+            near = cKDTree(clumps[group, :2])
+            thickest = group[np.argmax(near.query_ball_point(clumps[group, :2], 0.8 * wide, return_length=True))]
+            heart = clumps[group[near.query_ball_point(clumps[thickest, :2], 0.8 * wide)]]
+            new = max(trees) + 1
+            trees[new] = dict(tree, x=float(heart[:, 0].mean()), y=float(heart[:, 1].mean()), H=float(np.percentile(heart[:, 9], 96)) + 0.3, R=min(tree["R"], wide), name=name)
+            trees[new].pop("set", None)
+            clumps[group, 8] = new
+            turn.append((new, group))
+            apart += 1
+    print(apart, "plants stand apart from what they were taken for, and", dropped, "clumps hung too far out")
+    return clumps[keep]
+
+
+clumps = stands(clumps)
 now_under = under(clumps)
 taken_away = was_under & ~now_under
 shading = shading & ~nd.binary_dilation(taken_away) | now_under
@@ -1099,6 +1150,11 @@ limbs = growth.bend(limbs, over)
 held = np.flatnonzero(kept)
 limbs, lost = growth.trim(limbs, clumps[held, :3], np.array([id(trees[int(k)]) for k in clumps[held, 8]]))
 kept[held[lost]] = False
+# and none of it is further out than its plant goes, whatever it reached for or however it bent
+held = np.flatnonzero(kept)
+limbs, lost = growth.confine(limbs, clumps[held, :3], np.array([id(trees[int(k)]) for k in clumps[held, 8]]))
+kept[held[lost]] = False
+assert not growth.strays(limbs), "some wood is further out than its plant may go"
 for a, b, top, arms in college.POLES:
     foot = np.array([a, b, float(height_at(a, b))])
     pole = dict(name="pole")

@@ -19,8 +19,43 @@ STRAIGHT = 0.883
 # and how far from the way the wood goes it may leave it: of 60
 FORWARD = 0.5
 SPIRES = ("cedar", "redwood", "sheoak")
+# How far out from its foot each goes where it is widest, for its height. An oak is broader than it is tall.
+SPREAD = {LEADER: 0.5, PARTED: 0.65, SHRUB: 0.9}
+BROAD = dict(liveOak=0.75, valleyOak=0.75)
+# and how far past the end of the wood the leaves on it hang
+HANG = 0.8
 
 unit = lambda v: v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-9)
+
+
+def outmost(name, H, up):
+    """How far out from its foot a plant may go at some height above it. No wood of it is further out than that.
+
+    A bough that starts low is short, however far off there are leaves: those are on some other plant. Only
+    from half of the way up do boughs go out as far as the kind does. What goes up to a point is widest low
+    down, but not at the ground, and a thicket comes up in many places, each of them no wider than this."""
+    up = np.clip(up, 0, None)
+    if name in SPIRES:
+        return np.minimum(0.10 * H + 0.25 * np.clip(H - up, 0, None) + 0.8, 1.5 + 2.2 * up)
+    habit = SHRUB if name in ("hedge", "weeds") else HABITS.get(name, HABITS["garden"])[0]
+    if habit == SHRUB:
+        widest = max(SPREAD[SHRUB] * H, 1.2)
+    elif H < 5:
+        widest = max(SPREAD[PARTED] * H, 1.5)
+    else:
+        widest = BROAD.get(name, SPREAD[habit]) * H
+    return widest * np.clip(0.3 + 1.4 * up / H, 0.3, 1)
+
+
+def drawn_in(p, foot, name, H):
+    """The same place, or the nearest to it that the plant may reach."""
+    out = np.hypot(*(p - foot)[:2])
+    most = outmost(name, H, p[2] - foot[2])
+    if out <= most:
+        return p
+    q = np.array(p, float)
+    q[:2] = foot[:2] + (q - foot)[:2] * most / out
+    return q
 
 
 def groups(points, reach):
@@ -72,6 +107,9 @@ def colonize(foot, crown, name, H, step, finest, rng, over):
     up = up[up > 0.3]
     if len(crown) < 4:
         return []
+    # A tall bush with nothing low on it is a small tree: one short trunk, not bare canes fanned from the ground
+    if habit == SHRUB and H > 3.2 and np.percentile(up, 8) > 0.3 * H:
+        habit, many, low = PARTED, 3, 0.3
     fork = max(0.15 if habit == SHRUB else 0.9, min(np.percentile(up, 8) * 0.95, H * low))
     heart = np.array([*np.median(crown[:, :2], 0), 0])
     # It leans to where its leaves are, but no more than trees do
@@ -128,6 +166,9 @@ def colonize(foot, crown, name, H, step, finest, rng, over):
             if is_side and go @ way[k] > 0.93:
                 continue
             p = over(here[k] + go * step)
+            # No further out than a plant of its kind goes at that height
+            if np.hypot(*(p - foot)[:2]) > outmost(name, H, p[2] - foot[2]):
+                continue
             nodes.append(p)
             above.append(int(k))
             way.append(go)
@@ -289,23 +330,98 @@ def trim(limbs, leaves, whose, reach=1.0):
     return cut, lost
 
 
-def _trim_tree(limbs, near, own, reach):
-    runs = _boughs(limbs)
-    if len(runs) < 2 or not len(own):
-        return limbs, np.zeros(len(own), bool)
+def confine(limbs, leaves, whose):
+    """The same wood with nothing further out than its plant may go, and which of `leaves` went with what was cut.
+
+    However a bough came to be outside, by reaching for leaves or by bending, it ends where it would leave,
+    and what grew on the rest of it goes too. `whose` says which tree each of the leaves is on."""
+    cut, lost, i = [], np.zeros(len(leaves), bool), 0
+    while i < len(limbs):
+        j = i
+        while j < len(limbs) and limbs[j][4] is limbs[i][4]:
+            j += 1
+        tree = limbs[i][4]
+        if "H" in tree and tree["name"] != "fanPalm":
+            own = np.flatnonzero(whose == id(tree))
+            kept, gone = _confine_tree([l[:4] for l in limbs[i:j]], tree, leaves[own])
+            cut += [(*length, tree) for length in kept]
+            lost[own[gone]] = True
+        else:
+            cut += limbs[i:j]
+        i = j
+    return cut, lost
+
+
+def strays(limbs):
+    """How many lengths of wood end further out than their plant may go."""
+    count = 0
+    for a, b, _, _, tree in limbs:
+        if "H" in tree and tree["name"] != "fanPalm":
+            foot = tree["foot"]
+            count += np.hypot(*(b - foot)[:2]) > outmost(tree["name"], tree["H"], b[2] - foot[2]) + 0.05
+    return int(count)
+
+
+def _sampled(runs, every=0.2):
+    """Places every so often along each run of wood, how far along each is, and which run it is on."""
     steps = [np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))] for line, _ in runs]
-    along = [np.linspace(0, s[-1], max(2, int(np.ceil(s[-1] / 0.2)) + 1)) for s in steps]
+    along = [np.linspace(0, s[-1], max(2, int(np.ceil(s[-1] / every)) + 1)) for s in steps]
     places = [np.array([np.interp(a, s, axis) for axis in line.T]).T for a, s, (line, _) in zip(along, steps, runs)]
-    which = np.concatenate([np.full(len(p), n) for n, p in enumerate(places)])
-    where = np.concatenate(along)
-    wood = cKDTree(np.vstack(places))
-    # What each one grows on, and where: they come after it
-    on = {}
+    return steps, along, places, np.concatenate([np.full(len(p), n) for n, p in enumerate(places)])
+
+
+def _grows_on(runs, places, which, where):
+    """What each run of wood grows on, and how far along that: they come after it."""
+    wood, on = cKDTree(np.vstack(places)), {}
     for n in range(1, len(runs)):
         gap, k = wood.query(runs[n][0][0], k=min(len(which), 32))
         first = [m for g, m in zip(np.atleast_1d(gap), np.atleast_1d(k)) if which[m] < n and g < 0.5]
         if first:
             on[n] = (which[first[0]], where[first[0]])
+    return wood, on
+
+
+def _confine_tree(limbs, tree, own):
+    runs, foot = _boughs(limbs), tree["foot"]
+    steps, along, places, which = _sampled(runs)
+    wood, on = _grows_on(runs, places, which, np.concatenate(along))
+    # How far along each one is still inside. Where a length of it ends counts, and so does all between
+    ends = np.full(len(runs), np.inf)
+    for n in range(1, len(runs)):
+        there = np.vstack([places[n], runs[n][0]])
+        far = np.r_[along[n], steps[n]]
+        out = np.hypot(*(there - foot)[:, :2].T) > outmost(tree["name"], tree["H"], there[:, 2] - foot[2])
+        if out.any():
+            ends[n] = max(far[out].min() - 0.2, 0)
+        if n in on and on[n][1] > ends[on[n][0]]:
+            ends[n] = 0
+    if np.isinf(ends).all():
+        return limbs, np.zeros(len(own), bool)
+    kept = limbs[: len(runs[0][0]) - 1]
+    for n in range(1, len(runs)):
+        (line, girth), s, far = runs[n], steps[n], ends[n]
+        if far < 0.3:
+            continue
+        if far < s[-1]:
+            last = int(np.searchsorted(s, far))
+            end = np.array([np.interp(far, s, axis) for axis in line.T])
+            line, girth = np.vstack([line[:last], end]), np.r_[girth[:last], 0.6 * np.interp(far, s, girth)]
+        kept += [(line[i], line[i + 1], girth[i], girth[i + 1]) for i in range(len(line) - 1)]
+    # Leaves hold on to one another over a step or so, and to the wood that is left
+    is_left = np.concatenate([a <= ends[n] for n, a in enumerate(along)])
+    gone = np.zeros(len(own), bool)
+    # A hedge stands by itself
+    if len(own) and not is_left.all() and tree["name"] not in ("hedge", "weeds"):
+        gone = ~is_left[wood.query(own)[1]] & (cKDTree(np.vstack(places)[is_left]).query(own)[0] > 1.7 + HANG)
+    return kept, gone
+
+
+def _trim_tree(limbs, near, own, reach):
+    runs = _boughs(limbs)
+    if len(runs) < 2 or not len(own):
+        return limbs, np.zeros(len(own), bool)
+    steps, along, places, which = _sampled(runs)
+    wood, on = _grows_on(runs, places, which, np.concatenate(along))
     hangs = which[wood.query(own)[1]]
     carried = np.bincount(hangs, minlength=len(runs)) * 1.0
     # How far along each one something still hangs on it
