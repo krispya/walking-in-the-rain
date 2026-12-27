@@ -21,6 +21,7 @@ import {
 import { Gait, Head, IsPlayer, Look, Stature, Velocity } from './traits.ts';
 
 const _rotation = quat.create();
+const _facing = quat.create();
 const _before = vec3.create();
 const _eye = vec3.create();
 const _reach = vec3.create();
@@ -129,9 +130,12 @@ export const updateHead = system((world) => {
       quat.rotateX(_rotation, _rotation, pitch);
       quat.rotateZ(_rotation, _rotation, roll);
 
-      // The eyes sit ahead of the neck and above it, so looking down leans them forward
+      // The weight shifts across the body, whichever way the eyes are turned. Across the view
+      // instead, a walk seen from the side would rock the camera along it with every stride.
+      transform.rotation.read(_facing);
       vec3.set(_eye, sway, 0, 0);
-      vec3.rotateY(_eye, _eye, [0, 0, 0], look.yaw);
+      vec3.rotateY(_eye, _eye, [0, 0, 0], 2 * Math.atan2(_facing[1], _facing[3]));
+      // The eyes sit ahead of the neck and above it, so looking down leans them forward
       const reach = vec3.transformQuat(_reach, [0, EYE_UP, -EYE_FORWARD], _rotation);
       head.position.write([
         transform.position.$0 + (_eye[0] + reach[0]) * stature.eyeScale,
