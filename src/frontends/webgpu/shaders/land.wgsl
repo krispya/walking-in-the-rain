@@ -151,14 +151,18 @@ fn layGround(p: vec3f, n: vec3f, away: f32, footprint: f32) -> Ground {
   var color = vec3f(0.0);
   var id = 0.7;
   var bare = 0.0;
+  var overgrown = 0.0;
   if (max(trail, max(slab, road)) < 1.0) {
     // Grass, and earth wherever it is thin, darker under the trees with last year's leaves
     let tone = pow(textureSampleLevel(tones, smoothly, uv, 0.0).rgb, vec3f(2.2));
     color = meadow(p.xz, damp.r, tone, rough);
-    bare = 1.0 - smoothstep(0.12, 0.62, swardAt(vec3f(broadly.xz, middling.y), cover.x, damp) + (rough - 0.5) * 0.35);
+    let sward = swardAt(vec3f(broadly.xz, middling.y), cover.x, damp);
+    bare = 1.0 - smoothstep(0.12, 0.62, sward + (rough - 0.5) * 0.35);
+    // What little sky gets down between tall grass
+    overgrown = 0.8 * smoothstep(0.25, 0.8, sward) * (1.0 - smoothstep(0.45, 0.62, damp.r));
     let shaded = smoothstep(0.25, 0.9, shade + (mid - 0.5) * 0.7) * (1.0 - 0.6 * smoothstep(0.5, 0.8, damp.r));
     let earth = mix(srgb(0.33, 0.25, 0.17), srgb(0.50, 0.38, 0.23), rough) * mix(vec3f(1.62, 1.66, 1.95), vec3f(1.0), shaded);
-    color = mix(color, earth, max(bare, shaded));
+    color = inNook(mix(color, earth, max(bare, shaded)), overgrown);
   }
 
   // The high, pale gravel darkens down to a scalloped wet line.

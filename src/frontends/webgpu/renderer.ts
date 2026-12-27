@@ -144,6 +144,9 @@ async function loadUpscaler({ device }: Gpu, quality: Quality, memory: Pool) {
     const { displayPasses } = quality;
     const upscaler = new UpscalerCore({ device, memory, motionScale: [1, 1], displayPasses });
     upscaler.settings.sharpness = 0.5;
+    // Light only ever changes slowly here. What this took for a change was grass in the wind, and it
+    // dropped all it had of a block of the picture, which then flickered.
+    upscaler.settings.detectShadingChanges = false;
     return upscaler;
   } catch (error) {
     console.warn('The upscaler is unavailable. Stretching the frame instead.', error);

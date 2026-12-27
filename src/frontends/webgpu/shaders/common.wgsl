@@ -286,6 +286,19 @@ fn childCover(id: f32) -> f32 {
   return smoothstep(0.25, 0.75, (id - 45.0) / 55.0);
 }
 
+/** The number of a blade of grass. It is next to that of the ground, so that no line is drawn between them. */
+const GRASS_ID = 0.71;
+
+fn isGrass(id: f32) -> bool {
+  return abs(id - GRASS_ID) < 0.007;
+}
+
+/** A color, or the light from one, where the sky hardly gets in: a deeper, bluer one of the same. */
+fn inNook(color: vec3f, much: f32) -> vec3f {
+  let hue = color / max(max(color.r, max(color.g, color.b)), 0.001);
+  return color * (1.0 - (1.0 - mix(vec3f(0.10, 0.11, 0.18), hue, 0.22)) * much);
+}
+
 struct ScreenOut {
   @builtin(position) clip: vec4f,
   @location(0) uv: vec2f,

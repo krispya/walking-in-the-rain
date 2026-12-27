@@ -40,11 +40,15 @@ fn nooksFragment(in: NooksOut) -> @location(0) vec4f {
   let away = 1.0 - smoothstep(60.0, 150.0, depth);
   if (away <= 0.0) { return vec4f(0.0); }
 
+  // Blades are thinner than a pixel and never still, so whatever is made of where they are flickers.
+  // They keep nothing in the dark here, nor one another, and are painted with a shade of their own.
+  // See amongBlades. What is solid still shades them as it does the ground they stand on.
+  let isBlade = isGrass(surface.z);
   let isPlant = surface.z < -0.3;
   let isChild = childCover(surface.z) > 0.5;
   // Only what faces the eye is seen, so if it would not facing up it is the underside of something
   var n = vec3f(surface.x, sqrt(max(1.0 - dot(surface.xy, surface.xy), 0.0)), surface.y);
-  if (dot(n, in.ray) > 0.03 * length(in.ray)) { n.y = -n.y; }
+  if (isBlade) { n = vec3f(0.0, 1.0, 0.0); } else if (dot(n, in.ray) > 0.03 * length(in.ray)) { n.y = -n.y; }
   let isGround = smoothstep(0.35, 0.8, n.y);
   let isBuilt = !isPlant && !isChild;
   // A step at the child's feet, and more of the big shapes further off. Under a porch or an eave it is
@@ -61,11 +65,13 @@ fn nooksFragment(in: NooksOut) -> @location(0) vec4f {
     let share = (f32(i) + 0.25 + 0.75 * fract(turn * 7.0)) / f32(PAIRS);
     let angle = (turn + f32(i) * 0.6180) * TAU * 0.5;
     let o = vec2f(cos(angle), sin(angle)) * max(wide * pow(share, 1.4), 1.5);
-    let a = textureLoad(surfaces, clamp(vec2i(here + o), vec2i(0), most), 0);
-    let b = textureLoad(surfaces, clamp(vec2i(here - o), vec2i(0), most), 0);
+    var a = textureLoad(surfaces, clamp(vec2i(here + o), vec2i(0), most), 0);
+    var b = textureLoad(surfaces, clamp(vec2i(here - o), vec2i(0), most), 0);
     if (isPlant) {
       // What a leaf is lit by is not the way it faces. But one over the distance runs straight across
       // anything flat, so where the mean of two opposite points is nearer, this is in a hollow.
+      if (isGrass(a.z)) { a.w = depth; }
+      if (isGrass(b.z)) { b.w = depth; }
       let deep = ((1.0 / a.w + 1.0 / b.w) * 0.5 - 1.0 / depth) * depth * depth * 0.5 / reach;
       let before = (depth - min(a.w, b.w)) / reach;
       dark += smoothstep(0.01, 0.13, deep) * (1.0 - smoothstep(1.3, 3.2, before));
@@ -85,7 +91,7 @@ fn nooksFragment(in: NooksOut) -> @location(0) vec4f {
 /** How much of the sky something keeps off a surface, by the way to it: only if close, and above it. */
 fn hides(way: vec3f, n: vec3f, there: vec4f, isChild: bool, reach: f32) -> f32 {
   // The child has a shade of their own on the ground. See underChild.
-  if (!isChild && childCover(there.z) > 0.0) { return 0.0; }
+  if (isGrass(there.z) || (!isChild && childCover(there.z) > 0.0)) { return 0.0; }
   let far = length(way);
   let close = saturate(1.0 - far / reach);
   // Low enough over it and it is only a bump in the ground

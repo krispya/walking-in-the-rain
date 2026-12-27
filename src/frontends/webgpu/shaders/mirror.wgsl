@@ -65,8 +65,7 @@ fn shaded(color: vec3f, surface: vec4f, uv: vec2f) -> vec3f {
   let own = max(color - airTo(frame.camera.xyz + dir * surface.w / dot(dir, facing())).rgb, vec3f(0.0));
   let much = dark * 0.25 * mix(1.0, 0.6, smoothstep(0.4, 1.6, luminance(own)))
     * mix(1.0, 0.45, childCover(surface.z));
-  let hue = own / max(max(own.r, max(own.g, own.b)), 0.001);
-  return color - own * (1.0 - mix(vec3f(0.10, 0.11, 0.18), hue, 0.22)) * much;
+  return color - own + inNook(own, much);
 }
 
 /** How much of the light a wet surface throws back, by how squarely it is looked at. */

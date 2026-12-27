@@ -748,6 +748,15 @@ fn standAt(root: vec2f, seed: f32, oat: f32) -> Stand {
   return out;
 }
 
+/**
+ * The color of a blade so far up it, for the others that stand round it: darker toward the foot, the
+ * more so where they stand tall, and some more than others. It goes with the blade, so unlike what is
+ * found in the picture it never flickers. See nooks.wgsl.
+ */
+fn amongBlades(color: vec3f, t: f32, tall: f32, seed: f32) -> vec3f {
+  return inNook(color, (1.0 - smoothstep(0.0, mix(0.85, 1.5, seed), t)) * 0.95 * smoothstep(0.02, 0.30, tall));
+}
+
 /** The color of a blade so far up it, by a number of its own. */
 fn grassColor(t: f32, seed: f32, dry: f32, sprouts: f32) -> vec3f {
   let gold = mix(srgb(0.46, 0.35, 0.20), mix(srgb(0.86, 0.75, 0.52), srgb(0.76, 0.60, 0.36), seed), t);
@@ -808,8 +817,8 @@ fn grassVertex(
   out.previous = frame.previousViewProjection * vec4f(p, 1.0);
   out.normal = vec4f(normalize(vec3f(lean.x * 0.5, 1.2, lean.y * 0.5)), mix(0.42, 1.0, t) * (1.0 - 0.3 * stand.shade));
   let sprouts = step(0.72, hashCell(i.x + 40, i.y + salt + 40));
-  out.color = vec4f(grassColor(t, seed, stand.dry, sprouts), 0.52 * t);
-  out.id = 0.7;
+  out.color = vec4f(amongBlades(grassColor(t, seed, stand.dry, sprouts), t, stand.tall, fract(seed * 13.7)), 0.52 * t);
+  out.id = GRASS_ID;
   return out;
 }
 
@@ -845,8 +854,8 @@ fn swathVertex(@location(0) tile: vec2i, @builtin(vertex_index) index: u32) -> P
   out.clip = project(p);
   out.previous = frame.previousViewProjection * vec4f(p, 1.0);
   out.normal = vec4f(0.0, 1.0, 0.0, 1.0 - 0.3 * stand.shade);
-  out.color = vec4f(vec3f(stand.dry), 1.0);
-  out.id = 0.7;
+  out.color = vec4f(stand.dry, stand.tall, 0.0, 1.0);
+  out.id = GRASS_ID;
   // Turned over as often as not, for twice as many
   out.sprig = vec2f(select(0.5 + hand, 0.5 - hand, seed > 0.5), t);
   out.leaf = vec2f(floor(hashCell(i.x + 29, i.y + 61) * f32(TUFTS)), seed);
@@ -862,7 +871,9 @@ fn swathFragment(in: PlantOut) -> LeafOut {
   let own = saturate(tuft.g * 0.8 + in.leaf.y * 0.2);
   let t = in.sprig.y;
   var it: Lit;
-  it.color = grassColor(t, own, in.color.r, tuft.a) * mix(0.82, 1.18, tuft.g);
+  // The picture on the card has some of the shade already, and the foot of a short one would show as a line
+  let clump = grassColor(t, own, in.color.r, tuft.a) * mix(0.82, 1.18, tuft.g);
+  it.color = mix(clump, amongBlades(clump, t, in.color.g, tuft.b), 0.6 * smoothstep(0.10, 0.45, in.color.g));
   it.n = normalize(vec3f(tuft.g - 0.5, 1.2, in.leaf.y - 0.5));
   it.open = in.normal.w * mix(0.56, 1.0, t) * mix(0.75, 1.0, tuft.b);
   it.thin = 0.52 * t;
