@@ -48,7 +48,8 @@ struct Hill {
 
 /** The color of the air at the foot of the sky, by how near the sun it is. */
 fn hazeAt(near: f32) -> vec3f {
-  return mix(srgb(0.58, 0.65, 0.79), vec3f(1.35, 0.80, 0.44), pow(near, 2.2));
+  let cool = mix(srgb(0.58, 0.65, 0.79), LILAC, smoothstep(0.3, 0.75, near));
+  return mix(cool, PEACH, smoothstep(0.75, 0.97, near));
 }
 
 /** How high the trees of the town stand in front of the hills, by how far round it is. */
@@ -101,6 +102,14 @@ fn hillAt(turn: f32, up: f32, top: f32, near: f32) -> Hill {
   return Hill(color, away);
 }
 
+/** What the evening is painted with, by how far off the sun: gold, coral, rose, orchid and violet. */
+fn eveningAt(off: f32) -> vec3f {
+  var color = mix(GOLD, CORAL, smoothstep(0.10, 0.22, off));
+  color = mix(color, ROSE, smoothstep(0.22, 0.36, off));
+  color = mix(color, ORCHID, smoothstep(0.36, 0.52, off));
+  return mix(color, VIOLET, smoothstep(0.52, 0.76, off));
+}
+
 @fragment
 fn skyFragment(in: SkyOut) -> SceneOut {
   let far = frame.inverseViewProjection * vec4f(in.ndc, 1.0, 1.0);
@@ -112,38 +121,59 @@ fn skyFragment(in: SkyOut) -> SceneOut {
   let time = frame.camera.w;
   let toSun = frame.sun.xyz;
   let near = saturate(dot(dir, toSun));
-
-  var color = clearSky(dir);
+  let evening = eveningIn(offSun(dir));
+  var dab = vec4f(dir, 0.5);
+  if (evening > 0.0) { dab = strokeAt(dir); }
+  let seen = normalize(mix(dir, dab.xyz, 0.45 * evening));
+  let off = max(offSun(seen) + (dab.w - 0.5) * 0.05, 0.0);
+  var color = clearSky(seen);
 
   // Clouds in heaps, dark under and lit along the side that is toward the sun. They hang on a flat
   // ceiling, so they crowd together further off.
-  let high = dir.xz / (max(dir.y, 0.0) + 0.17);
+  let high = seen.xz / (max(seen.y, 0.0) + 0.17);
   let drift = vec2f(time * 0.006, time * 0.003);
   let heap = heaps(high * 0.95 + drift);
   let toLight = heap - heaps(high * 0.95 + drift + normalize(toSun.xz) * 0.13);
   let bank = noise(high * 0.42 + 7.0 + drift * 0.5);
-  let cover = smoothstep(0.40, 0.47, heap * 0.72 + bank * 0.36 - 0.20 * pow(near, 5.0));
+  let cover = smoothstep(0.40, mix(0.47, 0.54, evening), heap * 0.72 + bank * 0.36 - 0.20 * pow(near, 5.0));
   let deep = smoothstep(0.42, 0.72, heap);
-  let belly = mix(mix(srgb(0.60, 0.63, 0.72), srgb(0.38, 0.43, 0.55), deep), srgb(0.76, 0.56, 0.50), pow(near, 2.0));
-  let crown = mix(srgb(0.80, 0.78, 0.84), vec3f(1.65, 1.02, 0.60), pow(near, 1.5));
+
+  // Under them, toward the sun, thin cloud is drawn out into long streaks that fan out from it. The
+  // light comes from below, so where one is thin it glows and where it is thick it is gray.
+  let aim = normalize(toSun.xz);
+  let q = vec2f(dot(high, aim), dot(high, vec2f(-aim.y, aim.x))) + drift;
+  let sway = 0.9 * noise(q * vec2f(1.1, 0.9) + 23.0) + 0.25 * bank;
+  let broad = noise(vec2f(q.x * 0.50 + 9.0, (q.y + sway) * 2.6));
+  let fine = noise(vec2f(q.x * 1.30 + 51.0, (q.y + sway) * 8.5 + q.x * 0.8));
+  // They are heaped as well, and no edge of one runs straight
+  let laid = broad * 0.44 + fine * 0.24 + heap * 0.42;
+  let streak = smoothstep(0.34, 0.62, laid) * evening;
+  let thin = eveningAt(off + 0.05) * mix(0.90, 1.10, dab.w);
+  // Not next to the sun, where violet and gold would come to brown
+  let thick = mix(eveningAt(off + 0.21), VIOLET, 0.52 * smoothstep(0.15, 0.36, off)) * mix(0.90, 1.15, dab.w);
+  color = mix(color, mix(thin, thick, smoothstep(0.50, 0.74, laid)), streak * 0.85);
+
+  let belly = mix(mix(srgb(0.60, 0.63, 0.72), srgb(0.38, 0.43, 0.55), deep), mix(mix(CORAL, ROSE, deep), mix(ORCHID, VIOLET, deep), smoothstep(0.12, 0.30, off)) * mix(0.85, 1.1, dab.w), evening);
+  let crown = mix(srgb(0.80, 0.78, 0.84), eveningAt(off * 0.70), evening);
   // In two flat tones and a rim, as if laid on with a wide brush
-  let light = 0.5 * smoothstep(0.0, 0.03, toLight) + 0.5 * smoothstep(0.06, 0.10, toLight);
+  let soft = 0.05 * evening;
+  let light = 0.5 * smoothstep(-soft, 0.03 + soft, toLight) + 0.5 * smoothstep(0.06 - soft, 0.10 + soft, toLight);
   var cloud = mix(belly, crown, light);
-  cloud += vec3f(1.5, 0.90, 0.42) * smoothstep(0.0, 0.5, cover) * smoothstep(1.0, 0.5, cover) * pow(near, 4.0);
+  cloud += GOLD * 0.7 * smoothstep(0.0, 0.5, cover) * smoothstep(1.0, 0.5, cover) * pow(near, 4.0);
   color = mix(color, cloud, cover * 0.97);
   // They stop short of the hills, and leave a strip of bare, bright sky for those to stand against
   let strip = smoothstep(0.17, 0.07, dir.y + 0.06 * (bank - 0.5));
-  color = mix(color, mix(vec3f(0.74, 0.86, 1.02), vec3f(1.6, 1.02, 0.60), pow(near, 1.6)), strip * 0.8);
+  color = mix(color, mix(vec3f(0.74, 0.86, 1.02), mix(vec3f(2.9, 0.80, 0.42), PEACH, smoothstep(0.2, 0.6, off)), evening), strip * 0.8);
   var id = 40.0;
   var away = 820.0;
 
   let top = skylineAt(turn);
   let hill = smoothstep(0.0, pixel, top - up);
   if (hill > 0.0) {
-    let seen = hillAt(turn, up, top, near);
-    color = mix(color, seen.color, hill);
+    let there = hillAt(turn, up, top, near);
+    color = mix(color, there.color, hill);
     // Far enough apart for a line to be drawn round each hill, but not down the length of it
-    let steps = log2(seen.away);
+    let steps = log2(there.away);
     id = mix(id, 10.0 + steps * 4.0, hill);
     away = mix(away, 400.0 + steps * 50.0, hill);
   }

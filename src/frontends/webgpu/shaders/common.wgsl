@@ -177,25 +177,92 @@ fn windAt(p: vec3f) -> vec3f {
   return vec3f(gust * 1.3 + 0.10 * flutter, 0.05 * flutter, gust * 0.5 + 0.07 * flutter) * frame.sun.w;
 }
 
-/** The sky with no clouds: warm low down toward the sun, and deep blue where the storm still is. */
+/**
+ * How far off the sun something is, from 0 at it to 1 square to it. Twenty degrees come to a quarter.
+ */
+fn offSun(dir: vec3f) -> f32 {
+  return sqrt(max(1.0 - dot(dir, frame.sun.xyz), 0.0));
+}
+
+// The colors of the evening, as light. The film leaves next to no color in what is bright, so each has
+// far less green and blue in it than it looks to have.
+const GOLD = vec3f(2.40, 1.05, 0.38);
+const CORAL = vec3f(1.95, 0.36, 0.16);
+const ROSE = vec3f(1.12, 0.23, 0.22);
+const ORCHID = vec3f(0.42, 0.21, 0.33);
+const VIOLET = vec3f(0.135, 0.145, 0.285);
+const PEACH = vec3f(1.70, 0.58, 0.32);
+const LILAC = vec3f(0.48, 0.35, 0.50);
+const CLEAR = vec3f(0.20, 0.41, 0.66);
+
+/** The sky with no clouds: gold round the sun, and deep blue where the storm still is. */
 fn clearSky(dir: vec3f) -> vec3f {
-  let near = saturate(dot(dir, frame.sun.xyz));
-  let low = mix(srgb(0.62, 0.68, 0.80), vec3f(1.45, 0.78, 0.40), pow(near, 2.2));
-  let high = mix(srgb(0.26, 0.35, 0.54), srgb(0.78, 0.62, 0.68), pow(near, 3.0));
-  return mix(low, high, smoothstep(0.02, 0.65, dir.y))
-    + vec3f(2.3, 1.25, 0.5) * (pow(near, 26.0) * 0.55 + pow(near, 260.0) * 2.0);
+  let off = offSun(dir);
+  let cool = mix(srgb(0.62, 0.68, 0.80), srgb(0.26, 0.35, 0.54), smoothstep(0.02, 0.65, dir.y));
+  // Rosy along the foot of it, and washed clear by the rain higher up
+  let foot = mix(PEACH, LILAC, smoothstep(0.25, 0.75, off));
+  var warm = mix(foot, CLEAR, smoothstep(0.08, 0.40, dir.y) * smoothstep(0.12, 0.40, off));
+  warm = mix(GOLD, warm, smoothstep(0.05, 0.30, off));
+  let near = saturate(1.0 - off * off);
+  return mix(cool, warm, smoothstep(0.86, 0.42, off))
+    + vec3f(2.3, 1.25, 0.5) * (pow(near, 90.0) * 0.4 + pow(near, 500.0) * 2.0);
 }
 
 /**
- * The light of the air between here and there, blue with rain and gold towards the sun, and how much
+ * The middle of the stroke of the brush that a point of the evening sky lies in, for all of the stroke
+ * to be of the color that belongs there. They are broad and solid, bend with one another, and some lie
+ * over the rest at another slant.
+ */
+fn strokeAt(dir: vec3f) -> vec4f {
+  // The sky round the sun laid flat, with nothing stretched
+  let toSun = frame.sun.xyz;
+  let side = normalize(vec3f(-toSun.z, 0.0, toSun.x));
+  let above = cross(side, toSun);
+  let flat = vec2f(dot(dir, side), dot(dir, above)) / (1.0 + dot(dir, toSun));
+  let bend = vec2f(noise(flat * 3.1 + 5.0), noise(flat * 3.1 + 61.0)) - 0.5;
+  let edge = vec2f(noise(flat * 85.0 + 9.0), noise(flat * 85.0 + 71.0)) - 0.5;
+  let bent = flat + bend * 0.34 + edge * 0.006;
+
+  var middle = vec2f(0.0);
+  var which = 0.0;
+  for (var layer = 1; layer >= 0; layer--) {
+    let turned = select(vec2f(0.94, 0.34), vec2f(0.98, -0.17), layer == 1);
+    let long = select(vec2f(0.066, 0.0095), vec2f(0.046, 0.0072), layer == 1);
+    let at = vec2f(dot(bent, turned), dot(bent, vec2f(-turned.y, turned.x))) / long;
+    let row = floor(at.y);
+    // One end of it is ahead of the other, by more in some than in others
+    let start = hashCell(i32(row), 7 + layer);
+    let along = at.x + start * 5.0 + (fract(at.y) - 0.5) * mix(0.15, 0.55, start);
+    let cell = floor(along);
+    which = hashCell(i32(cell) + layer * 911, i32(row) + 131);
+    // Its ends are round
+    let end = abs(fract(along) - 0.5) * 2.0;
+    let across = abs(fract(at.y) - 0.5) * 2.0;
+    if (layer == 1 && (which > 0.55 || pow(end, 6.0) + across * across * across > 0.95)) { continue; }
+    let from_ = vec2f(cell + 0.5 - along, row + 0.5 - at.y) * long;
+    middle = flat + from_.x * turned + from_.y * vec2f(-turned.y, turned.x);
+    break;
+  }
+  let square = dot(middle, middle);
+  return vec4f(normalize((side * middle.x + above * middle.y) * 2.0 + toSun * (1.0 - square)), fract(which * 17.0));
+}
+
+/** How much of the evening there is this far off the sun. The rest of the sky is not laid on in strokes. */
+fn eveningIn(off: f32) -> f32 {
+  return smoothstep(0.90, 0.45, off);
+}
+
+/**
+ * The light of the air between here and there, blue with rain and rosy towards the sun, and how much
  * it hides of what is behind it.
  */
 fn airTo(p: vec3f) -> vec4f {
   let ray = p - frame.camera.xyz;
   let away = length(ray);
   let toward = saturate(dot(ray / max(away, 0.001), frame.sun.xyz));
-  let air = mix(vec3f(0.36, 0.44, 0.62), vec3f(1.75, 0.86, 0.40), pow(toward, 3.0));
-  let thick = min(1.0 - exp(-away * mix(0.0036, 0.0088, toward * toward)), 0.93);
+  // Through lilac, for blue and gold make brown
+  let air = mix(mix(vec3f(0.36, 0.44, 0.62), vec3f(0.66, 0.42, 0.58), smoothstep(0.25, 0.75, toward)), vec3f(1.75, 0.58, 0.40), pow(toward, 5.0));
+  let thick = min(1.0 - exp(-away * mix(0.0036, 0.0076, toward * toward)), 0.93);
   return vec4f(air * thick, thick);
 }
 
