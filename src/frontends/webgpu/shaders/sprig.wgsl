@@ -95,7 +95,7 @@ fn sprigAt(p: vec2f, leaf: vec2f, pixel: f32) -> Sprig {
 
 /**
  * A clump of grass from the side, its feet along the bottom of the square: how much of the pixel there
- * is grass in, a number for the blade, how far to the front it is, and whether it is new and green. Low
+ * is grass in, a number for the blade, how far to the front it is, and whether it is of last year. Low
  * down there is always more grass behind.
  */
 fn tuftAt(p: vec2f, seed: u32, pixel: f32) -> vec4f {

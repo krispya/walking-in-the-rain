@@ -98,18 +98,18 @@ struct Ground {
   n: vec3f,
 };
 
-/** Dry oats and brome gone to gold, and green where there is water or somebody waters it. */
+/** Oats and brome up with the rain, and a deeper green where there is water or somebody waters it. */
 fn meadow(p: vec2f, lush: f32, tone: vec3f, rough: f32) -> vec3f {
-  let gold = mix(srgb(0.52, 0.40, 0.24), srgb(0.78, 0.66, 0.44), rough);
+  let wild = mix(srgb(0.30, 0.37, 0.15), srgb(0.48, 0.58, 0.25), rough);
   let green = mix(srgb(0.22, 0.35, 0.15), srgb(0.40, 0.50, 0.20), rough);
-  let color = mix(gold, green, smoothstep(0.30, 0.62, lush + (rough - 0.5) * 0.3));
+  let color = mix(wild, green, smoothstep(0.30, 0.62, lush + (rough - 0.5) * 0.3));
   return color * mix(vec3f(1.0), tone / max(luminance(tone), 0.05), 0.22) * mix(0.8, 1.15, luminance(tone));
 }
 
 /**
- * What lies about at the end of a dry summer: twigs, chips of bark, acorns, crumbled leaves of last year
- * the color of the earth, and stalks of dead grass. Wood and stalks are how likely either is to lie on a
- * hand's breadth of ground.
+ * What lies about under the trees and by the path: twigs, chips of bark, acorns, crumbled leaves of last
+ * year the color of the earth, and stalks of dead grass. Wood and stalks are how likely either is to lie
+ * on a hand's breadth of ground.
  */
 fn fallen(p: vec2f, wood: f32, stalks: f32, footprint: f32) -> vec4f {
   var out = vec4f(0.0);

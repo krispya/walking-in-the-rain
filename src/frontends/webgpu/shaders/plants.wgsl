@@ -74,8 +74,8 @@ fn foliage(kind: u32) -> Foliage {
     case 18u: { return Foliage(srgb(0.27, 0.35, 0.25), srgb(0.46, 0.50, 0.32), 0.44, 0.16, 0.95, 0.0, 0.06); }
     // Elm: small leaves, half of them turned
     case 19u: { return Foliage(srgb(0.46, 0.48, 0.18), srgb(0.72, 0.65, 0.21), 0.27, 0.54, 0.30, 0.1, 0.12); }
-    // Mustard, hemlock and thistle, dead since the summer: stalks that stand up
-    case 21u: { return Foliage(srgb(0.47, 0.37, 0.25), srgb(0.66, 0.55, 0.37), 0.72, TASSEL, -1.7, 0.0, 0.10); }
+    // Mustard, hemlock and thistle, up with the rain: stalks that stand up
+    case 21u: { return Foliage(srgb(0.27, 0.36, 0.15), srgb(0.58, 0.64, 0.25), 0.72, TASSEL, -1.7, 0.0, 0.10); }
     default: { return Foliage(srgb(0.20, 0.33, 0.17), srgb(0.33, 0.43, 0.20), 0.21, 0.62, 0.00, 0.0, 0.0); }
   }
 }
@@ -707,8 +707,8 @@ fn plotOf(order: u32) -> vec3u {
 struct Stand {
   // Nothing where nothing grows
   tall: f32,
-  // From green to gold, how much of a mown lawn it is, and how deep in the shade of trees
-  dry: f32,
+  // From what is watered to what grows wild, how much of a mown lawn it is, and how deep in the shade of trees
+  wild: f32,
   lawn: f32,
   shade: f32,
   // Metres from the edge of whatever is paved or trodden
@@ -733,8 +733,8 @@ fn standAt(root: vec2f, seed: f32, oat: f32) -> Stand {
   if (fract(seed * 61.7) > smoothstep(0.03, 0.45, sward)) { return out; }
   let stands = smoothstep(0.5, 0.95, sward);
   out.lawn = smoothstep(0.45, 0.62, damp.r);
-  // The first rain brings up new grass soonest where the old does not stand over it
-  out.dry = (1.0 - smoothstep(0.30, 0.62, damp.r + (patches.x - 0.5) * 0.17)) * mix(0.55, 1.0, smoothstep(0.1, 0.5, sward));
+  // What nobody waters is lighter and yellower, and most so where it stands thick
+  out.wild = (1.0 - smoothstep(0.30, 0.62, damp.r + (patches.x - 0.5) * 0.17)) * mix(0.55, 1.0, smoothstep(0.1, 0.5, sward));
   out.shade = damp.g;
   out.room = -inside;
   // Up to the knee where it is thick, and in some places to the waist
@@ -758,11 +758,13 @@ fn amongBlades(color: vec3f, t: f32, tall: f32, seed: f32) -> vec3f {
 }
 
 /** The color of a blade so far up it, by a number of its own. */
-fn grassColor(t: f32, seed: f32, dry: f32, sprouts: f32) -> vec3f {
-  let gold = mix(srgb(0.46, 0.35, 0.20), mix(srgb(0.86, 0.75, 0.52), srgb(0.76, 0.60, 0.36), seed), t);
-  // The first rain has brought up new grass between the old
+fn grassColor(t: f32, seed: f32, unwatered: f32, old: f32) -> vec3f {
+  // Spring, and it rains: wild oats and brome are up and green, lighter and yellower to the tip
+  let wild = mix(srgb(0.21, 0.31, 0.11), mix(srgb(0.52, 0.65, 0.25), srgb(0.40, 0.57, 0.20), seed), t);
+  // with a straw of last year's standing among them here and there
+  let straw = mix(srgb(0.40, 0.36, 0.18), srgb(0.74, 0.70, 0.40), t);
   let fresh = mix(srgb(0.17, 0.29, 0.11), mix(srgb(0.44, 0.56, 0.20), srgb(0.33, 0.49, 0.17), seed), t);
-  return mix(fresh, gold, dry * (1.0 - 0.8 * sprouts));
+  return mix(fresh, mix(wild, straw, 0.55 * old * step(0.6, seed)), unwatered);
 }
 
 @vertex
@@ -816,8 +818,8 @@ fn grassVertex(
   out.clip = project(p);
   out.previous = frame.previousViewProjection * vec4f(p, 1.0);
   out.normal = vec4f(normalize(vec3f(lean.x * 0.5, 1.2, lean.y * 0.5)), mix(0.42, 1.0, t) * (1.0 - 0.3 * stand.shade));
-  let sprouts = step(0.72, hashCell(i.x + 40, i.y + salt + 40));
-  out.color = vec4f(amongBlades(grassColor(t, seed, stand.dry, sprouts), t, stand.tall, fract(seed * 13.7)), 0.52 * t);
+  let old = step(0.72, hashCell(i.x + 40, i.y + salt + 40));
+  out.color = vec4f(amongBlades(grassColor(t, seed, stand.wild, old), t, stand.tall, fract(seed * 13.7)), 0.52 * t);
   out.id = GRASS_ID;
   return out;
 }
@@ -854,7 +856,7 @@ fn swathVertex(@location(0) tile: vec2i, @builtin(vertex_index) index: u32) -> P
   out.clip = project(p);
   out.previous = frame.previousViewProjection * vec4f(p, 1.0);
   out.normal = vec4f(0.0, 1.0, 0.0, 1.0 - 0.3 * stand.shade);
-  out.color = vec4f(stand.dry, stand.tall, 0.0, 1.0);
+  out.color = vec4f(stand.wild, stand.tall, 0.0, 1.0);
   out.id = GRASS_ID;
   // Turned over as often as not, for twice as many
   out.sprig = vec2f(select(0.5 + hand, 0.5 - hand, seed > 0.5), t);

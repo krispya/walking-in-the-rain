@@ -64,7 +64,7 @@ fn treetopsAt(turn: f32) -> f32 {
 }
 
 /**
- * The hills at a point under the skyline: gold grass, a few dark oaks, and all the air in front. Their
+ * The hills at a point under the skyline: green grass, a few dark oaks, and all the air in front. Their
  * shape is in the light on them, from the picture that scripts/place/hills.py takes.
  */
 fn hillAt(turn: f32, up: f32, top: f32, near: f32) -> Hill {
@@ -81,13 +81,13 @@ fn hillAt(turn: f32, up: f32, top: f32, near: f32) -> Hill {
   // Round, with the edge of a brush here and there
   let lit = saturate(0.6 * sun + 0.2 * smoothstep(0.22, 0.34, sun) + 0.2 * smoothstep(0.50, 0.62, sun));
 
-  // The first rains have brought up some green in the low ground
+  // Deepest in the low ground, where the water runs to
   let green = saturate(slope.a * 0.9 + noise(vec2f(turn * 60.0, up * 40.0)) * 0.7 - 0.4 + 0.3 * smoothstep(9.0, 30.0, away));
   // The hollows see less of the sky
-  let shade = mix(srgb(0.42, 0.36, 0.44), srgb(0.34, 0.39, 0.44), green) * mix(0.50, 1.10, smoothstep(0.0, 0.3, slope.r));
-  var color = mix(shade, mix(srgb(1.0, 0.79, 0.47), srgb(0.88, 0.77, 0.45), green), lit);
+  let shade = mix(srgb(0.33, 0.41, 0.40), srgb(0.27, 0.38, 0.39), green) * mix(0.50, 1.10, smoothstep(0.0, 0.3, slope.r));
+  var color = mix(shade, mix(srgb(0.74, 0.80, 0.40), srgb(0.56, 0.71, 0.33), green), lit);
   // and the tops are the first that the sun gets to
-  color += vec3f(0.32, 0.19, 0.05) * smoothstep(0.72, 1.0, lit) * smoothstep(0.55, 0.1, slope.a);
+  color += vec3f(0.26, 0.20, 0.03) * smoothstep(0.72, 1.0, lit) * smoothstep(0.55, 0.1, slope.a);
 
   // An oak is light on the side that is up and toward the sun, and throws a shadow to the other
   let toward = vec2f(1.1e-3 / TAU, -1.4e-3 / max(top, 0.0001));
