@@ -37,7 +37,7 @@ fn beamsFragment(in: ScreenOut) -> @location(0) vec4f {
   let time = frame.camera.w;
   let gaps = 0.6 * noise(way * 4.2 + time * 0.017 + 20.0) + 0.4 * noise(way * 10.0 - time * 0.027 + 50.0);
   // More of it falls to the ground than shows against the sky
-  let shafts = mix(0.28, 1.7, smoothstep(0.34, 0.66, gaps)) * mix(0.27, 1.15, smoothstep(-0.35, 0.45, way.y));
+  let shafts = mix(0.30, 1.5, smoothstep(0.34, 0.66, gaps)) * mix(0.27, 1.15, smoothstep(-0.35, 0.45, way.y));
   let strength = mix(0.8, shafts, smoothstep(0.02, 0.20, length(from_)));
-  return vec4f(sum / f32(LOOKS) * front * front * strength * vec3f(2.45, 1.93, 1.33), 0.0);
+  return vec4f(sum / f32(LOOKS) * front * front * strength * vec3f(1.75, 1.38, 0.95), 0.0);
 }
