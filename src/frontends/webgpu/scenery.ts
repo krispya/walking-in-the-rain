@@ -49,7 +49,7 @@ import {
   LIMB_WORDS,
   PINNAE,
 } from './meshes/plants.ts';
-import { DROPS, RING_SIGHT } from './meshes/rings.ts';
+import { DROPS, RING_SIDE, RING_SIGHT } from './meshes/rings.ts';
 import { indexShore } from './meshes/shore.ts';
 import { sortByBlock, type Structures } from './meshes/structures.ts';
 import type { OpeningPipelines, Pipelines } from './pipelines.ts';
@@ -530,7 +530,7 @@ export function drawFoam(
     pass.drawIndexed(6 * scenery.foam.bubbles, count, 0, 0, first);
 }
 
-/** Rings where the rain lands on the creek, over the finished picture. */
+/** Rings where the rain lands on the pools and on the creek, over the finished picture. */
 export function drawRings(
   pass: GPURenderPassEncoder,
   pipelines: Pipelines,
@@ -538,9 +538,11 @@ export function drawRings(
   sight: Sight,
   eye: ArrayLike<number>
 ) {
+  pass.setPipeline(pipelines.rings.pools);
+  pass.draw(4, RING_SIDE * RING_SIDE);
   const ranges = findInSight(scenery.rings.blocks, sight, eye, RING_SIGHT, 1);
   if (!ranges.length) return;
-  pass.setPipeline(pipelines.ring);
+  pass.setPipeline(pipelines.rings.creek);
   pass.setVertexBuffer(0, scenery.rings.buffer);
   pass.setIndexBuffer(scenery.quads, 'uint16');
   for (const { first, count } of ranges) pass.drawIndexed(6 * DROPS, count, 0, 0, first);

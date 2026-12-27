@@ -4,6 +4,7 @@
 
 @group(1) @binding(0) var painted: texture_2d<f32>;
 @group(1) @binding(1) var surfaces: texture_2d<f32>;
+@group(1) @binding(2) var glosses: texture_2d<f32>;
 
 const WIND = vec3f(1.1, -8.9, 0.5);
 // The rain falls in a box that goes along with the camera, and wraps round in it.
@@ -92,15 +93,59 @@ struct RingOut {
   @builtin(position) clip: vec4f,
   // In metres from where the drop fell
   @location(0) off: vec2f,
-  // Its age from 0 to 1, how wide it gets, how strong it is, and how much of the sun is in it
-  @location(1) @interpolate(flat) ring: vec4f,
-  // The way to the eye along the water
-  @location(2) @interpolate(flat) toEye: vec2f,
+  // How high it throws the water, and how far the waves have come
+  @location(1) @interpolate(flat) ring: vec2f,
+  // From there to the eye, and whether it is the creek
+  @location(2) @interpolate(flat) eye: vec4f,
 };
+
+/** One drop that keeps falling, somewhere new every time. */
+struct Falling {
+  age: f32,
+  // Since it fell
+  seconds: f32,
+  // Of this time alone
+  seed: u32,
+};
+
+fn fallingAt(own: f32, drop: u32) -> Falling {
+  let pace = mix(0.95, 1.45, own);
+  let clock = frame.camera.w * pace + own * 61.0;
+  let age = fract(clock);
+  return Falling(age, age / pace, drop * 131u + u32(clock) * 7919u);
+}
+
+fn noRing() -> RingOut {
+  var out: RingOut;
+  out.clip = vec4f(2.0, 2.0, 2.0, 1.0);
+  return out;
+}
+
+/** How well a ring shows from here. Far off they crowd together, so each fades at a distance of its own. */
+fn ringStrength(middle: vec3f, own: f32) -> f32 {
+  let reach = RING_SIGHT * mix(0.45, 1.0, fract(own * 91.7));
+  return (1.0 - smoothstep(reach * 0.6, reach, distance(middle, frame.camera.xyz)))
+    * smoothstep(0.80, 0.97, frame.painting.y);
+}
+
+fn ringCorner(middle: vec3f, falling: Falling, strength: f32, isCreek: bool, vertex: u32) -> RingOut {
+  // Most drops are small
+  let size = hash1(falling.seed + 2u);
+  let front = 0.012 + 0.30 * falling.seconds;
+  // They sink as they spread, and have gone before the next drop falls
+  let high = mix(0.22, 0.50, size * size) * exp(-falling.seconds / 0.5) * sqrt(0.06 / (front + 0.05))
+    * smoothstep(-0.06, 0.16, falling.seconds) * (1.0 - smoothstep(0.7, 1.0, falling.age));
+  var out: RingOut;
+  out.off = (vec2f(f32(vertex & 1u), f32((vertex >> 1u) & 1u)) * 2.0 - 1.0) * (front + 0.012);
+  out.clip = frame.steadyViewProjection * vec4f(middle + vec3f(out.off.x, 0.0, out.off.y), 1.0);
+  out.ring = vec2f(high * strength, front);
+  out.eye = vec4f(frame.camera.xyz - middle, f32(isCreek));
+  return out;
+}
 
 // Rings where drops land on the creek. Each floats off down the stream with the water it is in.
 @vertex
-fn ringVertex(
+fn creekRingVertex(
   // The middle of a stretch of water and how steep it is, then the way it runs, how long it is and how wide
   @location(0) origin: vec4f,
   @location(1) path: vec4f,
@@ -109,64 +154,112 @@ fn ringVertex(
 ) -> RingOut {
   let drop = stretch * DROPS + (vertex >> 2u);
   let own = hash1(drop + 90001u);
-  let pace = mix(0.80, 1.30, own);
-  let clock = frame.camera.w * pace + own * 61.0;
-  let age = fract(clock);
-  let throwSeed = drop * 131u + u32(clock) * 7919u;
-  let across = hash1(throwSeed) - 0.5;
+  let falling = fallingAt(own, drop);
+  let across = hash1(falling.seed) - 0.5;
   // The water is quickest in the middle
-  let gone = age / pace * CREEK_PACE * (1.0 - 2.8 * across * across);
-  let along = (hash1(throwSeed + 1u) - 0.5) * path.z + gone;
-  let side = across * path.w;
-  let at = origin.xz + path.xy * along + vec2f(-path.y, path.x) * side;
+  let gone = falling.seconds * CREEK_PACE * (1.0 - 2.8 * across * across);
+  let along = (hash1(falling.seed + 1u) - 0.5) * path.z + gone;
+  let at = origin.xz + path.xy * along + vec2f(-path.y, path.x) * across * path.w;
   let middle = vec3f(at.x, origin.y + origin.w * along, at.y);
-  let away = distance(middle, frame.camera.xyz);
-  // Far off they crowd together, so each fades at a distance of its own
-  let reach = RING_SIGHT * mix(0.45, 1.0, hash1(drop + 30001u));
-  let strength = (1.0 - smoothstep(reach * 0.6, reach, away)) * smoothstep(0.55, 0.95, frame.painting.y);
-  var out: RingOut;
-  out.clip = vec4f(2.0, 2.0, 2.0, 1.0);
-  if (strength <= 0.0 || groundAt(at) > middle.y - 0.01) { return out; }
-  // Most drops are small
-  let size = hash1(throwSeed + 2u);
-  let wide = 0.085 + 0.17 * size * size;
-  out.off = (vec2f(f32(vertex & 1u), f32((vertex >> 1u) & 1u)) * 2.0 - 1.0) * (wide + 0.02);
-  out.clip = frame.steadyViewProjection * vec4f(middle + vec3f(out.off.x, 0.0, out.off.y), 1.0);
-  out.ring = vec4f(age, wide, strength * mix(0.7, 1.0, size), sunIn(middle));
-  out.toEye = normalize(frame.camera.xz - at);
-  return out;
+  let strength = ringStrength(middle, own);
+  if (strength <= 0.0 || groundAt(at) > middle.y - 0.01) { return noRing(); }
+  return ringCorner(middle, falling, strength, true, vertex);
+}
+
+// The same on the pools that stand on the paths and the road, as thick and as large. Every square of the
+// ground before the eye has a drop, and those that miss the water leave no ring.
+@vertex
+fn poolRingVertex(@builtin(instance_index) square: u32, @builtin(vertex_index) vertex: u32) -> RingOut {
+  let ahead = facing().xz * f32(RING_SIDE) * RING_SQUARE * 0.45;
+  let cell = vec2i(floor((frame.camera.xz + ahead) / RING_SQUARE))
+    + vec2i(i32(square % RING_SIDE), i32(square / RING_SIDE)) - i32(RING_SIDE / 2u);
+  let own = hashCell(cell.x + 4099, cell.y);
+  let falling = fallingAt(own, u32(own * 16777216.0));
+  let at = (vec2f(cell) + vec2f(hash1(falling.seed), hash1(falling.seed + 1u))) * RING_SQUARE;
+  if (dot(at - frame.camera.xz, facing().xz) < -0.5) { return noRing(); }
+  let cover = fromEdge(textureSampleLevel(covers, smoothly, mapUv(at), 0.0)).xyz;
+  if (max(cover.x, max(cover.y, cover.z)) < -0.45) { return noRing(); }
+  let middle = vec3f(at.x, groundAt(at), at.y);
+  let strength = ringStrength(middle, own);
+  if (strength <= 0.0 || poolAt(cover, cloudy(at * BROAD), cloudy(at * MID + 57.0)) < 0.4) { return noRing(); }
+  return ringCorner(middle, falling, strength, false, vertex);
+}
+
+/** How much of a pixel is the water that a ring is in, and not what stands in it or before it. */
+fn waterUnder(pixel: vec2i, eye: vec4f, away: f32) -> f32 {
+  let surface = textureLoad(surfaces, pixel, 0);
+  if (eye.w > 0.5) { return step(abs(surface.z - CREEK_ID), 0.06); }
+  // A pool is as smooth as a mirror, and what is damp round it is not. What is seen has to be as low as
+  // the water, for a car shines as well.
+  let gloss = textureLoad(glosses, pixel, 0).rg;
+  let high = eye.y * (1.0 - surface.w / away);
+  return smoothstep(0.42, 0.62, gloss.r) * step(0.5, gloss.g) * step(abs(high), 0.07);
+}
+
+/**
+ * How steep the water is, outward from where a drop fell, then how far up its waves it is, from a trough at
+ * -1 to a crest at 1. The finest waves run in front and longer ones come after them. Those too fine for the
+ * pixels they are seen in leave nothing.
+ */
+fn rippleAt(r: f32, front: f32, pixel: f32) -> vec2f {
+  let behind = max(front - r, 0.0);
+  let lead = smoothstep(-0.012, 0.004, front - r) * smoothstep(0.0, 0.010, r);
+  let finest = 0.022 + 0.045 * front;
+  let stretch = 7.0;
+  let long = finest * (1.0 + stretch * behind);
+  let phase = TAU * log(1.0 + stretch * behind) / (stretch * finest);
+  let blur = 1.6 * pixel / long;
+  return lead * exp(-behind / (0.022 + 0.20 * front)) * exp(-blur * blur) * vec2f(sin(phase), cos(phase));
+}
+
+/** How much of the light water throws back, by how squarely it is looked at. */
+fn mirrored(square: f32) -> f32 {
+  return 0.03 + 0.97 * pow(1.0 - saturate(square), 5.0);
+}
+
+/** As the display wants it. The paint is kept in light, and the last pass encodes it the same way. */
+fn encoded(color: vec3f) -> vec3f {
+  return select(1.055 * pow(color, vec3f(1.0 / 2.4)) - 0.055, 12.92 * color, color < vec3f(0.0031308));
 }
 
 @fragment
 fn ringFragment(in: RingOut) -> @location(0) vec4f {
   let r = length(in.off);
   let pixel = length(vec2f(dpdx(r), dpdy(r)));
-  let at = vec2i(in.clip.xy / frame.display.xy * vec2f(textureDimensions(surfaces)));
-  // Only on the water itself, not on a stone in it or on what stands before it
-  if (abs(textureLoad(surfaces, at, 0).z - CREEK_ID) > 0.06) { discard; }
-  let age = in.ring.x;
-  let wide = in.ring.y;
-  let front = wide * (1.0 - pow(1.0 - age, 1.7));
-  // The first ring has fainter ones after it. The side of each that leans away from the eye has the sky
-  // in it, and the other is dark.
-  let leans = dot(in.off / max(r, 0.001), in.toEye);
-  var shine = 0.0;
-  for (var i = 0; i < 3; i++) {
-    let line = front - f32(i) * 0.034;
-    if (line < 0.006) { break; }
-    // A line is never thinner than a pencil would draw it, or none would show from the bank
-    let thick = max(0.0085, pixel * 1.15);
-    let s = (r - line) / thick;
-    let crest = exp(-s * s) * (1.0 - 0.32 * f32(i)) * pow(0.0085 / thick, 0.25);
-    shine += crest * (0.85 - 1.5 * s * leans);
+  let size = vec2f(textureDimensions(surfaces));
+  let uv = in.clip.xy / frame.display.xy;
+  let water = waterUnder(vec2i(uv * size), in.eye, 1.0 / in.clip.w);
+  if (water <= 0.0) { discard; }
+  let wave = rippleAt(r, in.ring.y, pixel) * in.ring.x;
+  let slope = in.off / max(r, 0.0001) * wave.x;
+  let n = normalize(vec3f(-slope.x, 1.0, -slope.y));
+  let toEye = normalize(in.eye.xyz - vec3f(in.off.x, 0.0, in.off.y));
+
+  // Tilted, it shows what flat water shows somewhere else on the screen, if there is water there
+  var ray = reflect(-toEye, n);
+  ray.y = max(ray.y, 0.02);
+  let there = frame.steadyViewProjection * vec4f(ray.x, -ray.y, ray.z, 0.0);
+  let shifted = there.xy / max(there.w, 0.01) * vec2f(0.5, -0.5) + 0.5;
+  let here = textureSampleLevel(painted, smoothly, uv, 0.0).rgb;
+  // What lies under the water stays where it is. Only what the water mirrors goes with it.
+  let square = mirrored(toEye.y);
+  var shown = here;
+  let from_ = vec2i(shifted * size);
+  if (there.w > 0.01 && all(shifted > vec2f(0.0)) && all(shifted < vec2f(1.0))) {
+    let surface = textureLoad(surfaces, from_, 0);
+    let isWater = select(textureLoad(glosses, from_, 0).r > 0.55, abs(surface.z - CREEK_ID) < 0.06, in.eye.w > 0.5);
+    if (isWater) { shown = mix(here, textureSampleLevel(painted, smoothly, shifted, 0.0).rgb, saturate(0.2 + 1.6 * square)); }
   }
-  shine *= 1.0 - age * age;
-  // and where it went in there is a glint
-  shine += 1.4 * exp(-r * r / max(0.0003, pixel * pixel * 1.5)) * (1.0 - smoothstep(0.0, 0.18, age));
-  let below = textureLoad(painted, at, 0).rgb;
-  let bright = mix(mix(vec3f(0.80, 0.88, 0.92), vec3f(1.0, 0.92, 0.72), saturate(in.ring.w * 1.2)), below * 1.6, 0.3);
-  let color = select(below * 0.35, bright, shine > 0.0);
-  return vec4f(color, saturate(select(-0.55, 0.85, shine > 0.0) * shine * in.ring.z));
+  // It throws back more of the light the more it leans away, and lets one see into it where it leans
+  // toward the eye. High enough up there is only sky.
+  let sky = develop(mix(clearSky(ray) + sunburst(ray), vec3f(0.50, 0.47, 0.58), 0.45));
+  let light = mix(shown * 1.5, sky, smoothstep(0.18, 0.55, ray.y));
+  let more = mirrored(dot(n, toEye)) - square;
+  // Each crest gathers light on the bottom, and each trough spreads it. The far side shows the most of it.
+  let far = dot(in.off, -normalize(in.eye.xz)) / max(r, 0.0001);
+  let gathered = (shown + 0.03) * wave.y * select(3.2, 6.5, wave.y > 0.0) * (1.0 + 0.4 * far);
+  let color = shown + gathered + (light * 1.5 - shown * 0.5) * more * 2.0;
+  return vec4f(encoded(saturate(color)), saturate(length(wave) * 30.0) * water);
 }
 
 // Where it breaks on the child, thrown off the top of whatever it hit.

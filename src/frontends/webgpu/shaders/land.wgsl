@@ -47,6 +47,14 @@ fn groundVertex(@builtin(vertex_index) index: u32, @builtin(instance_index) bloc
   return landAt(position, normalize(vec3f(slope.x, 2.0, slope.y)), vec2f(f32(GROUND), 0.0));
 }
 
+/**
+ * How much there is left of the marks that drops make on the paper. Once there is color, rings are drawn
+ * over the picture, and only on water. See rain.wgsl.
+ */
+fn onPaper() -> f32 {
+  return 1.0 - smoothstep(0.70, 0.95, frame.painting.y);
+}
+
 // Rings where drops land. Footprint is how many metres of ground a pixel covers.
 fn ripples(p: vec2f, wide: f32, salt: i32, footprint: f32) -> f32 {
   let q = p / wide;
@@ -184,14 +192,13 @@ fn layGround(p: vec3f, n: vec3f, away: f32, footprint: f32) -> Ground {
   }
 
   // The trail: packed dirt and a little gravel, with a rut for each wheel, where the rain stands
-  var water = 0.0;
+  let water = poolAt(cover.xyz, broad, mid);
   if (trail > 0.0) {
     let dirt = mix(srgb(0.45, 0.35, 0.26), srgb(0.69, 0.57, 0.44), rough * 0.8 + 0.2 * fine);
-    let rut = exp(-pow((cover.x - 0.72) / 0.34, 2.0));
+    let rut = rutAt(cover.x);
     let pebbles = stones(p.xz, 0.045, 0.62, footprint) * 0.30 + stones(p.xz + 3.1, 0.021, 0.7, footprint) * 0.24;
     color = mix(color, dirt * mix(1.0, 0.72, rut) * (1.0 + pebbles * mix(1.0, 0.35, rut)), trail);
     id = mix(id, 0.0, trail);
-    water = trail * smoothstep(0.60, 0.66, broad * 0.62 + 0.20 * mid + 0.17 * rut);
   }
 
   // Concrete, with a joint every step or so
@@ -206,7 +213,6 @@ fn layGround(p: vec3f, n: vec3f, away: f32, footprint: f32) -> Ground {
     paving *= (1.0 + 0.16 * stones(p.xz, 0.014, 0.5, footprint)) * mix(0.86, 1.05, hashCell(i32(floor(run + 0.5)), 3)) * (1.0 - 0.5 * joint);
     color = mix(color, paving, slab);
     id = mix(id, 0.36, slab);
-    water = max(water * (1.0 - slab), slab * smoothstep(0.60, 0.68, broad * 0.7 + 0.3 * mid));
   }
 
   // Asphalt, black with wet, and a stream down each gutter
@@ -214,8 +220,6 @@ fn layGround(p: vec3f, n: vec3f, away: f32, footprint: f32) -> Ground {
     let worn = mix(srgb(0.25, 0.26, 0.29), srgb(0.42, 0.42, 0.45), 0.35 * fine + 0.65 * mid);
     color = mix(color, worn * (1.0 + 0.45 * stones(p.xz, 0.016, 0.6, footprint)), road);
     id = mix(id, 0.0, road);
-    let gutter = road * (1.0 - smoothstep(0.3, 0.75, cover.y + (mid - 0.5) * 0.4));
-    water = max(water * (1.0 - road), road * max(smoothstep(0.62, 0.655, broad * 0.75 + 0.25 * mid), gutter * 0.8));
   }
   // and the curb it runs along
   let curb = (1.0 - smoothstep(0.05, 0.09, abs(cover.y + 0.08))) * smoothstep(-0.5, -0.1, cover.z);
@@ -239,15 +243,11 @@ fn layGround(p: vec3f, n: vec3f, away: f32, footprint: f32) -> Ground {
   out.color = color;
   out.id = mix(id, id + 0.3, water * made);
   out.gloss = max(max(film * (0.6 + 0.8 * mid), water), 0.09 * waterline * bed) * (1.0 - litter.a);
-  let near = 1.0 - smoothstep(9.0, 24.0, away);
-  var rings = 0.0;
+  let near = (1.0 - smoothstep(9.0, 24.0, away)) * onPaper();
   if (near > 0.0) {
-    rings = max(ripples(p.xz, 0.44, 0, footprint), ripples(p.xz + 0.31, 0.62, 400, footprint));
+    let rings = max(ripples(p.xz, 0.44, 0, footprint), ripples(p.xz + 0.31, 0.62, 400, footprint));
+    out.wet = rings * near * (0.34 + 0.3 * water) * mix(1.0, made, frame.painting.y);
   }
-  out.wet = rings * near * (0.34 + 0.3 * water) * mix(1.0, made, frame.painting.y);
-  // Rings tip the water, and so the reflection in it
-  let tip = water * near * rings;
-  out.n = normalize(n + vec3f(0.35 * tip, 0.0, 0.25 * tip));
   return out;
 }
 
@@ -346,8 +346,7 @@ fn landFragment(in: LandOut) -> SceneOut {
       gloss = creek.gloss;
       glow = vec3f(0.22, 0.28, 0.30) * creek.foam;
       id = CREEK_ID;
-      // Marks on the paper. Once there is color, rings are drawn over the picture. See ringVertex.
-      let near = (1.0 - smoothstep(12.0, 34.0, away)) * (1.0 - smoothstep(0.55, 0.95, frame.painting.y));
+      let near = (1.0 - smoothstep(12.0, 34.0, away)) * onPaper();
       if (near > 0.0) { wet = 0.5 * near * max(ripples(p.xz, 0.5, 70, footprint), ripples(p.xz + 0.4, 0.7, 700, footprint)); }
     }
     case ROCK: {
@@ -454,7 +453,7 @@ fn landFragment(in: LandOut) -> SceneOut {
     case TIMBER: {
       it.color = mix(srgb(0.33, 0.27, 0.23), srgb(0.52, 0.44, 0.37), fract(in.mark.y * 5.3)) * mix(0.84, 1.1, grain);
       gloss = 0.3 * saturate(it.n.y);
-      wet = 0.3 * saturate(it.n.y) * ripples(p.xz, 0.4, 900, footprint) * (1.0 - smoothstep(6.0, 18.0, away));
+      wet = 0.3 * saturate(it.n.y) * ripples(p.xz, 0.4, 900, footprint) * (1.0 - smoothstep(6.0, 18.0, away)) * onPaper();
       id += in.mark.x * 1.2;
     }
     // Left to rust, which keeps it from rusting through, or painted black for a lamp

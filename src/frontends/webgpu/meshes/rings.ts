@@ -6,6 +6,10 @@ import type { Section } from './riffles.ts';
 export const DROPS = 8;
 /** How many there are to a square metre of water at any one time. It is a light rain. */
 const THICK = 3.6;
+/** Metres to a side of the squares that each have a drop to themselves where the ground is flooded. */
+export const RING_SQUARE = 1 / Math.sqrt(THICK);
+/** Squares to a side of the ground before the eye where drops are looked for in the pools. */
+export const RING_SIDE = 76;
 /** Metres past which they are too small to see. They have faded by then. */
 export const RING_SIGHT = 32;
 

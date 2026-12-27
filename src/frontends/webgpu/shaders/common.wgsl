@@ -139,6 +139,39 @@ fn creekLevel(p: vec2f) -> f32 {
   return (textureSampleLevel(damps, smoothly, mapUv(p), 0.0).a - 0.5) * 8.0;
 }
 
+/** The ruts of the wheels along a trail, by how far in from its edge a point is. */
+fn rutAt(inside: f32) -> f32 {
+  let off = (inside - 0.72) / 0.34;
+  return exp(-off * off);
+}
+
+/**
+ * How deep the rain stands on what people walk and drive on, from 0 to 1. Cover is how far inside the
+ * trail, the asphalt and the concrete a point is, and broad and mid are cloudy() there, at BROAD and MID.
+ * In step with puddleAt in ground.ts.
+ */
+fn poolAt(cover: vec3f, broad: f32, mid: f32) -> f32 {
+  let trail = smoothstep(-0.08, 0.16, cover.x + (mid - 0.5) * 0.7);
+  let slab = smoothstep(-0.03, 0.03, cover.z);
+  let road = smoothstep(-0.03, 0.03, cover.y);
+  // In the ruts of a trail, in the hollows of the rest, and down each gutter
+  let onTrail = trail * smoothstep(0.60, 0.66, broad * 0.62 + 0.20 * mid + 0.17 * rutAt(cover.x));
+  let onSlab = slab * smoothstep(0.60, 0.68, broad * 0.7 + 0.3 * mid);
+  let gutter = 0.8 * (1.0 - smoothstep(0.3, 0.75, cover.y + (mid - 0.5) * 0.4));
+  let onRoad = road * max(smoothstep(0.62, 0.655, broad * 0.75 + 0.25 * mid), gutter);
+  return max(max(onTrail * (1.0 - slab), onSlab) * (1.0 - road), onRoad);
+}
+
+// From light to the colors of the picture. Shade goes to blue, and light to gold.
+fn develop(light: vec3f) -> vec3f {
+  let x = max(light, vec3f(0.0)) * 0.62;
+  let c = saturate(x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14));
+  let l = luminance(c);
+  let toned = mix(vec3f(l), c, 1.16);
+  let shaded = mix(toned, vec3f(0.050, 0.072, 0.130), 0.30 * pow(1.0 - l, 4.0));
+  return saturate(shaded * mix(vec3f(0.97, 1.0, 1.07), vec3f(1.045, 1.0, 0.915), smoothstep(0.08, 0.6, l)));
+}
+
 /** Which thing the water of the creek is, by the number that every surface is drawn with. */
 const CREEK_ID = 2.4;
 

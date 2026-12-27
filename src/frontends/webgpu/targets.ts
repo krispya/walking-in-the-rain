@@ -79,6 +79,7 @@ export function createTargets(renderer: RendererContext, width: number, height: 
   textures.push(nooks);
   const nooksView = nooks.createView();
   const strokesView = strokes.createView();
+  const glossView = gloss.createView();
 
   const group = (layout: GPUBindGroupLayout, resources: GPUBindingResource[]) =>
     device.createBindGroup({
@@ -153,13 +154,7 @@ export function createTargets(renderer: RendererContext, width: number, height: 
     glowViews,
     nooks: nooksView,
     nooksGroup: group(layouts.nooks, [surfaceView]),
-    mirrorGroup: group(layouts.mirror, [
-      colorView,
-      surfaceView,
-      gloss.createView(),
-      nooksView,
-      linear,
-    ]),
+    mirrorGroup: group(layouts.mirror, [colorView, surfaceView, glossView, nooksView, linear]),
     /** Reads the finished light, and then each step of the glow. */
     glowGroups: [litView, ...glowViews].map((view) => group(layouts.glow, [view, linear])),
     paintGroup: group(layouts.paint, [
@@ -170,7 +165,7 @@ export function createTargets(renderer: RendererContext, width: number, height: 
       strokesView,
       linear,
     ]),
-    rainGroup: group(layouts.rain, [paintedView, surfaceView]),
+    rainGroup: group(layouts.rain, [paintedView, surfaceView, glossView]),
     presentGroup: group(present, [paintedView, linear]),
     upscaled,
   };

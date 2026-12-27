@@ -19,16 +19,6 @@ struct MirrorOut {
   @location(1) picture: vec4f,
 };
 
-// From light to the colors of the picture. Shade goes to blue, and light to gold.
-fn develop(light: vec3f) -> vec3f {
-  let x = max(light, vec3f(0.0)) * 0.62;
-  let c = saturate(x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14));
-  let l = luminance(c);
-  let toned = mix(vec3f(l), c, 1.16);
-  let shaded = mix(toned, vec3f(0.050, 0.072, 0.130), 0.30 * pow(1.0 - l, 4.0));
-  return saturate(shaded * mix(vec3f(0.97, 1.0, 1.07), vec3f(1.045, 1.0, 0.915), smoothstep(0.08, 0.6, l)));
-}
-
 /** Where a point is on the screen, and how far in front of the eye, from its place in clip space. */
 fn onScreen(clip: vec4f) -> vec3f {
   return vec3f(clip.xy / clip.w * vec2f(0.5, -0.5) + 0.5, clip.w);
