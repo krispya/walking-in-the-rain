@@ -83,7 +83,10 @@ BACK_FENCE = [
     (-336, -100.2), (-319, -101.1), (-302, -101.6), (-290.8, -101.8), (-270, -101.2), (-242, -100), (-226.8, -99.8), (-205, -100), (-199, -102.2), (-187.5, -101.6),
     (-184, -108), (-180, -111.2), (-160, -110.8), (-143, -110.3), (-138, -109.6), (-117, -108.8), (-101, -107.3), (-93.5, -104.5), (-83, -101), (-71, -98), (-57, -93.5),
     (-46, -90.3), (-34, -87), (-20.5, -82.8), (-9, -79.7), (-3.5, -77.8), (3, -76.2), (12.6, -74.6), (13.6, -77)]
-SIDE_FENCES = [[(20.4, -84), (23.4, -91), (22.4, -99)], [(27, -97.6), (31.6, -88.4)]]
+SIDE_FENCES = [[(20.4, -84), (23.4, -91), (22.4, -99)], [(27, -97.6), (31.6, -88.4)],
+               # and round the yard inside the bend of the walk from the footbridge to the road. The lidar has
+               # it as high as a person, and the photographs of 2016, 2022 and 2026 as a dark line
+               [(31.6, -88.4), (34.8, -84.9), (40.6, -82.3), (45.9, -79.9), (49.6, -80.6), (52.4, -83.6), (53.6, -88), (55.6, -92.5), (57, -98), (58.5, -103)]]
 # White rails from the end of the footbridge: along the top of the bank to the road, and round the island
 # between the ways up and down. A photograph of 2005 has the first, and the one of 2010 the other.
 RAILS = [[(28.95, -34.2), (29.25, -32), (29.6, -29), (30.2, -26.8), (30.7, -25.4)],
@@ -727,10 +730,14 @@ on_bridge = (across > 0) & (across < 1) & (np.abs(way[:, 0] - 31) < 7)
 way_high = np.where(on_bridge, arch(across), height_at(way[:, 0], way[:, 1]))
 
 
+# The room that whoever goes by has: so far to each side of the middle of the path, and so high over it
+ROOM, HEADROOM = 2.1, 3.1
+
+
 def cleared(clumps):
     """Without what would be in the way of whoever goes by."""
     off, k = way_tree.query(clumps[:, :2])
-    clumps = clumps[(off > 2.1) | (clumps[:, 2] > way_high[k] + 3.1) | (clumps[:, 2] < way_high[k] - 0.8)]
+    clumps = clumps[(off > ROOM) | (clumps[:, 2] > way_high[k] + HEADROOM) | (clumps[:, 2] < way_high[k] - 0.8)]
     # Cars too, on the road
     r, c = cells(clumps[:, 0], clumps[:, 1])
     by_hand = [k for k, t in trees.items() if t.get("planted")]
@@ -760,10 +767,13 @@ def beside(p, reach):
 
 
 def over(p):
-    """Lifts a branch that crosses the path over the heads of the people on it."""
+    """Lifts a branch that crosses the path over the heads of the people on it.
+
+    That is where no leaves are left, so none of the wood that goes to leaves is lifted off them. Toward
+    the edge it is lifted less, and what is under the boards of the footbridge stays there."""
     away, k = way_tree.query(p[:2])
-    if away < 2.4 and p[2] > way_high[k] - 1.5:
-        p[2] = max(p[2], way_high[k] + 3.2)
+    if away < ROOM and p[2] > way_high[k] - 0.3:
+        p[2] = max(p[2], way_high[k] + HEADROOM * min(1, (ROOM - away) / 0.6))
     return p
 
 
@@ -782,8 +792,7 @@ def bow(a, middle, b, wide, tree, pieces=5):
     # One that crosses the path rises to it slowly, and as slowly comes down past it
     rise = np.array([over(p.copy())[2] - p[2] for p in line])
     if rise.max() > 0:
-        far = np.linalg.norm(line[:, None, :2] - line[None, :, :2], axis=2)
-        line[1:, 2] += (rise[None] - 0.45 * far).max(1).clip(0)[1:]
+        line[1:, 2] += growth.rising(line, rise, 0.45)[1:]
     girth = np.interp(t[:, 0], np.linspace(0, 1, len(wide)), wide)
     for i in range(pieces):
         limbs.append((line[i], line[i + 1], girth[i], girth[i + 1], tree))
@@ -1087,6 +1096,9 @@ for (k, tree), a, b in zip(sorted(trees.items()), starts, ends):
         if b > a and tree["away"] < 45 and len(limbs) > before and tree["name"] != "cypress":
             kept[a:b] = hold(tree, clumps[a:b, :3], limbs[before:])
 limbs = growth.bend(limbs, over)
+held = np.flatnonzero(kept)
+limbs, lost = growth.trim(limbs, clumps[held, :3], np.array([id(trees[int(k)]) for k in clumps[held, 8]]))
+kept[held[lost]] = False
 for a, b, top, arms in college.POLES:
     foot = np.array([a, b, float(height_at(a, b))])
     pole = dict(name="pole")

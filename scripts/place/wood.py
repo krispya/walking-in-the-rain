@@ -180,12 +180,24 @@ def colonize(foot, crown, name, H, step, finest, rng, over):
     ends = np.array([k for k in lead if k > 0], int)
     before, after = above[ends], np.array([lead[k] for k in ends], int)
     for turns in range(24):
-        lift = np.array([over(p.copy())[2] - p[2] for p in nodes])
-        high = np.flatnonzero(lift > 0.02)
-        if not len(high):
+        need = np.array([over(p.copy())[2] - p[2] for p in nodes])
+        if need.max() <= 0.02:
             break
-        away = np.linalg.norm(nodes[:, None, :2] - nodes[None, high, :2], axis=2)
-        nodes[1:, 2] += (lift[high] - 0.3 * away).max(1).clip(0)[1:]
+        # Only the wood it is on goes up with it, and what grows from that. The rest of the tree stays with its leaves
+        flat = np.r_[0, np.linalg.norm((nodes[1:] - nodes[above[1:]])[:, :2], axis=1)]
+        lift = need.copy()
+        for k in range(len(nodes) - 1, 0, -1):
+            lift[above[k]] = max(lift[above[k]], lift[k] - 0.3 * flat[k])
+        for k in range(1, len(nodes)):
+            lift[k] = max(lift[k], lift[above[k]] - 0.3 * flat[k])
+        # and every twig still ends where its leaves are, so nothing near its end goes up far
+        long = np.r_[0, np.linalg.norm(nodes[1:] - nodes[above[1:]], axis=1)]
+        most, ends_here = need.copy(), np.ones(len(nodes), bool)
+        ends_here[above[1:]] = False
+        most[~ends_here] = 0
+        for k in range(len(nodes) - 1, 0, -1):
+            most[above[k]] = max(most[above[k]], most[k] + long[k])
+        nodes[1:, 2] += np.maximum(need, np.minimum(lift, most))[1:]
         # and bends over it rather than breaking
         sharp = (unit(nodes[ends] - nodes[before]) * unit(nodes[after] - nodes[ends])).sum(1) < STRAIGHT
         if turns < 23:
@@ -226,6 +238,15 @@ GAITS = dict(liveOak=(0.13, 1.0), valleyOak=(0.13, 1.0), walnut=(0.12, 0.8), syc
              cottonwood=(0.11, 0.6), elm=(0.12, 0.6), eucalyptus=(0.10, 0.7))
 
 
+def rising(line, need, slope=0.3):
+    """How far up each place along a bough goes when some of it has to go up as far as `need` to be clear of the path.
+
+    It rises to those places from afar, and comes down again to end where it did: on its leaves."""
+    apart = np.linalg.norm(line[:, None, :2] - line[None, :, :2], axis=2)
+    lift = (need[None] - slope * apart).max(1).clip(0)
+    return np.maximum(need, np.minimum(lift, need[-1] + np.linalg.norm(line - line[-1], axis=1)))
+
+
 def bend(limbs, over):
     """The same lengths of wood, with boughs that go out as those of trees do.
 
@@ -242,6 +263,83 @@ def bend(limbs, over):
         bent += [(*length, tree) for length in _bend_tree([l[:4] for l in limbs[i:j]], tree, over)] if apt else limbs[i:j]
         i = j
     return bent
+
+
+def trim(limbs, leaves, whose, reach=1.0):
+    """The same wood without the ends of boughs that carry nothing, and without the long sticks that carry next to nothing.
+
+    However one came to end in the open, it is bare against the sky, and so is one that goes a long way
+    for a few leaves. The first ends where the last of what it holds is. The second goes, and the leaves
+    with it that nothing else holds: says which, of `leaves`. `whose` says which tree each is on."""
+    near = cKDTree(leaves)
+    cut, lost, i = [], np.zeros(len(leaves), bool), 0
+    while i < len(limbs):
+        j = i
+        while j < len(limbs) and limbs[j][4] is limbs[i][4]:
+            j += 1
+        tree = limbs[i][4]
+        if tree["away"] < 45 and "gum" not in tree and tree["name"] not in (*SPIRES, "cypress", "fanPalm"):
+            own = np.flatnonzero(whose == id(tree))
+            kept, gone = _trim_tree([l[:4] for l in limbs[i:j]], near, leaves[own], reach)
+            cut += [(*length, tree) for length in kept]
+            lost[own[gone]] = True
+        else:
+            cut += limbs[i:j]
+        i = j
+    return cut, lost
+
+
+def _trim_tree(limbs, near, own, reach):
+    runs = _boughs(limbs)
+    if len(runs) < 2 or not len(own):
+        return limbs, np.zeros(len(own), bool)
+    steps = [np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))] for line, _ in runs]
+    along = [np.linspace(0, s[-1], max(2, int(np.ceil(s[-1] / 0.2)) + 1)) for s in steps]
+    places = [np.array([np.interp(a, s, axis) for axis in line.T]).T for a, s, (line, _) in zip(along, steps, runs)]
+    which = np.concatenate([np.full(len(p), n) for n, p in enumerate(places)])
+    where = np.concatenate(along)
+    wood = cKDTree(np.vstack(places))
+    # What each one grows on, and where: they come after it
+    on = {}
+    for n in range(1, len(runs)):
+        gap, k = wood.query(runs[n][0][0], k=min(len(which), 32))
+        first = [m for g, m in zip(np.atleast_1d(gap), np.atleast_1d(k)) if which[m] < n and g < 0.5]
+        if first:
+            on[n] = (which[first[0]], where[first[0]])
+    hangs = which[wood.query(own)[1]]
+    carried = np.bincount(hangs, minlength=len(runs)) * 1.0
+    # How far along each one something still hangs on it
+    needed, stick = np.full(len(runs), -1.0), np.zeros(len(runs), bool)
+    for n in range(len(runs) - 1, 0, -1):
+        leafy = near.query(places[n])[0] < reach
+        if leafy.any():
+            needed[n] = max(needed[n], along[n][leafy].max() + 0.3)
+        bare = longest = 0
+        for is_leafy in leafy:
+            bare = 0 if is_leafy else bare + 1
+            longest = max(longest, bare)
+        stick[n] = runs[n][1][0] < 0.06 and 0.2 * longest > max(3, 2 + 0.3 * carried[n])
+        if needed[n] < 0 or stick[n] or n not in on:
+            continue
+        needed[on[n][0]] = max(needed[on[n][0]], on[n][1])
+        carried[on[n][0]] += carried[n]
+    for n in range(1, len(runs)):
+        stick[n] |= n in on and stick[on[n][0]]
+    kept = limbs[: len(runs[0][0]) - 1]
+    for n in range(1, len(runs)):
+        (line, girth), s, far = runs[n], steps[n], needed[n]
+        if far < 0 or stick[n]:
+            continue
+        if far < s[-1] - 0.4:
+            last = int(np.searchsorted(s, far))
+            end = np.array([np.interp(far, s, axis) for axis in line.T])
+            line, girth = np.vstack([line[:last], end]), np.r_[girth[:last], 0.6 * np.interp(far, s, girth)]
+        kept += [(line[i], line[i + 1], girth[i], girth[i + 1]) for i in range(len(line) - 1)]
+    # Leaves hold on to one another over a step or so, and to the wood that is left
+    gone = stick[hangs]
+    if gone.any() and not stick[which].all():
+        gone &= cKDTree(np.vstack(places)[~stick[which]]).query(own)[0] > 1.7
+    return kept, gone
 
 
 def _boughs(limbs):
@@ -339,8 +437,7 @@ def _bend_tree(limbs, tree, over):
         # None of it hangs lower over the path than before
         lift = np.array([over(p.copy())[2] - p[2] for p in now])
         if lift.max() > 0.02:
-            apart = np.linalg.norm(now[:, None, :2] - now[None, :, :2], axis=2)
-            now[1:, 2] += (lift[None] - 0.3 * apart).max(1).clip(0)[1:]
+            now[1:, 2] += rising(now, lift)[1:]
         before.append(was)
         after.append(now)
         # In as few lengths as look round: more of them for what is thick, and close to the walk

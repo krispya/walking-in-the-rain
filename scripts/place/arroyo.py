@@ -64,13 +64,26 @@ ISLANDS = [
     [(119.2, 129.8), (124, 132.5), (124.3, 137.5), (122.3, 138.7)],
     [(118.6, 123.4), (121.8, 123.2), (124.4, 118), (123.8, 115)],
     [(121, 98.5), (124.5, 98.5), (124.3, 105), (122, 105)]]
+
+
+def well(x, y, side=2.4, turned=40):
+    """A square cut in the asphalt round a tree, set cornerwise to the rows of stalls."""
+    return [(round(x + side * 0.7071 * float(np.cos(np.radians(turned + 90 * k))), 2), round(y + side * 0.7071 * float(np.sin(np.radians(turned + 90 * k))), 2))
+            for k in range(4)]
+
+
+# No tree of the lot grows out of the asphalt. Each has a well with a curb round it and bare earth inside:
+# a square where two rows of stalls meet, and a wedge at the west end of a row. They are in the pictures
+# from the air of 2023 and of now, after most of the trees had gone.
+WELLS = [well(102.6, 135.1), well(100.2, 118.9), well(101.2, 103.3, 2.8),
+         [(78.3, 124.3), (76.6, 118.6), (80.9, 119.6)], [(80.8, 104.0), (85.8, 102.8), (86.4, 99.8), (82.4, 98.8)]]
 # The asphalt between two gutters of concrete
 WAY_IN = Polygon([(32, 119.7), (36.5, 119.7), (50, 119.8), (58, 120.3), (67.5, 121.3), (71.5, 116), (73, 116), (73, 130), (71, 130),
                   (66.5, 124.9), (58, 124.3), (50, 124.1), (36.5, 124.1), (32, 124.1)])
 CHURCH_ROAD = Polygon([*NORTH_CURB, *reversed(SOUTH_CURB)]).buffer(0)
 LOT = unary_union([
     Polygon([(70.9, 131.2), (70.9, 153.2), *LOT_NORTH, *WALK_CURB, *WALK_CURB_EAST[1:], *reversed(LOT_SOUTH), (71.3, 101), (70.8, 115), (72, 122)]).buffer(0),
-    Polygon([*DRIVE_WEST, *reversed(DRIVE_EAST)]).buffer(0)]).difference(unary_union([Polygon(p) for p in ISLANDS]))
+    Polygon([*DRIVE_WEST, *reversed(DRIVE_EAST)]).buffer(0)]).difference(unary_union([Polygon(p) for p in ISLANDS + WELLS]))
 
 # ---- What each part of the ground is
 
@@ -120,7 +133,8 @@ YARDS = [box(-40, -8, 13, 206), Polygon([(35.5, 67), (150, 20), (150, 80), (70, 
 # Beds with bark or bare earth in them
 MULCH = [
     box(4.3, 104.6, 14.1, 113.7), box(4.3, 117, 14.1, 126.2), box(35.6, 77.6, 38, 96.5), Polygon([(37, 45.4), (39, 49.6), (45, 50.4), (49, 49.4), (49, 45), (42, 43.6)]),
-    Polygon([(13.8, 76.5), (15.4, 76.5), (15.4, 89), (12.6, 86), (9, 86), (9, 82), (13, 80.2)]), box(11, 90, 14.1, 96.5)]
+    Polygon([(13.8, 76.5), (15.4, 76.5), (15.4, 89), (12.6, 86), (9, 86), (9, 82), (13, 80.2)]), box(11, 90, 14.1, 96.5),
+    *[Polygon(p) for p in WELLS]]
 
 # ---- Paint on the road: its color, how wide, how long each dash is and how far it is to the next, and where
 
@@ -159,6 +173,19 @@ PAINT += [
     *[("blue", 0.1, None, [(x, 108.9 - (x - 131.6) * 0.293), (x + 1.2, 103.6 - (x - 131.6) * 0.293)]) for x in np.arange(131.6, 149, 1.65)],
     # The curbs in front of it are painted too, and nobody is to stop by them
     ("yellow", 0.5, None, [(131.6, 109.6), (149.8, 104.25)])]
+
+
+def round_the_wells(paint):
+    """The same lines, each ending where it comes to a well or an island and going on past it."""
+    wells = unary_union([Polygon(p).buffer(0.2) for p in ISLANDS + WELLS])
+    out = []
+    for color, wide, dashes, line in paint:
+        left = LineString(line).difference(wells)
+        out += [(color, wide, dashes, [(float(x), float(y)) for x, y in part.coords]) for part in getattr(left, "geoms", [left]) if part.length > 0.3]
+    return out
+
+
+PAINT = round_the_wells(PAINT)
 # Where each arrow on the ground is, and which way it points: the way a compass would, but from the east
 ARROWS = [(64.4, 123.6, 180), (64.6, 121.7, 0), (114, 144.5, 180), (114.5, 126.7, 180), (80.6, 128.7, 0), (122.8, 109.2, 165), (77.2, 100.8, -58)]
 
@@ -168,6 +195,7 @@ CURBS = [
     ("red", NORTH_CURB[2:6] + [(70.4, 130.6)]), ("plain", [(70.7, 131.2), (70.9, 153.2), *LOT_NORTH]), ("red", SOUTH_CURB[2:6] + [(70.7, 115.2)]), ("plain", SOUTH_CURB[6:]),
     ("red", WALK_CURB), ("plain", [(74, 97), *LOT_SOUTH[1:]]), ("plain", DRIVE_WEST[1:-1]), ("plain", DRIVE_EAST[1:-1]),
     *[("red" if k else "plain", [*p, p[0]]) for k, p in enumerate(ISLANDS)],
+    *[("plain", [*p, p[0]]) for p in WELLS],
     ("plain", along(5, 204, 128)), ("plain", along(5, 114, 75)),
     # The corners between these are ramps
     ("plain", [(36.4, 68.1), *NORTH_CORNER[3:]]), ("plain", [(36.7, 49.0), *SOUTH_CORNER[3:]]), ("plain", along(5, 41, BRIDGE[0] + 1))]

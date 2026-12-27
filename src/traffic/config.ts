@@ -57,7 +57,7 @@ export const PARKED: { shape: Shape; paint: Paint; x: number; z: number; yaw: nu
   { shape: 'sedan', paint: 'sand', x: 4.7, z: -79, yaw: Math.PI },
   { shape: 'sedan', paint: 'white', x: 10.2, z: -104.6, yaw: -2.5 },
   { shape: 'wagon', paint: 'silver', x: 2.6, z: -100.6, yaw: -1.9 },
-  { shape: 'wagon', paint: 'white', x: 103.7, z: -132.7, yaw: -0.5 },
+  { shape: 'wagon', paint: 'white', x: 106.8, z: -132.7, yaw: -0.5 },
   { shape: 'wagon', paint: 'white', x: 116, z: -138, yaw: Math.PI - 0.5 },
   { shape: 'pickup', paint: 'charcoal', x: 117, z: -103.4, yaw: -0.5 },
 ];
