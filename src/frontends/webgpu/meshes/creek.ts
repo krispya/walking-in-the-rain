@@ -5,6 +5,7 @@ import { backwaters, followBank, pool } from './backwaters.ts';
 import type { Builder } from './builder.ts';
 import { seedFoam } from './foam.ts';
 import { stoneBeds } from './riffles.ts';
+import { seedRings } from './rings.ts';
 import { seedShore } from './shore.ts';
 
 /** Samples per metre on a strip unrolled along the creek. */
@@ -17,7 +18,10 @@ export const mossLayers = (samples: number) => (samples === 1 ? 5 : 10);
  * The survey goes downhill. Give the water two coordinates in metres, along the current and
  * across it. The second is stored as a share of the strip, with the middle at one half.
  */
-export function* addCreek(builder: Builder, { creek, channel, groundHeight }: WholePlace) {
+export function* addCreek(
+  builder: Builder,
+  { creek, channel, groundHeight, floorHeight }: WholePlace
+) {
   const shapes = mulberry32.create(931);
   const shape = () => mulberry32.sample(shapes);
   const sections = creekProfile(creek, groundHeight);
@@ -86,7 +90,8 @@ export function* addCreek(builder: Builder, { creek, channel, groundHeight }: Wh
   }
   const foam = seedFoam(sections, stones, pockets, scale);
   const shore = yield* seedShore(sections, groundHeight, current, pockets, CURRENT_SCALE);
-  return { current, pockets, moss: new Uint32Array(moss), foam, shore };
+  const rings = seedRings(sections, floorHeight);
+  return { current, pockets, moss: new Uint32Array(moss), foam, shore, rings };
 }
 
 /** A water-worn stone with a broad tilted face and an uneven shoulder, rooted in the bed. */

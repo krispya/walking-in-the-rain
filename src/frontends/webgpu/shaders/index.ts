@@ -17,6 +17,7 @@ import {
 } from '../detail.ts';
 import { kindConstants } from '../meshes/builder.ts';
 import { CURRENT_SCALE, mossLayers } from '../meshes/creek.ts';
+import { DROPS, RING_SIGHT } from '../meshes/rings.ts';
 import { LEAFLET_ORDER, LIMB_SIDES, PINNAE } from '../meshes/plants.ts';
 import { SHORE_SIDES } from '../meshes/shore.ts';
 import { BURST_SIDE } from '../pipelines.ts';
@@ -149,7 +150,13 @@ export function writeShaders(
       `const GRAIN: f32 = ${isLight ? '0.00049' : '0.0'};`,
       paintPass,
     ].join('\n'),
-    rain: [shared, `const BURST_SIDE: u32 = ${BURST_SIDE}u;`, rainPass].join('\n'),
+    rain: [
+      shared,
+      `const BURST_SIDE: u32 = ${BURST_SIDE}u;`,
+      `const DROPS: u32 = ${DROPS}u;`,
+      `const RING_SIGHT: f32 = ${RING_SIGHT}.0;`,
+      rainPass,
+    ].join('\n'),
     post,
     bounce,
   };

@@ -345,9 +345,10 @@ fn landFragment(in: LandOut) -> SceneOut {
       normal = it.n;
       gloss = creek.gloss;
       glow = vec3f(0.22, 0.28, 0.30) * creek.foam;
-      id = 2.4;
-      let near = 1.0 - smoothstep(12.0, 34.0, away);
-      wet = 0.5 * near * max(ripples(p.xz, 0.5, 70, footprint), ripples(p.xz + 0.4, 0.7, 700, footprint));
+      id = CREEK_ID;
+      // Marks on the paper. Once there is color, rings are drawn over the picture. See ringVertex.
+      let near = (1.0 - smoothstep(12.0, 34.0, away)) * (1.0 - smoothstep(0.55, 0.95, frame.painting.y));
+      if (near > 0.0) { wet = 0.5 * near * max(ripples(p.xz, 0.5, 70, footprint), ripples(p.xz + 0.4, 0.7, 700, footprint)); }
     }
     case ROCK: {
       let high = p.y - in.mark.y + (grain - 0.5) * 0.04;

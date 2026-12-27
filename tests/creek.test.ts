@@ -9,6 +9,7 @@ import { seedFoam } from '../src/frontends/webgpu/meshes/foam.ts';
 import { gatherMats, type Patch } from '../src/frontends/webgpu/meshes/mats.ts';
 import { CREEK_LAYOUT } from '../src/frontends/webgpu/meshes/reaches.ts';
 import { riffles, stoneBeds } from '../src/frontends/webgpu/meshes/riffles.ts';
+import { DROPS, seedRings } from '../src/frontends/webgpu/meshes/rings.ts';
 import { markWaterline, seedShore } from '../src/frontends/webgpu/meshes/shore.ts';
 import { CREEK_DROP, creekProfile } from '../src/place/creek.ts';
 import { finish } from '../src/stream/breather.ts';
@@ -252,6 +253,35 @@ await test('opposing eddies have distinct centres and a clear gap between them',
   pool(map, scale, 6.5, 2, 1, 1, 1, 1);
   assert.deepEqual(map.data, before);
   assert.equal(map.turns.length, 2);
+});
+
+await test('rain falls evenly on the creek, from bank to bank, and not under the bridges', async () => {
+  const { creek, groundHeight, floorHeight } = await readPlace();
+  const line = creekProfile(creek, groundHeight);
+  const { data, blocks } = seedRings(line, floorHeight);
+  const stride = CREEK_LAYOUT.arrayStride / Float32Array.BYTES_PER_ELEMENT;
+  const total = data.length / stride;
+  assert.equal(
+    blocks.reduce((sum, { count }) => sum + count, 0),
+    total
+  );
+  // A stretch is there once for each eight drops that fall on it
+  const stretches = new Map<string, { drops: number; area: number }>();
+  for (let i = 0; i < data.length; i += stride) {
+    const [x, y, z, slope, tx, tz, run, wide] = data.subarray(i, i + stride) as unknown as number[];
+    assert.ok(slope! <= 0 && Math.abs(Math.hypot(tx!, tz!) - 1) < 1e-5);
+    assert.ok(floorHeight(x!, z!) <= y! + 0.5, 'it rains under a bridge');
+    assert.ok(groundHeight(x!, z!) < y!, 'the middle of the stretch is dry');
+    const key = `${x},${z}`;
+    const stretch = stretches.get(key) ?? { drops: 0, area: run! * wide! };
+    stretch.drops += DROPS;
+    stretches.set(key, stretch);
+  }
+  // Only what the two bridges cover is left out
+  assert.ok(stretches.size < line.length - 1 && stretches.size > line.length * 0.9);
+  for (const { drops, area } of stretches.values()) {
+    if (area > 6) assert.ok(drops / area > 2.5 && drops / area < 4.8);
+  }
 });
 
 await test('foam follows the slope and handedness of each eddy and escapes downstream', () => {

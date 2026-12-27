@@ -242,17 +242,24 @@ export function createPipelines(
   };
   /** The same for a color that has been scaled by its cover already. */
   const onTop: GPUBlendComponent = { ...over, srcFactor: 'one' };
-  const drawRain = (name: string) =>
+  const drawRain = (
+    name: string,
+    options: {
+      buffers?: GPUVertexBufferLayout[];
+      fragment?: string;
+      topology?: GPUPrimitiveTopology;
+    } = {}
+  ) =>
     device.createRenderPipelineAsync({
       label: name,
       layout: layout(layouts.frame, layouts.rain),
-      vertex: { module: rainModule, entryPoint: `${name}Vertex` },
+      vertex: { module: rainModule, entryPoint: `${name}Vertex`, buffers: options.buffers },
       fragment: {
         module: rainModule,
-        entryPoint: 'dropFragment',
+        entryPoint: `${options.fragment ?? 'drop'}Fragment`,
         targets: [{ format, blend: { color: over, alpha: over } }],
       },
-      primitive: { topology: 'triangle-strip' },
+      primitive: { topology: options.topology ?? 'triangle-strip' },
     });
 
   const compileOpening = async () => {
@@ -275,7 +282,7 @@ export function createPipelines(
         layout(layouts.frame, layouts.paint),
         { format: getPaintedFormat(isLight) }
       ),
-      Promise.all(['burst', 'spray', 'fall'].map(drawRain)),
+      Promise.all(['burst', 'spray', 'fall'].map((name) => drawRain(name))),
       drawScreen('Present', postModule, ['vs', 'fsPresent'], 'auto', { format }),
     ]);
     const [burst, spray, fall] = rain as [GPURenderPipeline, GPURenderPipeline, GPURenderPipeline];
@@ -305,6 +312,7 @@ export function createPipelines(
       leafDab,
       massDab,
       foam,
+      ring,
       moss,
       shore,
       mats,
@@ -361,6 +369,7 @@ export function createPipelines(
         ],
         depth: { depthWriteEnabled: false },
       }),
+      drawRain('ring', { buffers: [CREEK_LAYOUT], fragment: 'ring', topology: 'triangle-list' }),
       drawScene('moss', [VERTEX_LAYOUT]),
       drawScene('shore', [CREEK_LAYOUT]),
       drawScene('mats', [VERTEX_LAYOUT]),
@@ -419,6 +428,7 @@ export function createPipelines(
       twig,
       dabs: { leaf: leafDab, mass: massDab },
       foam,
+      ring,
       moss,
       shore,
       mats,

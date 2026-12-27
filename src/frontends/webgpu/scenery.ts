@@ -49,6 +49,7 @@ import {
   LIMB_WORDS,
   PINNAE,
 } from './meshes/plants.ts';
+import { DROPS, RING_SIGHT } from './meshes/rings.ts';
 import { indexShore } from './meshes/shore.ts';
 import { sortByBlock, type Structures } from './meshes/structures.ts';
 import type { OpeningPipelines, Pipelines } from './pipelines.ts';
@@ -323,6 +324,10 @@ export async function createScenery(
       blocks: mesh.creek.foam.blocks,
       buffer: upload('Creek bubbles', mesh.creek.foam.data, VERTEX),
     },
+    rings: {
+      blocks: mesh.creek.rings.blocks,
+      buffer: upload('Rings on the creek', mesh.creek.rings.data, VERTEX),
+    },
     structures: { ...uploadMesh('Structures', structures), blocks: structures.blocks },
     palms: [...place.palms, ...place.fanPalms].map(([x, y, z, height], i): Range => {
       const box = emptyBox();
@@ -523,6 +528,22 @@ export function drawFoam(
   pass.setIndexBuffer(scenery.quads, 'uint16');
   for (const { first, count } of ranges)
     pass.drawIndexed(6 * scenery.foam.bubbles, count, 0, 0, first);
+}
+
+/** Rings where the rain lands on the creek, over the finished picture. */
+export function drawRings(
+  pass: GPURenderPassEncoder,
+  pipelines: Pipelines,
+  scenery: Scenery,
+  sight: Sight,
+  eye: ArrayLike<number>
+) {
+  const ranges = findInSight(scenery.rings.blocks, sight, eye, RING_SIGHT, 1);
+  if (!ranges.length) return;
+  pass.setPipeline(pipelines.ring);
+  pass.setVertexBuffer(0, scenery.rings.buffer);
+  pass.setIndexBuffer(scenery.quads, 'uint16');
+  for (const { first, count } of ranges) pass.drawIndexed(6 * DROPS, count, 0, 0, first);
 }
 
 /** The bare ground, which is all there is to see on white paper: it says where the wet falls. */

@@ -113,9 +113,6 @@ fn mossFragment(in: MossOut) -> SceneOut {
   return out;
 }
 
-// The same current carries the brush strokes, bubbles and trailing strands.
-const CREEK_PACE = 0.56;
-
 struct Stream {
   color: vec3f,
   slope: vec2f,

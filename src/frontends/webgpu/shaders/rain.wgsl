@@ -78,7 +78,7 @@ fn burstVertex(@builtin(instance_index) drop: u32, @builtin(vertex_index) vertex
   let away = distance(at, frame.camera.xz);
   let reach = f32(BURST_SIDE) * 0.5 * SQUARE;
   if (away > reach || dot(at - frame.camera.xz, facing().xz) < 0.0) { return nothing(); }
-  let ground = vec3f(at.x, floorAt(at), at.y);
+  let ground = vec3f(at.x, max(floorAt(at), creekLevel(at)), at.y);
   let turn = hash1(throwSeed + 2u) * TAU;
   let throwOut = vec3f(cos(turn) * 0.35, 1.0, sin(turn) * 0.35);
   let rise = 0.11 * age * (1.6 - age);
@@ -86,6 +86,87 @@ fn burstVertex(@builtin(instance_index) drop: u32, @builtin(vertex_index) vertex
   let b = a + throwOut * 0.024 * (1.0 - age);
   let strength = (1.0 - age) * (1.0 - smoothstep(reach * 0.5, reach, away)) * 0.62;
   return strokeCorner(a, b, vertex, frame.display.y / 900.0 * clamp(4.5 / away, 0.6, 1.2), strength);
+}
+
+struct RingOut {
+  @builtin(position) clip: vec4f,
+  // In metres from where the drop fell
+  @location(0) off: vec2f,
+  // Its age from 0 to 1, how wide it gets, how strong it is, and how much of the sun is in it
+  @location(1) @interpolate(flat) ring: vec4f,
+  // The way to the eye along the water
+  @location(2) @interpolate(flat) toEye: vec2f,
+};
+
+// Rings where drops land on the creek. Each floats off down the stream with the water it is in.
+@vertex
+fn ringVertex(
+  // The middle of a stretch of water and how steep it is, then the way it runs, how long it is and how wide
+  @location(0) origin: vec4f,
+  @location(1) path: vec4f,
+  @builtin(instance_index) stretch: u32,
+  @builtin(vertex_index) vertex: u32
+) -> RingOut {
+  let drop = stretch * DROPS + (vertex >> 2u);
+  let own = hash1(drop + 90001u);
+  let pace = mix(0.80, 1.30, own);
+  let clock = frame.camera.w * pace + own * 61.0;
+  let age = fract(clock);
+  let throwSeed = drop * 131u + u32(clock) * 7919u;
+  let across = hash1(throwSeed) - 0.5;
+  // The water is quickest in the middle
+  let gone = age / pace * CREEK_PACE * (1.0 - 2.8 * across * across);
+  let along = (hash1(throwSeed + 1u) - 0.5) * path.z + gone;
+  let side = across * path.w;
+  let at = origin.xz + path.xy * along + vec2f(-path.y, path.x) * side;
+  let middle = vec3f(at.x, origin.y + origin.w * along, at.y);
+  let away = distance(middle, frame.camera.xyz);
+  // Far off they crowd together, so each fades at a distance of its own
+  let reach = RING_SIGHT * mix(0.45, 1.0, hash1(drop + 30001u));
+  let strength = (1.0 - smoothstep(reach * 0.6, reach, away)) * smoothstep(0.55, 0.95, frame.painting.y);
+  var out: RingOut;
+  out.clip = vec4f(2.0, 2.0, 2.0, 1.0);
+  if (strength <= 0.0 || groundAt(at) > middle.y - 0.01) { return out; }
+  // Most drops are small
+  let size = hash1(throwSeed + 2u);
+  let wide = 0.085 + 0.17 * size * size;
+  out.off = (vec2f(f32(vertex & 1u), f32((vertex >> 1u) & 1u)) * 2.0 - 1.0) * (wide + 0.02);
+  out.clip = frame.steadyViewProjection * vec4f(middle + vec3f(out.off.x, 0.0, out.off.y), 1.0);
+  out.ring = vec4f(age, wide, strength * mix(0.7, 1.0, size), sunIn(middle));
+  out.toEye = normalize(frame.camera.xz - at);
+  return out;
+}
+
+@fragment
+fn ringFragment(in: RingOut) -> @location(0) vec4f {
+  let r = length(in.off);
+  let pixel = length(vec2f(dpdx(r), dpdy(r)));
+  let at = vec2i(in.clip.xy / frame.display.xy * vec2f(textureDimensions(surfaces)));
+  // Only on the water itself, not on a stone in it or on what stands before it
+  if (abs(textureLoad(surfaces, at, 0).z - CREEK_ID) > 0.06) { discard; }
+  let age = in.ring.x;
+  let wide = in.ring.y;
+  let front = wide * (1.0 - pow(1.0 - age, 1.7));
+  // The first ring has fainter ones after it. The side of each that leans away from the eye has the sky
+  // in it, and the other is dark.
+  let leans = dot(in.off / max(r, 0.001), in.toEye);
+  var shine = 0.0;
+  for (var i = 0; i < 3; i++) {
+    let line = front - f32(i) * 0.034;
+    if (line < 0.006) { break; }
+    // A line is never thinner than a pencil would draw it, or none would show from the bank
+    let thick = max(0.0085, pixel * 1.15);
+    let s = (r - line) / thick;
+    let crest = exp(-s * s) * (1.0 - 0.32 * f32(i)) * pow(0.0085 / thick, 0.25);
+    shine += crest * (0.85 - 1.5 * s * leans);
+  }
+  shine *= 1.0 - age * age;
+  // and where it went in there is a glint
+  shine += 1.4 * exp(-r * r / max(0.0003, pixel * pixel * 1.5)) * (1.0 - smoothstep(0.0, 0.18, age));
+  let below = textureLoad(painted, at, 0).rgb;
+  let bright = mix(mix(vec3f(0.80, 0.88, 0.92), vec3f(1.0, 0.92, 0.72), saturate(in.ring.w * 1.2)), below * 1.6, 0.3);
+  let color = select(below * 0.35, bright, shine > 0.0);
+  return vec4f(color, saturate(select(-0.55, 0.85, shine > 0.0) * shine * in.ring.z));
 }
 
 // Where it breaks on the child, thrown off the top of whatever it hit.

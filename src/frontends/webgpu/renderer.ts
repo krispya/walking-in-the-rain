@@ -41,6 +41,7 @@ import {
   drawFoam,
   drawGrass,
   drawGround,
+  drawRings,
   drawScenery,
   layGrass,
   measureGround,
@@ -562,6 +563,9 @@ export function drawFrame(renderer: RendererContext, world: World) {
   drawFullscreen(present);
   present.setBindGroup(0, frameGroup);
   present.setBindGroup(1, targets.rainGroup);
+  if (picture && color > SETTLING) {
+    drawRings(present, picture.pipelines, picture.scenery, sight, view.position);
+  }
   present.setPipeline(pipelines.burst);
   present.draw(4, BURST_SIDE * BURST_SIDE);
   present.setPipeline(pipelines.spray);

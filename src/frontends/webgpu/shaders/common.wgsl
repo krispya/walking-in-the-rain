@@ -134,6 +134,17 @@ fn floorAt(p: vec2f) -> f32 {
   return groundAt(p);
 }
 
+/** The height of the creek near a point, and far below ground where there is none. */
+fn creekLevel(p: vec2f) -> f32 {
+  return (textureSampleLevel(damps, smoothly, mapUv(p), 0.0).a - 0.5) * 8.0;
+}
+
+/** Which thing the water of the creek is, by the number that every surface is drawn with. */
+const CREEK_ID = 2.4;
+
+/** The same current carries the brush strokes, bubbles, trailing strands and the rings of the rain. */
+const CREEK_PACE = 0.56;
+
 /** The maps keep distances from an edge as a byte. This gives them back in metres. */
 fn fromEdge(v: vec4f) -> vec4f {
   return (v - 0.5) * 8.0;
