@@ -61,6 +61,11 @@ fn sunOnLeaf(p: vec3f) -> f32 {
 
 /** From a point a little off the surface, and one further off it for the wider and coarser view. */
 fn sunRead(p: vec3f, wide: vec3f, reads: i32) -> f32 {
+  // Some of it still comes through when a cloud is over the sun
+  return shadeRead(p, wide, reads) * mix(0.30, 1.0, frame.detail.z);
+}
+
+fn shadeRead(p: vec3f, wide: vec3f, reads: i32) -> f32 {
   let q = abs((frame.sunViews[0] * vec4f(p, 1.0)).xy);
   // The two are drawn with more and with less, so one goes over into the other a little at a time
   let far = smoothstep(0.78, 0.98, max(q.x, q.y));
@@ -147,7 +152,8 @@ fn lightWith(p: vec3f, it: Lit, sky: vec3f) -> vec3f {
   let against = saturate(dot(-toEye, toSun));
   let through = it.thin * it.sun * (0.28 + 1.1 * against * against * against);
   let glowing = mix(it.color, it.color * it.color * 1.7 + it.color * 0.25, 0.6);
-  return it.color * (sky + SUNLIGHT * direct) + glowing * SUNLIGHT * through;
+  // and then more of the light is the sky's
+  return it.color * (sky * mix(1.16, 1.0, frame.detail.z) + SUNLIGHT * direct) + glowing * SUNLIGHT * through;
 }
 
 fn haze(color: vec3f, p: vec3f) -> vec3f {

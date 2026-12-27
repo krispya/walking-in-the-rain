@@ -132,12 +132,21 @@ fn skyFragment(in: SkyOut) -> SceneOut {
   // ceiling, so they crowd together further off.
   let high = seen.xz / (max(seen.y, 0.0) + 0.17);
   // To begin with there is a break in them for the sun
-  let drift = (time + 500.0) * vec2f(0.006, 0.003);
+  let drift = vec2f(3.0, 1.5) + time * vec2f(0.010, 0.005);
   let heap = heaps(high * 0.95 + drift);
   let toLight = heap - heaps(high * 0.95 + drift + normalize(toSun.xz) * 0.13);
   let bank = noise(high * 0.42 + 7.0 + drift * 0.5);
   // It has been raining all day, so there is more of them than there is sky
-  let gathered = heap * 0.72 + bank * 0.20 + 0.11 - 0.02 * pow(near, 9.0) - 0.13 * pow(near, 110.0);
+  let sunny = frame.detail.z;
+  var gathered = heap * 0.72 + bank * 0.20 + mix(0.185, 0.12, evening) - 0.02 * pow(near, 9.0) - 0.12 * pow(near, 110.0);
+  // One closes over the sun, and lets it out again
+  gathered += 0.22 * (1.0 - sunny) * pow(near, 14.0);
+  // Here and there they part for a while, and it is blue behind them. Not at the sun, where it is gold.
+  // The thin ones go first, so the edges of a gap are those of the clouds round it.
+  let ragged = (heap - 0.42) * vec2f(1.5, -1.1) + 0.35 * bank;
+  let gap = smoothstep(0.55, 0.88, noise(high * 1.15 + drift * 1.2 + ragged + 31.0)) * (1.0 - pow(near, 12.0));
+  gathered -= 0.46 * gap;
+  color = mix(color, blueSky(seen), smoothstep(0.0, 0.3, gap));
   let cover = smoothstep(mix(0.33, 0.29, evening), mix(0.42, 0.45, evening), gathered);
   let deep = smoothstep(0.32, 0.62, heap * 0.70 + bank * 0.36);
 
@@ -150,7 +159,7 @@ fn skyFragment(in: SkyOut) -> SceneOut {
   let fine = noise(vec2f(q.x * 1.30 + 51.0, (q.y + sway) * 8.5 + q.x * 0.8));
   // They are heaped as well, and no edge of one runs straight
   let laid = broad * 0.44 + fine * 0.24 + heap * 0.42;
-  let streak = smoothstep(0.34, 0.62, laid) * evening;
+  let streak = smoothstep(0.34, 0.62, laid) * evening * (1.0 - 0.9 * smoothstep(0.1, 0.5, gap));
   let thin = mix(eveningAt(off + 0.05), vec3f(0.44, 0.44, 0.52), 0.85 * smoothstep(0.16, 0.42, off)) * mix(0.90, 1.10, dab.w);
   // Not next to the sun, where violet and gold would come to brown
   let thick = mix(eveningAt(off + 0.21), SLATE, 0.90 * smoothstep(0.05, 0.22, off)) * mix(0.98, 1.14, dab.w);
@@ -160,9 +169,11 @@ fn skyFragment(in: SkyOut) -> SceneOut {
   let lamp = mix(vec3f(1.60, 0.66, 0.34), vec3f(0.86, 0.45, 0.38), deep);
   let ember = mix(vec3f(0.74, 0.44, 0.45), vec3f(0.43, 0.34, 0.41), deep);
   let plain = mix(vec3f(0.42, 0.43, 0.50), SLATE, deep);
-  let under = mix(mix(lamp, ember, smoothstep(0.02, 0.11, off)), plain, smoothstep(0.05, 0.15, off));
+  // While it is behind them there is only a pale place where it is
+  let bright = mix(plain * 1.4 + vec3f(0.10, 0.03, 0.0), mix(lamp, ember, smoothstep(0.02, 0.11, off)), mix(0.12, 1.0, sunny));
+  let under = mix(bright, plain, smoothstep(0.05, 0.15, off));
   let belly = mix(mix(srgb(0.66, 0.70, 0.76), srgb(0.51, 0.56, 0.64), deep), under * mix(0.93, 1.05, dab.w), evening);
-  let above = mix(srgb(0.60, 0.45, 0.56), srgb(0.62, 0.64, 0.72), smoothstep(0.02, 0.18, off));
+  let above = mix(srgb(0.62, 0.64, 0.72), srgb(0.60, 0.45, 0.56), sunny * smoothstep(0.18, 0.02, off));
   let crown = mix(srgb(0.77, 0.78, 0.83), above * mix(0.94, 1.05, dab.w), evening);
   // In two flat tones and a rim, as if laid on with a wide brush
   let soft = 0.05 * evening;
@@ -170,7 +181,7 @@ fn skyFragment(in: SkyOut) -> SceneOut {
   var cloud = mix(belly, crown, light);
   // Toward the sun only the rims catch fire, and the rest of a cloud stays as gray as its rain
   let rim = smoothstep(0.02, 0.12, toLight) * smoothstep(1.0, 0.55, cover) + 0.55 * smoothstep(0.22, 0.34, toLight);
-  cloud = mix(cloud, eveningAt(off * 0.75), saturate(rim) * evening * smoothstep(0.62, 0.12, off));
+  cloud = mix(cloud, eveningAt(off * 0.75), saturate(rim) * evening * smoothstep(0.62, 0.12, off) * mix(0.3, 1.0, sunny));
   cloud += GOLD * 0.5 * smoothstep(0.0, 0.5, cover) * smoothstep(1.0, 0.5, cover) * pow(near, 4.0);
   color = mix(color, cloud, cover * 0.97);
   // They stop short of the hills, and leave a strip of bare, bright sky for those to stand against
@@ -186,6 +197,8 @@ fn skyFragment(in: SkyOut) -> SceneOut {
   let falling = smoothstep(0.32, 0.68, curtain) * smoothstep(0.62, 0.20, up + 0.12 * bank);
   let gray = mix(srgb(0.60, 0.66, 0.75), mix(mix(PEACH, ROSE, 0.5), mix(LILAC, SLATE, 0.12), smoothstep(0.04, 0.24, off)), evening);
   color = mix(color, gray, falling * 0.50);
+  // While it is out it finds a way through whatever drifts by, only less of it where that is thick
+  color += sunburst(dir) * mix(1.0, 0.45, cover * deep);
   var id = 40.0;
   var away = 820.0;
 

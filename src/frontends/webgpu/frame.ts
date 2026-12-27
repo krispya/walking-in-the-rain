@@ -9,6 +9,7 @@ import { IsPlayer, Stature } from '../../player/traits.ts';
 import { Transform } from '../../spatial/traits.ts';
 import { Time } from '../../time/traits.ts';
 import { Car } from '../../traffic/traits.ts';
+import { Sunshine } from '../../weather/traits.ts';
 import { aimSun, SHADES, TO_SUN } from './sun.ts';
 
 // Where each field of Frame in common.wgsl begins, in floats.
@@ -119,7 +120,7 @@ export function writeFrame(frame: Float32Array, world: World, size: FrameSize) {
   frame.set([...position, BODY_HEIGHT * player.get(Stature)!.scale], CHILD);
   frame.set([lines, color, child, walked], PAINTING);
   frame.set([...TO_SUN, WIND], SUN);
-  frame.set([size.coarse, Math.min(size.sparse, 1e9)], DETAIL);
+  frame.set([size.coarse, Math.min(size.sparse, 1e9), world.get(Sunshine)!.out], DETAIL);
   for (const [i, shade] of SHADES.entries()) {
     if (!size.isShadeDue(i, cut)) continue;
     aimSun(frame.subarray(SUN_VIEWS + i * 16), position, shade, size.shadeSize);

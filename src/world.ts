@@ -17,6 +17,7 @@ import { Time } from './time/traits.ts';
 import { trafficActions } from './traffic/actions.ts';
 import { START } from './walk/config.ts';
 import { Walk } from './walk/traits.ts';
+import { Sunshine } from './weather/traits.ts';
 
 /** Where the path begins, a child standing on it in the rain, and a sheet of white paper. */
 export function openWorld(physics: PhysicsContext, place: PlaceMap) {
@@ -29,6 +30,7 @@ export function openWorld(physics: PhysicsContext, place: PlaceMap) {
     Idle,
     Viewport,
     Painting,
+    Sunshine,
     Trodden,
     Walk({ along: START })
   );

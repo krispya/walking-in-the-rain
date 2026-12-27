@@ -23,7 +23,7 @@ struct Frame {
   // The way to the sun, and how hard the wind blows
   sun: vec4f,
   // How many times further off things are taken to be when choosing how much of each to draw, and
-  // how far off less begins to be drawn, in metres
+  // how far off less begins to be drawn, in metres. Then how far the sun is out from behind the clouds.
   detail: vec4f,
   // From the world to each of the sun's two shadow maps: close round the child, and further off
   sunViews: array<mat4x4f, 2>,
@@ -194,19 +194,33 @@ const VIOLET = vec3f(0.135, 0.145, 0.285);
 const PEACH = vec3f(1.18, 0.46, 0.33);
 const LILAC = vec3f(0.42, 0.395, 0.50);
 const CLEAR = vec3f(0.21, 0.35, 0.50);
+const BLUE = vec3f(0.215, 0.365, 0.63);
 const SLATE = vec3f(0.275, 0.300, 0.365);
+
+/** Clear sky, washed out along the foot of it. */
+fn blueSky(dir: vec3f) -> vec3f {
+  return mix(srgb(0.68, 0.75, 0.85), BLUE, smoothstep(0.06, 0.52, dir.y));
+}
 
 /** The sky behind the clouds: gold right round the sun, and gray with rain or a washed blue away from it. */
 fn clearSky(dir: vec3f) -> vec3f {
   let off = offSun(dir);
-  let cool = mix(srgb(0.66, 0.71, 0.80), srgb(0.40, 0.50, 0.66), smoothstep(0.02, 0.65, dir.y));
+  let cool = blueSky(dir);
   // Rosy along the foot of it, and washed clear by the rain higher up
   let foot = mix(PEACH, LILAC, smoothstep(0.07, 0.28, off));
   var warm = mix(foot, CLEAR, smoothstep(0.08, 0.40, dir.y) * smoothstep(0.12, 0.40, off));
   warm = mix(GOLD, warm, smoothstep(0.01, 0.12, off));
-  let near = saturate(1.0 - off * off);
-  return mix(cool, warm, smoothstep(0.86, 0.42, off))
-    + vec3f(2.3, 1.25, 0.5) * (pow(near, 90.0) * 0.10 + pow(near, 500.0) * 0.8);
+  return mix(cool, warm, smoothstep(0.86, 0.42, off));
+}
+
+/** The sun itself and the shine round it, which gets through thin cloud. The beams between the trees are made of it. */
+fn sunburst(dir: vec3f) -> vec3f {
+  let near = saturate(dot(dir, frame.sun.xyz));
+  // Redder the further out, or the shine would bleach the clouds. That much is left when they are over it.
+  let out_ = frame.detail.z;
+  return vec3f(0.40, 0.115, 0.04) * mix(0.45, 1.0, out_) * pow(near, 60.0)
+    + vec3f(1.95, 0.85, 0.30) * out_ * pow(near, 300.0)
+    + vec3f(8.0, 5.6, 2.8) * out_ * out_ * pow(near, 3600.0);
 }
 
 /**
@@ -262,7 +276,7 @@ fn airTo(p: vec3f) -> vec4f {
   let away = length(ray);
   let toward = saturate(dot(ray / max(away, 0.001), frame.sun.xyz));
   // Through lilac, for blue and gold make brown
-  let air = mix(mix(vec3f(0.36, 0.44, 0.62), vec3f(0.42, 0.40, 0.53), smoothstep(0.25, 0.75, toward)), vec3f(1.50, 0.56, 0.38), pow(toward, 7.0));
+  let air = mix(mix(vec3f(0.36, 0.44, 0.62), vec3f(0.42, 0.40, 0.53), smoothstep(0.25, 0.75, toward)), vec3f(1.70, 0.80, 0.42), pow(toward, 6.0) * mix(0.45, 1.0, frame.detail.z));
   let thick = min(1.0 - exp(-away * mix(0.0036, 0.0076, toward * toward)), 0.93);
   return vec4f(air * thick, thick);
 }

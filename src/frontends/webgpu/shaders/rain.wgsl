@@ -29,7 +29,7 @@ fn nothing() -> DropOut {
 /** How much a drop shines: most of all with the sun behind it. */
 fn sunIn(p: vec3f) -> f32 {
   let toward = saturate(dot(normalize(p - frame.camera.xyz), frame.sun.xyz));
-  return 0.10 + 0.90 * toward * toward * toward;
+  return 0.10 + 0.90 * toward * toward * toward * mix(0.4, 1.0, frame.detail.z);
 }
 
 // One corner of a stroke between two points, as wide as asked in pixels of the display.

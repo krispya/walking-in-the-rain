@@ -94,7 +94,7 @@ fn reflected(color: vec3f, gloss: vec2f, surface: vec4f, uv: vec2f, pixel: vec2i
   var ray = reflect(dir, n);
   ray.y = max(ray.y, 0.02);
   ray = normalize(ray);
-  var shown = mix(clearSky(ray), vec3f(0.50, 0.47, 0.58), 0.45);
+  var shown = mix(clearSky(ray) + sunburst(ray), vec3f(0.50, 0.47, 0.58), 0.45);
 
   if (level) {
     var t = 0.12 + 0.12 * hash1(u32(pixel.x) + u32(pixel.y) * 4099u);

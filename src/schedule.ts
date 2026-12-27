@@ -19,6 +19,7 @@ import { updateWorldMatrices } from './spatial/systems.ts';
 import { updateTime } from './time/systems.ts';
 import { driveCars, keepOffCars, placeCars, sendCars } from './traffic/systems.ts';
 import { clearGround, endWalk, trackWalk } from './walk/systems.ts';
+import { updateSunshine } from './weather/systems.ts';
 
 const steps = [
   updateTime,
@@ -33,6 +34,7 @@ const steps = [
   updateDynamics,
   keepOffCars,
   updatePainting,
+  updateSunshine,
   trackWalk,
   endWalk,
   turnBody,
