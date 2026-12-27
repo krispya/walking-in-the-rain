@@ -526,19 +526,34 @@ fn landFragment(in: LandOut) -> SceneOut {
     }
     case HEDGE: { it.color = mix(srgb(0.12, 0.20, 0.09), srgb(0.22, 0.33, 0.13), grain); it.open = 0.7; }
     case PALM: {
-      // Diamonds where old leaves were cut, all the way up
-      let turn = atan2(it.n.z, it.n.x) / TAU * 11.0;
-      let warp = (noise(vec2f(turn * 1.7, p.y * 3.1) + in.mark.y * 40.0) - 0.5) * 0.34;
+      // Diamonds where old leaves were cut, all the way up. Near the walk the trunk is built with a boss
+      // for each, as many round and as many to the metre as here: see addPalm.
+      let radial = normalize(in.normal);
+      let built = in.mark.x;
+      let turn = atan2(radial.z, radial.x) / TAU * 11.0;
+      // Where they are built they have to be where the corners of the mesh are
+      let warp = (noise(vec2f(turn * 1.7, p.y * 3.1) + in.mark.y * 40.0) - 0.5) * 0.34 * (1.0 - built);
       let cut = vec2f(turn + p.y * 3.3, turn - p.y * 3.3) + warp;
       let q = fract(cut) - 0.5;
       let one = hashCell(i32(floor(cut.x)), i32(floor(cut.y)));
       let scar = smoothstep(0.50, 0.26, max(abs(q.x), abs(q.y)) + 0.08 * one);
       // Each scar juts out at its lower lip
       let lip = saturate(0.5 - (q.x - q.y) * 0.9);
-      it.color = mix(srgb(0.33, 0.27, 0.23), mix(srgb(0.42, 0.35, 0.29), srgb(0.58, 0.49, 0.40), one), scar * mix(0.55, 1.0, lip));
+      it.color = mix(srgb(0.30, 0.245, 0.21), mix(srgb(0.42, 0.35, 0.29), srgb(0.58, 0.49, 0.40), one), scar * mix(0.55, 1.0, lip));
       it.color *= mix(0.85, 1.12, grain);
-      it.open = mix(0.75, 1.0, scar);
+      it.open = mix(0.6, 1.0, scar);
       id += 0.2 * one;
+      // The boss is a low pyramid with its point toward that lip. Higher up, and on a palm far from the
+      // walk, the light falls as if it were there, and where it is built the mesh says how it lies.
+      let point = vec2f(-0.15, 0.15);
+      let off = q - point;
+      let reach = vec2f(0.5) - sign(off) * point;
+      let share = abs(off) / reach;
+      let rise = (0.7 + 0.6 * one) * 0.05 * -select(vec2f(0.0, sign(off.y) / reach.y), vec2f(sign(off.x) / reach.x, 0.0), share.x > share.y);
+      let lit = normalize(radial - vec3f(-radial.z, 0.0, radial.x) * (rise.x + rise.y) * 4.4 - vec3f(0.0, (rise.x - rise.y) * 3.3, 0.0));
+      let facet = flat * sign(dot(flat, toEye));
+      // Only part of the way, or half of every boss is black where the sun comes from the side
+      it.n = normalize(mix(radial, mix(lit, facet, built), 0.62 * (1.0 - smoothstep(0.03, 0.12, footprint))));
     }
     default: {}
   }

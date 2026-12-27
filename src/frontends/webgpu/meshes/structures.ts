@@ -84,31 +84,123 @@ export function* buildStructures(place: WholePlace) {
     );
   }
   for (const [x, y, z, height] of place.palms) {
-    // Swollen at the foot, straight, and thick again under the head where the old leaves were cut
-    const head = height - DATE_PALM_HEAD - 0.2;
     const girth = 0.36 + 0.09 * roll();
-    builder.kind('palm', 0, roll());
-    builder.lathe(
-      [x, y - 0.2, z],
-      [
-        [0, girth * 1.75],
-        [0.35, girth * 1.45],
-        [1, girth * 1.12],
-        [2.4, girth],
-        [head * 0.6, girth * 0.95],
-        [head - 2, girth * 1.06],
-        [head - 1.5, girth * 1.2],
-        [head - 0.7, girth * 1.5],
-        [head, girth * 1.4],
-        [head + 0.5, girth * 0.6],
-        [head + 0.6, 0],
-      ],
-      18
-    );
+    addPalm(builder, place, [x, y, z], height, girth, roll());
   }
   addYards(builder, place, roll);
   yield;
   return { ...builder.build(), creek };
+}
+
+/** Leaf scars round a palm, and how many rows of them there are to a metre. In step with PALM in land.wgsl. */
+const SCARS = 11;
+const SCAR_ROWS = 6.6;
+/** How far a scar stands out at its lower lip, in metres, and how far below the middle of the scar that is. */
+const BOSS = 0.05;
+const BOSS_DROP = 0.3;
+/** How high up a trunk the scars are built, and how near the walk a palm has to be for any to be. */
+const BUILT_SCARS = 7;
+const BUILT_NEAR = 20;
+
+/** A scar has its middle where the row and the place round the trunk are odd together, and its corners between. */
+const isMiddle = (row: number, side: number) => Math.abs(row + side) % 2 === 1;
+
+/** A number from 0 to 1 for a pair of whole ones, the same each time. */
+function hashPair(a: number, b: number) {
+  const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+  return s - Math.floor(s);
+}
+
+/**
+ * The trunk of a date palm: swollen at the foot, straight, and thick again under the head where the
+ * old leaves were cut. Near the walk each leaf scar is a low boss with its point toward its lower lip,
+ * so the trunk has an outline, and higher up or further off the shader lights it as if they were there.
+ */
+function addPalm(
+  builder: Builder,
+  { route }: PlaceMap,
+  [x, y, z]: Vec3,
+  height: number,
+  girth: number,
+  number: number
+) {
+  const head = height - DATE_PALM_HEAD - 0.2;
+  const foot = y - 0.2;
+  const rings: [height: number, radius: number][] = [
+    [0, girth * 1.75],
+    [0.35, girth * 1.45],
+    [1, girth * 1.12],
+    [2.4, girth],
+    [head * 0.6, girth * 0.95],
+    [head - 2, girth * 1.06],
+    [head - 1.5, girth * 1.2],
+    [head - 0.7, girth * 1.5],
+    [head, girth * 1.4],
+    [head + 0.5, girth * 0.6],
+    [head + 0.6, 0],
+  ];
+  let away = Infinity;
+  for (const [rx, rz] of route) away = Math.min(away, Math.hypot(rx - x, rz - z));
+  if (away > BUILT_NEAR) {
+    builder.kind('palm', 0, number);
+    builder.lathe([x, foot, z], rings, 18);
+    return;
+  }
+
+  const radiusAt = (h: number) => {
+    const i = Math.max(
+      1,
+      rings.findIndex(([up]) => up >= h)
+    );
+    const [low, lowRadius] = rings[i - 1]!;
+    const [high, highRadius] = rings[i]!;
+    return lowRadius + ((highRadius - lowRadius) * (h - low)) / (high - low);
+  };
+  // The rows are where the shader has them: at heights in the world, not above the foot
+  const sides = SCARS * 2;
+  const first = Math.ceil(foot * SCAR_ROWS);
+  const rows = Math.floor(BUILT_SCARS * SCAR_ROWS);
+  const corners: number[] = [];
+  const n = vec3.create();
+  for (let row = 0; row <= rows; row++) {
+    const h = (first + row) / SCAR_ROWS - foot;
+    // They come in from under the ground, and die away over the last ten rows
+    const built = Math.min(1, (rows - row) / 10, row / 2);
+    const below = Math.max(0, h - 0.05);
+    const lean = (radiusAt(h + 0.05) - radiusAt(below)) / (h + 0.05 - below);
+    builder.kind('palm', built, number);
+    for (let side = 0; side < sides; side++) {
+      const angle = (side / sides) * Math.PI * 2;
+      const [c, s] = [Math.cos(angle), Math.sin(angle)];
+      const size = isMiddle(first + row, side)
+        ? built * (0.65 + 0.7 * hashPair(first + row + side * 57, number * 91))
+        : 0;
+      const radius = radiusAt(h) + BOSS * size;
+      vec3.normalize(n, [c, -lean, s]);
+      corners.push(
+        builder.vertex([x + c * radius, foot + h - (BOSS_DROP * size) / SCAR_ROWS, z + s * radius], n)
+      );
+    }
+  }
+  for (let row = 0; row < rows; row++) {
+    for (let side = 0; side < sides; side++) {
+      const a = corners[row * sides + side]!;
+      const next = corners[row * sides + ((side + 1) % sides)]!;
+      const b = corners[(row + 1) * sides + side]!;
+      const nextAbove = corners[(row + 1) * sides + ((side + 1) % sides)]!;
+      // Each square is folded along the groove between its two scars
+      if (isMiddle(first + row, side)) {
+        builder.triangle(a, b, next);
+        builder.triangle(next, b, nextAbove);
+      } else {
+        builder.triangle(a, b, nextAbove);
+        builder.triangle(a, nextAbove, next);
+      }
+    }
+  }
+  const top = (first + rows) / SCAR_ROWS - foot;
+  builder.kind('palm', 0, number);
+  builder.lathe([x, foot, z], [[top, radiusAt(top)], ...rings.filter(([up]) => up > top)], sides);
 }
 
 /** Puts the triangles that stand on each block of ground together, so that each can be left out. */
