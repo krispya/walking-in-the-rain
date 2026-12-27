@@ -323,10 +323,16 @@ fn airTo(p: vec3f) -> vec4f {
   return vec4f(airToward(toward) * thick, thick);
 }
 
-/** The color of that air, by how nearly it is looked through toward the sun. */
+/**
+ * The color of that air, by how nearly it is looked through toward the sun. It is the color of the foot
+ * of the sky behind it, so it is gold no further from the sun than the sky is. See clearSky.
+ */
 fn airToward(toward: f32) -> vec3f {
-  // Through lilac, for blue and gold make brown
-  return mix(mix(vec3f(0.36, 0.44, 0.62), vec3f(0.42, 0.40, 0.53), smoothstep(0.25, 0.75, toward)), vec3f(1.70, 0.80, 0.42), pow(toward, 6.0) * mix(0.45, 1.0, frame.detail.z));
+  let off = sqrt(max(1.0 - toward, 0.0));
+  // Through rose and lilac, for blue and gold make brown
+  let cool = mix(vec3f(0.42, 0.40, 0.53), vec3f(0.36, 0.44, 0.62), smoothstep(0.36, 0.62, off));
+  let warm = mix(vec3f(1.70, 0.80, 0.42), PEACH * 0.8, smoothstep(0.08, 0.26, off));
+  return mix(cool, warm, smoothstep(0.40, 0.14, off) * mix(0.45, 1.0, frame.detail.z));
 }
 
 /** How much so many meters of it hide. */
