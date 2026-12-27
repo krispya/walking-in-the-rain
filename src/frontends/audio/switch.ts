@@ -23,6 +23,8 @@ export function createSwitch() {
 
 /** How long the button stands out with nobody near it, in milliseconds. */
 const STAY = 4000;
+/** How far off it a thumb may be by the time it lifts, in CSS pixels. */
+const SLIP = 24;
 
 /**
  * A small loudspeaker in the corner, crossed out while there is nothing to hear. It grows fainter
@@ -41,6 +43,15 @@ export function createSoundButton(onPress: () => void, signal: AbortSignal) {
     <path class="waves" d="M15 9.4a3.7 3.7 0 0 1 0 5.2M17.6 6.8a7.4 7.4 0 0 1 0 10.4"/>
     <path class="cross" d="m15.4 9.8 4.4 4.4m0-4.4-4.4 4.4"/>
   </svg>`;
+  // A phone makes no click of a tap while another finger is on the screen, and there is a thumb on the
+  // stick for as long as somebody walks. So a finger presses it by lifting.
+  button.addEventListener('touchend', (event) => {
+    // Or a click comes after it that presses it back
+    event.preventDefault();
+    const { clientX: x, clientY: y } = event.changedTouches[0]!;
+    const { left, right, top, bottom } = button.getBoundingClientRect();
+    if (x > left - SLIP && x < right + SLIP && y > top - SLIP && y < bottom + SLIP) onPress();
+  });
   button.addEventListener('click', ({ detail }) => {
     onPress();
     // After a click the keys are for walking again. Whoever got here with them stays.

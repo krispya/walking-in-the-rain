@@ -17,6 +17,7 @@ import { createPacer } from '../pace.ts';
 import { isRestarted, restart, takeUpWalk } from '../restart.ts';
 import { fillScreen } from '../screen.ts';
 import { attachStages } from '../stages.ts';
+import { holdStill } from '../still.ts';
 import { createGovernor } from './governor.ts';
 import { DeviceError, LOST } from './gpu.ts';
 import { keepPlaying } from './hot.ts';
@@ -37,6 +38,7 @@ async function start() {
   app.prepend(canvas);
   // Before anything is sized by the canvas
   const leaveScreen = fillScreen();
+  const letGo = holdStill();
   const loading = showLoading(app, 3);
   const { track } = loading;
   const params = new URLSearchParams(location.search);
@@ -146,6 +148,7 @@ async function start() {
     live.sound.detach();
     awake.release();
     leaveScreen();
+    letGo();
     destroyRenderer(renderer);
     world.destroy();
     showError(new Error(LOST));

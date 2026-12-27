@@ -1,6 +1,15 @@
 :root {
   color-scheme: light;
   font-family: ui-sans-serif, system-ui, sans-serif;
+  /* Fingers walk and turn. They never scroll the page or zoom it, wherever they land. See still.ts. */
+  touch-action: none;
+  overscroll-behavior: none;
+}
+
+/* But for a page that is zoomed in already, or there would be no way back */
+.zoomed,
+.zoomed * {
+  touch-action: auto !important;
 }
 
 html,
@@ -38,7 +47,7 @@ canvas {
   display: block;
   width: 100%;
   height: 100%;
-  /* Fingers walk and turn. They never scroll, zoom, select or call up a menu. */
+  /* and none of them selects anything or calls up a menu */
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
@@ -158,23 +167,22 @@ canvas {
   background: #efb52fe6;
 }
 
-/* A faint loudspeaker in a ring, with more room round it for a thumb than it shows. Pencil on white paper, and pale once there is color behind it. */
+/* A faint loudspeaker in a ring, with room for a thumb all round it, out to the corner and further in. Pencil on white paper, and pale once there is color behind it. */
 .sound {
   position: fixed;
-  top: calc(env(safe-area-inset-top) + 6px);
-  right: calc(env(safe-area-inset-right) + 6px);
+  top: env(safe-area-inset-top);
+  right: env(safe-area-inset-right);
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  box-sizing: border-box;
+  width: 72px;
+  height: 72px;
   margin: 0;
-  padding: 0;
+  padding: 0 0 16px 16px;
   border: 0;
-  border-radius: 50%;
   background: none;
   color: #4a5568;
   cursor: pointer;
-  touch-action: manipulation;
   transition:
     color 1.5s,
     opacity 150ms;
@@ -200,7 +208,7 @@ canvas {
 .sound::before {
   content: '';
   position: absolute;
-  inset: 4px;
+  inset: 10px 10px 26px 26px;
   border: 1px solid;
   border-radius: 50%;
 }
@@ -233,8 +241,11 @@ canvas {
 }
 
 .sound:focus-visible {
+  outline: none;
+}
+
+.sound:focus-visible::before {
   outline: 2px solid;
-  outline-offset: -4px;
 }
 
 .sound[aria-pressed='true'] .cross,
