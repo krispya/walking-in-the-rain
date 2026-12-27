@@ -10,6 +10,8 @@ import {
   LAST_BLADE,
   LEAST_LEAF_DABS,
   SHOOT_SIGHT,
+  STEM,
+  stemSight,
   SHOOTS,
   twigSight,
 } from '../detail.ts';
@@ -20,6 +22,7 @@ import { SHORE_SIDES } from '../meshes/shore.ts';
 import { BURST_SIDE } from '../pipelines.ts';
 import type { Quality } from '../quality.ts';
 import { SPRIGS, TUFTS, WIDTHS } from '../sprigs.ts';
+import { BUSH_STEMS } from '../twigs.ts';
 import beams from './beams.wgsl?raw';
 import bounce from './bounce.wgsl?raw';
 import cars from './cars.wgsl?raw';
@@ -95,6 +98,9 @@ export function writeShaders(
     `const SHOOT_SIGHT: f32 = ${SHOOT_SIGHT};`,
     `const CLUMP: f32 = ${CLUMP};`,
     `const TWIG_SIGHT: f32 = ${twigSight(sparse).toFixed(1)};`,
+    `const STEM_SIGHT: f32 = ${stemSight(sparse).toFixed(1)};`,
+    `const STEM: f32 = ${STEM};`,
+    `const BUSH_STEMS = vec2u(${BUSH_STEMS.map((girth) => `${girth}u`).join(', ')});`,
     `const LEAST_LEAF_DABS: f32 = ${LEAST_LEAF_DABS}.0;`,
     `const FAR_SHADE_SHARE: f32 = ${FAR_SHADE_SHARE};`,
     `const MASS_DABS: u32 = ${MASS_DABS}u;`,

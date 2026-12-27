@@ -29,6 +29,7 @@ import {
   limbSides,
   massDabs,
   SHOOT_SIGHT,
+  stemSight,
   SHOOTS,
   twigSight,
 } from './detail.ts';
@@ -469,7 +470,7 @@ export function drawScenery(
       pass.setPipeline(pipelines.twig);
       const far = twigSight(sparse);
       for (const { away, first, count } of inSight(trees.leaves)) {
-        if (away > far) break;
+        if (away > stemSight(sparse)) break;
         pass.drawIndexed(6 * (away > far * SHOOT_SIGHT ? 1 : 1 + SHOOTS), count, 0, 0, first);
       }
     }

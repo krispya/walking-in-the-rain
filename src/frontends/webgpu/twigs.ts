@@ -27,6 +27,8 @@ const LOW = 0.7;
 const REACH = 1.6;
 /** Steps of a radius to a metre. */
 const GIRTH_STEPS = 4000;
+/** The radius of a stem that a bush stands on, and of one further up it. No twig of a tree has just these. */
+export const BUSH_STEMS = [0.013, 0.00625].map((radius) => Math.round(radius * GIRTH_STEPS));
 /** What has no wood in the survey, but for a stem or two right under it, and what is too thick to see into. */
 const isBush = (kind: number) => !['hedge', 'weeds', 'cypress'].includes(SPECIES[kind]!);
 
@@ -233,7 +235,7 @@ export function* growTwigs(
       });
     }
     write(words, at, way);
-    words[at + 9]! |= Math.round((up > LOW ? 0.006 : 0.013) * GIRTH_STEPS) << 8;
+    words[at + 9]! |= BUSH_STEMS[up > LOW ? 1 : 0]! << 8;
     stood.add(x, y, z, owner);
   }
 }

@@ -55,6 +55,14 @@ export const finestLimb = (away: number, sparse: number) =>
 /** How far off a twig shows, and the shoots that its leaves are on, which are thinner. */
 export const twigSight = (sparse: number) => (Number.isFinite(sparse) ? 0.75 * sparse : 42);
 export const SHOOT_SIGHT = 0.55;
+/**
+ * The same for a twig that others are on, and for the stems of a bush. Where less is drawn that would
+ * hang in the air without them, when there are only a few clumps of it to see.
+ */
+export const stemSight = (sparse: number) =>
+  Number.isFinite(sparse) ? 1.8 * sparse : twigSight(sparse);
+/** The radius of the thinnest of those. See twigs.ts. */
+export const STEM = 0.0058;
 /** Shoots to a clump of leaves. See shootOf in plants.wgsl. */
 export const SHOOTS = 5;
 

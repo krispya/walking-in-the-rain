@@ -985,6 +985,7 @@ for (k, tree), a, b in zip(sorted(trees.items()), starts, ends):
         grow(tree, clumps[a:b, :3])
         if b > a and tree["away"] < 45 and len(limbs) > before and tree["name"] != "cypress":
             kept[a:b] = hold(tree, clumps[a:b, :3], limbs[before:])
+limbs = growth.bend(limbs, over)
 for a, b, top, arms in college.POLES:
     foot = np.array([a, b, float(height_at(a, b))])
     pole = dict(name="pole")

@@ -240,6 +240,8 @@ fn leafVertex(
   let ball = vec3f(cos(turn) * sqrt(1.0 - level * level), level * mix(1.0, 0.45, looks.level), sin(turn) * sqrt(1.0 - level * level));
   var foot = middle + (ball * pow(r.z, 0.4) * 0.66 + around * 0.12) * size;
   let larger = sqrt(f32(LEAVES) / (count * min(1.0, 1.1 * share))) * kept * stays * mix(0.75, 1.25, s.x + 0.5);
+  // A bush is of a few clumps, with none behind them to fill in for the leaves that are left out
+  let filled = 1.0 + 0.5 * smoothstep(20.0, 45.0, away) * f32(any(BUSH_STEMS == vec2u(twig >> 24u)));
   let normal = normalize(around * 0.9 + ball * 0.7 + s * 1.5 + vec3f(0.0, 0.35 + looks.level, 0.0));
   var way = ball * 0.3;
   if (twig >> 24u != 0u) {
@@ -252,7 +254,7 @@ fn leafVertex(
     let hand = select(-1.0, 1.0, (rank & 1u) == 0u);
     way = 1.5 * run + (hand * normalize(cross(run, normal)) * select(1.2, 0.0, rank == 0u) + s * 0.8);
   }
-  let long = looks.long * size * larger * 1.75 * clearOfClump(middle, twig) * smoothstep(0.4, 0.7, clearOfView(foot));
+  let long = looks.long * size * larger * filled * 1.75 * clearOfClump(middle, twig) * smoothstep(0.4, 0.7, clearOfView(foot));
   if (long <= 0.0) { return hidden(); }
 
   let axis = normalize(cross(normal, vec3f(s.y, s.z, s.x)) + vec3f(0.0, -looks.droop, 0.0) + way);
@@ -493,12 +495,12 @@ fn twigVertex(
 ) -> PlantOut {
   let part = index >> 2u;
   let middle = vec3f(AREA.x + f32(packed.x) / 64.0, f32(packed.y) / 256.0 - 10.0, AREA.y + f32(packed.z) / 64.0);
-  let sight = TWIG_SIGHT * select(SHOOT_SIGHT, 1.0, part == 0u);
+  let girth = f32(twig >> 24u) / 4000.0;
+  let sight = select(TWIG_SIGHT * select(SHOOT_SIGHT, 1.0, part == 0u), STEM_SIGHT, part == 0u && girth > STEM);
   let stays = 1.0 - smoothstep(0.55 * sight, sight, awayFrom(middle));
   if (stays <= 0.0 || twig >> 24u == 0u) { return hidden(); }
   let kind = packed.w & 255u;
   let size = f32(packed.w >> 8u) * 0.02;
-  let girth = f32(twig >> 24u) / 4000.0;
   var run = Shoot(middle + twigBack(twig), middle);
   var ends = vec2f(girth, max(girth * 0.65, 0.003));
   if (part > 0u) {

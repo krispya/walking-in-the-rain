@@ -1,6 +1,7 @@
 """How the wood of a tree grows into the leaves that the laser struck."""
 
 import numpy as np
+from scipy.ndimage import gaussian_filter1d
 from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 
@@ -217,3 +218,141 @@ def colonize(foot, crown, name, H, step, finest, rng, over):
             wood.append((nodes[line[i]], nodes[line[j]], thick[i], thick[j]))
             i = j
     return wood
+
+
+# How far a level bough arches over the straight way, for its length, and how much it wanders on its way
+# out. What is not here stands as a bush does, or has boughs of its own kind.
+GAITS = dict(liveOak=(0.13, 1.0), valleyOak=(0.13, 1.0), walnut=(0.12, 0.8), sycamore=(0.12, 0.9), pistache=(0.12, 0.7), garden=(0.12, 0.7),
+             cottonwood=(0.11, 0.6), elm=(0.12, 0.6), eucalyptus=(0.10, 0.7))
+
+
+def bend(limbs, over):
+    """The same lengths of wood, with boughs that go out as those of trees do.
+
+    They were grown straight to the leaves they carry, and where those are no higher than the fork a bough
+    stuck out of the trunk like a beam. One leaves it climbing instead, levels out, and dips toward its
+    end, and none is straight for long. What grows on it goes along, and all still end where they did."""
+    bent, i = [], 0
+    while i < len(limbs):
+        j = i
+        while j < len(limbs) and limbs[j][4] is limbs[i][4]:
+            j += 1
+        tree = limbs[i][4]
+        apt = tree["name"] in GAITS and "gum" not in tree and tree["away"] < 80
+        bent += [(*length, tree) for length in _bend_tree([l[:4] for l in limbs[i:j]], tree, over)] if apt else limbs[i:j]
+        i = j
+    return bent
+
+
+def _boughs(limbs):
+    """The runs of lengths that go on from one another, and apart from those the trunk up to where it parts."""
+    leaving = {}
+    for a, *_ in limbs:
+        leaving[tuple(a)] = leaving.get(tuple(a), 0) + 1
+    runs = []
+    for a, b, foot, tip in limbs:
+        goes_on = runs and tuple(runs[-1][0][-1]) == tuple(a) and not (len(runs) == 1 and leaving[tuple(a)] > 1)
+        if not goes_on:
+            runs.append(([a], [foot]))
+        runs[-1][0].append(b)
+        runs[-1][1].append(tip)
+    return [(np.array(line, float), np.array(girth, float)) for line, girth in runs]
+
+
+def _beam(line, least=1.8, most=4.5):
+    """Where the longest stretch of a bough begins and ends that is about level and about straight, up to so many meters."""
+    best, found = least, (0, 0)
+    for a in range(len(line) - 2):
+        for b in range(a + 2, len(line)):
+            go = line[b] - line[a]
+            far = np.linalg.norm(go)
+            if far > most:
+                break
+            if far <= best or abs(go[2]) > 0.25 * far:
+                continue
+            off = line[a : b + 1] - line[a]
+            off = off - (off @ go)[:, None] * go / far**2
+            if np.linalg.norm(off, axis=1).max() < 0.05 * far:
+                best, found = far, (a, b)
+    return found
+
+
+def _bend_tree(limbs, tree, over):
+    arch, gnarl = GAITS[tree["name"]]
+    # Numbers of its own, for the rest of the park to stay as it is
+    rng = np.random.default_rng([int(abs(v) * 100) for v in limbs[0][0]])
+    piece = 0.5 if tree["away"] < 45 else 0.8
+    before, after, lengths = [], [], []
+    for n, (line, girth) in enumerate(_boughs(limbs)):
+        steps = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
+        L = steps[-1]
+        s = np.linspace(0, L, max(2, round(L / piece)) + 1)
+        was = np.array([np.interp(s, steps, axis) for axis in line.T]).T
+        thick = np.interp(s, steps, girth)
+        now, t = was.copy(), s / max(L, 1e-6)
+        if len(now) > 4:
+            now[1:-1] = gaussian_filter1d(was, 0.9, axis=0, mode="nearest")[1:-1]
+        way = unit(was[-1] - was[0])
+        if not n:
+            # The trunk stays as it is
+            lengths += limbs[: len(line) - 1]
+            before.append(was)
+            after.append(was)
+            continue
+        if L > 0:
+            # From where it leaves the wood it is on, which has moved
+            gaps = [np.linalg.norm(run - was[0], axis=1) for run in before]
+            on = int(np.argmin([g.min() for g in gaps]))
+            at = float(gaps[on].argmin())
+            run, moved = before[on], after[on]
+            along = unit(run[min(int(at) + 1, len(run) - 1)] - run[max(int(at) - 1, 0)])
+            level = np.clip(1.25 - 1.6 * abs(way[2]), 0, 1)
+            # A level one starts further down a trunk, and climbs from there
+            down = level * min(0.9, 0.18 * L) * np.clip(2 * along[2] - 0.8, 0, 1) * rng.uniform(0.5, 1)
+            pace = np.linalg.norm(run[1] - run[0])
+            low = 0.62 * (len(run) - 1) if on == 0 else 0
+            to = max(at - down / max(pace, 1e-6), min(at, low))
+            foot = np.array([np.interp(to, np.arange(len(moved)), axis) for axis in moved.T])
+            now += (foot - was[0]) * ((1 - t) ** 1.6)[:, None]
+            # It may arch already
+            has = ((was - was[0])[:, 2] - t * (was[-1] - was[0])[2]).max() / max(L, 1e-6)
+            now[:, 2] += min(max(arch - max(has, 0), 0) * L, 1.7) * level * 4 * t * (1 - t)
+        if L > 1.2:
+            side = unit(np.cross(way, [0, 0, 1]) if abs(way[2]) < 0.95 else np.array([1.0, 0, 0]))
+            for across, much in ((side, 1.0), (np.cross(side, way), 1.0)):
+                for wave, far in ((rng.uniform(3.4, 5.2), 0.058), (rng.uniform(1.8, 2.7), 0.040)):
+                    sway = much * gnarl * far * wave * np.sin(2 * np.pi * (s / wave + rng.random()))
+                    now += (sway * np.clip(s / 1.2, 0, 1))[:, None] * across
+        for _ in range(6):
+            # Some climb first and go on level from there. Such a stretch is humped too, or sags
+            a, b = _beam(now)
+            if b == a:
+                break
+            u = (np.arange(a, b + 1) - a) / (b - a)
+            now[a : b + 1, 2] += (1 if rng.random() < 0.65 else -0.7) * 1.2 * arch * np.linalg.norm(now[b] - now[a]) * np.sin(np.pi * u) ** 2
+        for _ in range(12):
+            # and none of that makes an elbow
+            sharp = 1 + np.flatnonzero((unit(now[1:-1] - now[:-2]) * unit(now[2:] - now[1:-1])).sum(1) < 0.93)
+            if not len(sharp):
+                break
+            now[sharp] = now[sharp] * 0.5 + (now[sharp - 1] + now[sharp + 1]) * 0.25
+        # None of it hangs lower over the path than before
+        lift = np.array([over(p.copy())[2] - p[2] for p in now])
+        if lift.max() > 0.02:
+            apart = np.linalg.norm(now[:, None, :2] - now[None, :, :2], axis=2)
+            now[1:, 2] += (lift[None] - 0.3 * apart).max(1).clip(0)[1:]
+        before.append(was)
+        after.append(now)
+        # In as few lengths as look round: more of them for what is thick, and close to the walk
+        turn = 0.965 if tree["away"] > 45 else 0.992 if girth[0] > 0.045 and tree["away"] < 25 else 0.982
+        i = 0
+        while i < len(now) - 1:
+            j = i + 1
+            while j < len(now) - 1 and j - i < 8:
+                ahead = unit(now[j + 1] - now[i])
+                if min(unit(now[m + 1] - now[m]) @ ahead for m in range(i, j + 1)) < turn:
+                    break
+                j += 1
+            lengths.append((now[i], now[j], thick[i], thick[j]))
+            i = j
+    return lengths
