@@ -21,7 +21,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage as nd
 from scipy.spatial import Delaunay, cKDTree
-from shapely import STRtree, contains_xy, prepare
+from shapely import STRtree, contains_xy, intersects, linestrings, prepare
 from shapely import points as points_at
 from shapely.geometry import LineString, MultiPoint, Point, Polygon, box
 from shapely.ops import linemerge, unary_union
@@ -896,7 +896,9 @@ def grow(tree, crown):
         return
     # The further from the walk, the longer the steps and the fewer the twigs
     stride, finest = (1, 0.019) if tree["away"] < 45 else (1.7, 0.042) if tree["away"] < 80 else (2.6, 0.085)
-    step = max(0.45, 0.045 * H + 0.08) * stride
+    step = max(min(0.45, 0.15 * H), 0.045 * H + 0.08) * stride
+    # The stems of a bush are no thicker than the twigs of a tree
+    finest = min(finest, 0.0045 * H) if tree["away"] < 45 else finest
     limbs.extend((*length, tree) for length in growth.colonize(foot, crown, name, H, step, finest, rng, over))
 
 
@@ -1003,7 +1005,7 @@ def under(clumps):
 
 
 was_under = under(clumps)
-gone, smaller, drop = 0, 0, np.zeros(len(clumps), bool)
+gone, smaller, drop, anew = 0, 0, np.zeros(len(clumps), bool), []
 for k, tree in trees.items():
     here = np.array([tree["x"], tree["y"]])
     if tree.get("planted") or tree["name"] in ("cypress", *growth.SPIRES) or not june_1993.REACH.contains(Point(here)):
@@ -1015,18 +1017,36 @@ for k, tree in trees.items():
         size, there = max(size, min(1, 2.6 / tree["H"])), here
     elif tree.get("set"):
         size, there = max(size, 0.6), here
-    if tree["H"] * size < 1.2:
+    high, wide = tree["H"] * size, tree["R"] * size
+    natural, by_water = (wild | park)[cells(*here)], from_creek[cells(*here)] < 12
+    if high < 1.2:
         drop[its] = True
         gone += 1
+    elif natural and high < 7 and (size < 0.7 or len(its) * size**1.6 < 9 * high * wide):
+        # Some few leaves of a large tree do not make a small one, so it is like another that is as small
+        name = tree["name"] if tree["name"] in (*BUSHES, "liveOak", "valleyOak") else "willow" if by_water else "valleyOak"
+        anew.append((name, *there, high, max(wide, 0.4 * high)))
+        drop[its] = True
+        smaller += 1
     elif size < 0.93:
         # The same tree, only smaller. Its leaves are no smaller, so there are fewer.
         clumps[its, :2] = there + (clumps[its, :2] - here) * size
         clumps[its, 9] *= size
         clumps[its, 2] = height_at(*clumps[its, :2].T) + clumps[its, 9]
         drop[its] = rng.random(len(its)) > size**1.6
-        tree.update(x=float(there[0]), y=float(there[1]), H=tree["H"] * size, R=tree["R"] * size)
+        tree.update(x=float(there[0]), y=float(there[1]), H=high, R=wide)
         smaller += 1
-clumps = clumps[~drop]
+# Of what is as large as it was, some was hardly struck at all, and would be a few leaves on poles
+struck_now = np.bincount(clumps[~drop, 8].astype(int), minlength=max(trees) + 1)
+for k in np.flatnonzero(struck_now):
+    tree = trees[k]
+    r, c = cells(tree["x"], tree["y"])
+    if tree.get("planted") or tree["away"] > 45 or not (wild | park)[r, c] or not 1.2 < tree["H"] < 5 or struck_now[k] > 5 * tree["H"] * tree["R"] and struck_now[k] > 12:
+        continue
+    drop[clumps[:, 8] == k] = True
+    if struck_now[k] > 4:
+        anew.append((tree["name"] if tree["name"] in (*BUSHES, "liveOak", "valleyOak") else "willow", tree["x"], tree["y"], tree["H"], max(tree["R"], 0.4 * tree["H"])))
+clumps = np.concatenate([clumps[~drop], *(after_its_kind(*one) for one in anew)])
 # and what stood there then and does not now: young trees, and brush
 room = (wild | park) & (from_route < 70) & (from_route > 1.4) & (from_creek > 3) & (roof == 0) & ~grove & contains_xy(june_1993.REACH, then.x, then.y)
 standing = np.unique(clumps[:, 8]).astype(int)
@@ -1044,6 +1064,10 @@ for a, b, wide, is_tree in then.others(room, [(trees[k]["x"], trees[k]["y"], tre
     young.append(after_its_kind(name, a, b, high, wide))
     saplings += is_tree
 clumps = cleared(np.concatenate([clumps, *young]))
+# A tree does not reach over the path for a few leaves that hang low on the other side: that is a bare bough
+feet = np.array([[trees[int(k)]["x"], trees[int(k)]["y"]] for k in clumps[:, 8]])
+over_there = intersects(linestrings(np.stack([feet, clumps[:, :2]], 1)), LineString(route))
+clumps = clumps[~(over_there & (clumps[:, 9] < 3.6))]
 now_under = under(clumps)
 taken_away = was_under & ~now_under
 shading = shading & ~nd.binary_dilation(taken_away) | now_under
@@ -1056,7 +1080,8 @@ ends = np.searchsorted(clumps[:, 8], sorted(trees), side="right")
 kept = np.ones(len(clumps), bool)
 for (k, tree), a, b in zip(sorted(trees.items()), starts, ends):
     tree["clumps"] = b - a
-    if (b > a or tree["name"] == "fanPalm") and tree["H"] > 2.6 and tree["away"] < 170:
+    # From close by it shows that a bush too has branches, and that they come up from one place
+    if (b > a or tree["name"] == "fanPalm") and tree["away"] < 170 and (tree["H"] > 2.6 or tree["H"] > 1.1 and tree["away"] < 45 and tree["name"] not in ("hedge", "weeds", "cypress")):
         before = len(limbs)
         grow(tree, clumps[a:b, :3])
         if b > a and tree["away"] < 45 and len(limbs) > before and tree["name"] != "cypress":
