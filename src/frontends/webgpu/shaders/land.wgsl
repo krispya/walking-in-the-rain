@@ -61,11 +61,16 @@ fn ripples(p: vec2f, wide: f32, salt: i32, footprint: f32) -> f32 {
   return ring * (1.0 - age) * (1.0 - age) * step(seed, 0.8) * saturate(0.24 / max(pixel, 0.001) - 0.5);
 }
 
+/** Rows of places for what is strewn about, each row pushed along by its own amount, so that nothing lines up across them. */
+fn strewn(q: vec2f) -> vec2f {
+  return vec2f(q.x + 9.0 * hashCell(i32(floor(q.y)), 733), q.y);
+}
+
 /** Small stones lying in what is laid on the ground: lighter or darker than it, from -1 to 1. */
 fn stones(p: vec2f, wide: f32, share: f32, footprint: f32) -> f32 {
   // Smaller than a pixel, they are only gray
   if (footprint > wide * 0.5) { return 0.0; }
-  let q = p / wide;
+  let q = strewn(p / wide);
   let cell = vec2i(floor(q));
   let seed = hashCell(cell.x + 211, cell.y);
   if (seed > share) { return 0.0; }

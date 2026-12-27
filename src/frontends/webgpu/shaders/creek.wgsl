@@ -1,26 +1,32 @@
 // Pale, water-worn chips of quartz, ochre and slate. Give each a dark seat
 // in the grit and an off-centre plane facing the sun, even below the surface.
-fn peaGravel(p: vec2f, size: f32, footprint: f32) -> vec4f {
+// Laid in rows that run the way of `turn`, a cosine and a sine, for no two sizes to line up.
+fn peaGravel(p: vec2f, size: f32, turn: vec2f, footprint: f32) -> vec4f {
   let pixel = footprint / size;
   if (pixel >= 0.72) { return vec4f(0.0); }
-  let q = p / size;
+  // Each row is pushed along by its own amount, so that no chip stands over the one in the next
+  let q = strewn(vec2f(turn.x * p.x - turn.y * p.y, turn.y * p.x + turn.x * p.y) / size);
   let i = vec2i(floor(q));
   let seed = hashCell(i.x, i.y + 86);
   let fleck = hashCell(i.x + 318, i.y);
   let angle = TAU * hashCell(i.x, i.y + 124);
   let axis = vec2f(cos(angle), sin(angle));
-  let offset = fract(q) - 0.5 - (vec2f(seed, fleck) - 0.5) * 0.31;
+  // They are of all sizes, most of them small. Each lies where it likes in the room it has, and here and there none does
+  let edge = 0.12 + 0.29 * pow(hashCell(i.x + 21, i.y), 1.25);
+  let room = max(0.46 - 1.15 * edge, 0.0);
+  let offset = fract(q) - 0.5 - (vec2f(hashCell(i.x + 5, i.y + 61), hashCell(i.x + 43, i.y + 7)) * 2.0 - 1.0) * room;
+  let there = step(hashCell(i.x + 57, i.y + 9), 0.88);
   let o = vec2f(dot(offset, axis), dot(offset, vec2f(-axis.y, axis.x)));
   let worn = noise(q * 4.7 + 11.0);
   let corner = max(abs(o.x + 0.35 * o.y), abs(o.y - 0.18 * o.x) * (0.83 + fleck));
   let dist = mix(length(o * vec2f(1.0, 0.84 + fleck)), corner, 0.67) + 0.104 * (worn - 0.5);
-  let edge = 0.165 + 0.248 * hashCell(i.x + 21, i.y);
   let aa = 0.03 + pixel * 0.29;
-  let face = 1.0 - smoothstep(edge - aa, edge + aa, dist);
-  let seat = 1.0 - smoothstep(edge - aa, edge + aa + 0.09, dist);
+  let face = there * (1.0 - smoothstep(edge - aa, edge + aa, dist));
+  let seat = there * (1.0 - smoothstep(edge - aa, edge + aa + 0.09, dist));
   let pebble = mix(srgb(0.26, 0.275, 0.30), srgb(0.78, 0.75, 0.695), seed);
   let tint = mix(pebble, pebble * vec3f(1.14, 0.86, 0.64), smoothstep(0.57, 0.99, fleck));
-  let lit = 0.50 + 0.63 * smoothstep(-0.10, 0.20, dot(offset, normalize(frame.sun.xz)) + 0.18 * worn);
+  let sun = normalize(frame.sun.xz);
+  let lit = 0.50 + 0.63 * smoothstep(-0.10, 0.20, dot(offset, vec2f(turn.x * sun.x - turn.y * sun.y, turn.y * sun.x + turn.x * sun.y)) + 0.18 * worn);
   return vec4f(tint * (0.23 + 0.77 * face) * lit * (0.75 + 0.49 * worn), seat * (1.0 - smoothstep(0.29, 0.72, pixel)));
 }
 
@@ -31,8 +37,8 @@ fn gravelAt(p: vec2f, footprint: f32) -> vec3f {
   let sand = mix(srgb(0.385, 0.325, 0.26), srgb(0.715, 0.63, 0.51), bars);
   let rubble = 0.74 * stones(q, 0.37, 0.78, footprint);
   var color = sand * (0.76 + 0.35 * noise(p * 9.0) + rubble);
-  let fine = peaGravel(q + 5.8, 0.042, footprint);
-  let coarse = peaGravel(q + 0.6, 0.102, footprint);
+  let fine = peaGravel(q + 5.8, 0.042, vec2f(0.8253, 0.5646), footprint);
+  let coarse = peaGravel(q + 0.6, 0.102, vec2f(0.9211, -0.3894), footprint);
   let scatter = smoothstep(0.28, 0.64, bars * 0.55 + 0.45 * noise(p * 2.8));
   color *= 1.0 + (noise(p * 47.0) - 0.5) * 0.78 * (1.0 - smoothstep(0.01, 0.043, footprint));
   color = mix(color, fine.rgb, fine.a * (0.44 + 0.54 * scatter));
