@@ -40,6 +40,9 @@ fn skylineAt(turn: f32) -> f32 {
   return mix(a, b, fract(x));
 }
 
+/** How far off the last trees are that are drawn as trees, in meters. */
+const FURTHEST_TREES = 260.0;
+
 struct Hill {
   color: vec3f,
   // In kilometers
@@ -99,6 +102,9 @@ fn hillAt(turn: f32, up: f32, top: f32, near: f32) -> Hill {
   let mist = 0.62 * smoothstep(0.35, 1.0, slope.a);
   let clear = exp(-away / mix(62.0, 15.0, near)) * (1.0 - mist);
   color = mix(air, color, clear);
+  // They stand behind the last of the trees, in the same air, and that is thickest along the ground
+  let front = airOver(FURTHEST_TREES, near) * mix(0.72, 0.3, smoothstep(0.0, 1.0, up / max(top, 0.0001)));
+  color = mix(color, airToward(near), front);
   return Hill(color, away);
 }
 

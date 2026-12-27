@@ -275,10 +275,19 @@ fn airTo(p: vec3f) -> vec4f {
   let ray = p - frame.camera.xyz;
   let away = length(ray);
   let toward = saturate(dot(ray / max(away, 0.001), frame.sun.xyz));
+  let thick = airOver(away, toward);
+  return vec4f(airToward(toward) * thick, thick);
+}
+
+/** The color of that air, by how nearly it is looked through toward the sun. */
+fn airToward(toward: f32) -> vec3f {
   // Through lilac, for blue and gold make brown
-  let air = mix(mix(vec3f(0.36, 0.44, 0.62), vec3f(0.42, 0.40, 0.53), smoothstep(0.25, 0.75, toward)), vec3f(1.70, 0.80, 0.42), pow(toward, 6.0) * mix(0.45, 1.0, frame.detail.z));
-  let thick = min(1.0 - exp(-away * mix(0.0036, 0.0076, toward * toward)), 0.93);
-  return vec4f(air * thick, thick);
+  return mix(mix(vec3f(0.36, 0.44, 0.62), vec3f(0.42, 0.40, 0.53), smoothstep(0.25, 0.75, toward)), vec3f(1.70, 0.80, 0.42), pow(toward, 6.0) * mix(0.45, 1.0, frame.detail.z));
+}
+
+/** How much so many meters of it hide. */
+fn airOver(away: f32, toward: f32) -> f32 {
+  return min(1.0 - exp(-away * mix(0.0036, 0.0066, toward * toward)), 0.93);
 }
 
 /** How much of a pixel is the child, by its number. Everything else has one under 55, and leaves have one under nothing. */
