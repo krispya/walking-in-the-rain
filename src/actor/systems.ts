@@ -1,9 +1,9 @@
 import { Global, R, system } from 'koota';
 import { Activity, Guidance, LookInput, MoveInput } from '../input/traits.ts';
+import type { LandMap } from '../land/load.ts';
+import { Homeward, Land } from '../land/traits.ts';
 import { skyWash } from '../painting/config.ts';
 import { Painting } from '../painting/traits.ts';
-import type { PlaceMap } from '../place/load.ts';
-import { Homeward, Place } from '../place/traits.ts';
 import { IsPlayer, Look } from '../player/traits.ts';
 import { Transform } from '../spatial/traits.ts';
 import { Time } from '../time/traits.ts';
@@ -29,7 +29,7 @@ const GLANCE_REACH = 24;
 const wrap = (angle: number) => angle - Math.PI * 2 * Math.round(angle / (Math.PI * 2));
 
 /** Leans toward the creek where it runs close by, and not when it is straight ahead or underfoot. */
-function glanceAtCreek({ creek }: PlaceMap, x: number, z: number, yaw: number) {
+function glanceAtCreek({ creek }: LandMap, x: number, z: number, yaw: number) {
   let nearest = creek[0]!;
   let away = Infinity;
   for (const point of creek) {
@@ -94,24 +94,24 @@ export const stroll = system((world) => {
   // Nobody has gone far before it is there
   const wayBack = world.get(Homeward)?.wayBack;
   world
-    .query(Global(Idle, Guidance), R(Transform, Look, Global(Time, Place, Walk)), IsPlayer)
-    .each((idle, guidance, transform, look, { delta, elapsed }, place, { along }) => {
+    .query(Global(Idle, Guidance), R(Transform, Look, Global(Time, Land, Walk)), IsPlayer)
+    .each((idle, guidance, transform, look, { delta, elapsed }, land, { along }) => {
       const { $0: x, $2: z } = transform.position;
       idle.lastPitch = pitch;
       idle.hasTilted = false;
       idle.warmup = Math.min(1, idle.warmup + delta / WARMUP_SECONDS);
       const pace = idle.warmup * idle.warmup * (3 - 2 * idle.warmup);
-      const left = Math.max(0, place.length - REST - along);
+      const left = Math.max(0, land.length - REST - along);
 
       // Nobody keeps to the exact middle of a path
-      const [nx, nz] = place.pointAt(along + STEP_AHEAD);
-      const facing = place.yawAt(along + STEP_AHEAD);
+      const [nx, nz] = land.pointAt(along + STEP_AHEAD);
+      const facing = land.yawAt(along + STEP_AHEAD);
       const weave = 0.22 * Math.sin(elapsed * 0.23);
       let dx = nx + Math.cos(facing) * weave - x;
       let dz = nz - Math.sin(facing) * weave - z;
       const back = isOff ? wayBack?.(x, z) : undefined;
       if (back) [dx, dz] = [back[0] - x, back[1] - z];
-      const ahead = back ? Math.atan2(-dx, -dz) : place.yawAt(along + LOOK_AHEAD, 4);
+      const ahead = back ? Math.atan2(-dx, -dz) : land.yawAt(along + LOOK_AHEAD, 4);
       // One who has to turn round first does that, and then sets off
       const ready = back ? Math.max(0, Math.cos(wrap(ahead - look.yaw))) : 1;
       const stride =
@@ -120,7 +120,7 @@ export const stroll = system((world) => {
       guidance.z = dz * stride;
 
       const drift = (0.2 * color + 0.08 * sky) * Math.sin(elapsed * 0.085);
-      const glance = back ? 0 : glanceAtCreek(place, x, z, ahead) * color;
+      const glance = back ? 0 : glanceAtCreek(land, x, z, ahead) * color;
       const yaw = ahead + drift + glance;
       const driftUp = 0.04 * Math.sin(elapsed * 0.11) * lift * (1 - sky);
       idle.yawRate = turn(idle.yawRate, wrap(yaw - look.yaw), 0.6, delta);

@@ -2,16 +2,16 @@
 
 import { readFile } from 'node:fs/promises';
 import { Footprint } from './footprints/traits.ts';
+import { loadLand } from './land/load.ts';
 import { Painting } from './painting/traits.ts';
 import { createPhysics } from './physics/context.ts';
-import { loadPlace } from './place/load.ts';
 import { Gait, Head, IsPlayer } from './player/traits.ts';
 import { runSchedule } from './schedule.ts';
 import { createWorld } from './world.ts';
 
 const read = async (name: string) =>
-  new Uint8Array(await readFile(new URL(`../public/assets/place/${name}`, import.meta.url))).buffer;
-const world = createWorld(await createPhysics(), await loadPlace(read));
+  new Uint8Array(await readFile(new URL(`../public/assets/land/${name}`, import.meta.url))).buffer;
+const world = createWorld(await createPhysics(), await loadLand(read));
 
 let frame = 0;
 setInterval(() => {

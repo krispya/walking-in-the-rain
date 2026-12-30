@@ -3,9 +3,9 @@ import type { Vec3 } from 'math';
 import { BlocksView, BoxCollider, MeshCollider } from '../physics/traits.ts';
 import { Transform } from '../spatial/traits.ts';
 import type { Spells } from '../stream/breather.ts';
-import { findOpening, WALLS, type PlaceMap, type WholePlace } from './load.ts';
+import { findOpening, WALLS, type LandMap, type WholeLand } from './load.ts';
 import { createWayBack, markWithin, soundCreek, traceShore } from './roam.ts';
-import { Homeward, IsEdge, Place } from './traits.ts';
+import { Homeward, IsEdge, Land } from './traits.ts';
 
 /** How far past where anyone can go there is still something to stand on, and to bump into. */
 const MARGIN = 4;
@@ -45,7 +45,7 @@ function createSolid() {
 
 /** Lays the squares of ground that are asked for, each a metre across, over so many rows of them. */
 function layGround(
-  { area, heights }: PlaceMap,
+  { area, heights }: LandMap,
   isWanted: (i: number, j: number) => boolean,
   from = 0,
   to = area.rows - 1
@@ -86,16 +86,16 @@ const THINGS = 150;
  */
 export function* settle(
   world: World,
-  place: WholePlace,
+  land: WholeLand,
   posts: readonly [x: number, z: number, radius: number][]
 ): Spells<void> {
-  const { area } = place;
-  const within = yield* markWithin(place, MARGIN);
-  const { i, j, wide, deep } = findOpening(place);
+  const { area } = land;
+  const within = yield* markWithin(land, MARGIN);
+  const { i, j, wide, deep } = findOpening(land);
   const isOpen = (u: number, v: number) => u >= i && u < i + wide - 1 && v >= j && v < j + deep - 1;
   const isLeft = (u: number, v: number) => within[v * area.columns + u]! > 0 && !isOpen(u, v);
   for (let row = 0; row < area.rows - 1; row += ROWS) {
-    const piece = layGround(place, isLeft, row, Math.min(area.rows - 1, row + ROWS));
+    const piece = layGround(land, isLeft, row, Math.min(area.rows - 1, row + ROWS));
     if (piece.indices.length) world.spawn(MeshCollider(piece));
     yield;
   }
@@ -106,7 +106,7 @@ export function* settle(
   const isNear = (x: number, z: number) =>
     within[Math.round(z - area.north) * area.columns + Math.round(x - area.west)]! > 0;
   const walls: [Vec3, Vec3][] = [];
-  for (const { points, width } of place.decks) {
+  for (const { points, width } of land.decks) {
     for (let i = 0; i < points.length - 1; i++) {
       const [a, b] = [points[i]!, points[i + 1]!];
       const length = Math.hypot(b[0] - a[0], b[2] - a[2]);
@@ -124,14 +124,14 @@ export function* settle(
       }
     }
   }
-  for (const { kind, points } of place.fences) {
+  for (const { kind, points } of land.fences) {
     const [side, height] = kind === 'rail' ? [solid, RAIL_HEIGHT] : [high, FENCE_HEIGHT];
     for (let i = 0; i < points.length - 1; i++) {
       side.wall(points[i]!, points[i + 1]!, height);
       walls.push([points[i]!, points[i + 1]!]);
     }
   }
-  for (const { kind, corners } of place.houses) {
+  for (const { kind, corners } of land.houses) {
     if (!WALLS.has(kind)) continue;
     const [a, b, c] = corners;
     if (!isNear(a[0], a[2])) continue;
@@ -139,8 +139,8 @@ export function* settle(
     walls.push([a, b], [b, c]);
   }
   yield;
-  const depths = soundCreek(place);
-  for (const [a, b] of yield* traceShore(place, depths)) {
+  const depths = soundCreek(land);
+  for (const [a, b] of yield* traceShore(land, depths)) {
     if (!isNear(a[0], a[2])) continue;
     const deep = (p: Vec3): Vec3 => [p[0], p[1] - SHORE_HEIGHT, p[2]];
     solid.wall(deep(a), deep(b), SHORE_HEIGHT * 2);
@@ -151,37 +151,37 @@ export function* settle(
   world.spawn(BlocksView, MeshCollider(high.build()));
   yield;
 
-  for (const [x, z] of place.hydrants) {
+  for (const [x, z] of land.hydrants) {
     world.spawn(
-      Transform({ position: [x, place.groundHeight(x, z) + HYDRANT[1], z] }),
+      Transform({ position: [x, land.groundHeight(x, z) + HYDRANT[1], z] }),
       BoxCollider({ halfExtents: HYDRANT })
     );
   }
   // Some trees lean over the path, and what the lidar took for the middle of one is in the way
   const standing = posts.filter(
-    ([x, z, radius]) => isNear(x, z) && place.nearest(x, z).across >= 1.2 + radius
+    ([x, z, radius]) => isNear(x, z) && land.nearest(x, z).across >= 1.2 + radius
   );
   for (const [n, [x, z, radius]] of standing.entries()) {
     if (n % THINGS === 0) yield;
     world.spawn(
-      Transform({ position: [x, place.groundHeight(x, z) + 1, z] }),
+      Transform({ position: [x, land.groundHeight(x, z) + 1, z] }),
       BoxCollider({ halfExtents: [radius, 1.5, radius] })
     );
   }
   yield;
-  world.add(Homeward({ wayBack: yield* createWayBack(place, within, depths, standing, walls) }));
+  world.add(Homeward({ wayBack: yield* createWayBack(land, within, depths, standing, walls) }));
   world.query(IsEdge).destroyAll();
 }
 
-export const placeActions = createActions((world) => ({
+export const landActions = createActions((world) => ({
   /** Puts the ground underfoot where the walk begins, and keeps whoever is on it from leaving that. */
-  open: (place: PlaceMap) => {
-    world.add(Place(place));
-    const { i, j, wide, deep } = findOpening(place);
+  open: (land: LandMap) => {
+    world.add(Land(land));
+    const { i, j, wide, deep } = findOpening(land);
     const isOpen = (u: number, v: number) => u >= i && u < i + wide - 1 && v >= j && v < j + deep - 1;
-    world.spawn(MeshCollider(layGround(place, isOpen)));
+    world.spawn(MeshCollider(layGround(land, isOpen)));
     const edge = createSolid();
-    const [west, north] = [place.area.west + i + EDGE, place.area.north + j + EDGE];
+    const [west, north] = [land.area.west + i + EDGE, land.area.north + j + EDGE];
     const [east, south] = [west + wide - 1 - 2 * EDGE, north + deep - 1 - 2 * EDGE];
     const corners = [
       [west, -EDGE_HEIGHT, north],

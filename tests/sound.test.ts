@@ -17,9 +17,9 @@ import { createCalls } from '../src/frontends/audio/scape.ts';
 import { createSwitch } from '../src/frontends/audio/switch.ts';
 import { bubble, emptiness, tap } from '../src/frontends/audio/synth.ts';
 import { PLACES } from '../src/walk/config.ts';
-import { readPlace } from './place.ts';
+import { readLand } from './land.ts';
 
-const place = await readPlace();
+const land = await readLand();
 
 /** A picture that is the same all over. */
 const plain = (...color: [number, number, number]) => ({
@@ -54,15 +54,15 @@ await test('puddles are heard where the shader draws them', () => {
 });
 
 await test('each step knows what it lands on', () => {
-  const [x, z] = place.pointAt(100);
+  const [x, z] = land.pointAt(100);
   const on = (...cover: [number, number, number]) =>
-    createGround({ ...place, cover: plain(...cover) });
+    createGround({ ...land, cover: plain(...cover) });
   assert.equal(on(inside, outside, outside).surfaceAt(x, z), 'path');
   assert.equal(on(outside, inside, outside).surfaceAt(x, z), 'paving');
   assert.equal(on(outside, outside, inside).surfaceAt(x, z), 'paving');
   assert.equal(on(outside, outside, outside).surfaceAt(x, z), 'grass');
 
-  const [bx, bz] = place.pointAt(PLACES.bridge);
+  const [bx, bz] = land.pointAt(PLACES.bridge);
   const bridge = on(inside, outside, outside);
   assert.equal(bridge.surfaceAt(bx, bz), 'bridge');
   assert.equal(bridge.puddleAt(bx, bz), 0);

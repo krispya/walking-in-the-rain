@@ -65,7 +65,7 @@ fn treetopsAt(turn: f32) -> f32 {
 
 /**
  * The hills at a point under the skyline: green grass, a few dark oaks, and all the air in front. Their
- * shape is in the light on them, from the picture that scripts/place/hills.py takes.
+ * shape is in the light on them, from the picture that scripts/land/hills.py takes.
  */
 fn hillAt(turn: f32, up: f32, top: f32, near: f32) -> Hill {
   let size = vec2f(textureDimensions(slopes));

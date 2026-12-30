@@ -1,6 +1,6 @@
 import type { Entity } from 'koota';
 import type { Planting } from '../../flora/load.ts';
-import type { PlaceMap } from '../../place/load.ts';
+import type { LandMap } from '../../land/load.ts';
 import { ease, makeFilter, makeGain, type Desk } from './rig.ts';
 
 /** How far off the creek and the palms can still be heard, in metres. */
@@ -130,12 +130,12 @@ const place3d = (panner: PannerNode, x: number, y: number, z: number, now: numbe
 /** Moves the creek to the water nearest the child, a little upstream and a little down. */
 export function hearCreek(
   { context, scape }: Desk & { scape: Scape },
-  place: PlaceMap,
+  land: LandMap,
   x: number,
   z: number,
   color: number
 ) {
-  const { creek } = place;
+  const { creek } = land;
   let nearest = 0;
   let away = Infinity;
   for (const [i, [cx, , cz]] of creek.entries()) {

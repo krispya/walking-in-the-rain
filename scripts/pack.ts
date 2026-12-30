@@ -4,7 +4,7 @@
 //
 //   node scripts/pack.ts
 //
-// Reads scripts/raw, which scripts/build.py, scripts/place/hills.py, scripts/hydrant.py,
+// Reads scripts/raw, which scripts/build.py, scripts/land/hills.py, scripts/hydrant.py,
 // scripts/child.py and scripts/child-light.ts write, and writes public/assets.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
@@ -12,7 +12,7 @@ import { GOES_ON } from '../src/flora/limbs.ts';
 import { readPlanting, type Block } from '../src/flora/load.ts';
 import { findNearby } from '../src/flora/nearby.ts';
 import { SPECIES } from '../src/flora/species.ts';
-import { countApart, findOpening, HILLS, OPENING, type Survey } from '../src/place/load.ts';
+import { countApart, findOpening, HILLS, OPENING, type Survey } from '../src/land/load.ts';
 import { writeColumns, type Plan } from './columns.ts';
 
 const raw = new URL('raw/', import.meta.url);
@@ -27,7 +27,7 @@ function save(name: string, plans: Plan[]) {
   console.log(`${name}: ${kilobytes(file.length)} KB, ${kilobytes(gzipSync(file).length)} KB zipped`);
 }
 
-const survey = JSON.parse(readFileSync(new URL('place/place.json', assets), 'utf8')) as Survey;
+const survey = JSON.parse(readFileSync(new URL('land/land.json', assets), 'utf8')) as Survey;
 const { columns } = survey.area;
 const planting = readPlanting(survey);
 const nearby = findNearby(survey);
@@ -68,7 +68,7 @@ function saveApart(name: string, blocks: Block[], isNear: (block: Block) => bool
       .filter(isWanted)
       .flatMap(([, first, count]) => Array.from({ length: count }, (_, i) => first + i));
     save(
-      `place/${name}-${part}.bin`,
+      `land/${name}-${part}.bin`,
       plans.map((plan) => ({ ...plan, values: order.map((i) => plan.values[i]!) }))
     );
   }
@@ -193,8 +193,8 @@ const plain: Plan['guesses'] = [['none'], ['before', 1]];
 // ---- The height of the ground, in steps of two millimeters. What somebody walks on before that is here is
 // a file of its own: a point every few meters, and all of them where the walk begins
 {
-  const heights = Array.from(new Uint16Array(read('place/ground.bin')), over(2));
-  save('place/ground.bin', [{ values: heights, bytes: 2, guesses: [['around', columns]] }]);
+  const heights = Array.from(new Uint16Array(read('land/ground.bin')), over(2));
+  save('land/ground.bin', [{ values: heights, bytes: 2, guesses: [['around', columns]] }]);
   const { i, j, wide, deep } = findOpening(survey);
   const [across, down] = [countApart(columns), countApart(survey.area.rows)];
   const heightAt = (x: number, z: number) =>
@@ -205,7 +205,7 @@ const plain: Plan['guesses'] = [['none'], ['before', 1]];
   const full = Array.from({ length: wide * deep }, (_, k) =>
     heightAt(i + (k % wide), j + Math.floor(k / wide))
   );
-  save('place/opening.bin', [
+  save('land/opening.bin', [
     { values: broad.map(over(OPENING.coarse)), bytes: 2, guesses: [['around', across]] },
     { values: full, bytes: 2, guesses: [['around', wide]] },
   ]);
@@ -213,10 +213,10 @@ const plain: Plan['guesses'] = [['none'], ['before', 1]];
 
 // ---- The maps: how far inside the edge of each thing, a byte to a point, then how green, how shady and
 // how thick with grass
-const cover = new Uint8Array(read('place/cover.bin'));
+const cover = new Uint8Array(read('land/cover.bin'));
 const wide = (columns - 1) * 2;
 save(
-  'place/cover.bin',
+  'land/cover.bin',
   [0, 1, 2, 3].map((k) => ({
     values: field(cover, 4, k),
     bytes: 1,
@@ -227,9 +227,9 @@ save(
     ],
   }))
 );
-const damp = new Uint8Array(read('place/damp.bin'));
+const damp = new Uint8Array(read('land/damp.bin'));
 save(
-  'place/damp.bin',
+  'land/damp.bin',
   [0, 1, 2, 3].map((k) => ({
     // From 0 to 63, which the most of any still has to fit in, and the grass in fewer steps, as no two
     // blades of it are alike. Textures hold two bytes to a point or four, but not three, so there is
@@ -246,11 +246,11 @@ save(
 // ---- The hills: how high the skyline is, in steps too small to see, and then a picture
 // of how light and how far they are, where an oak stands and how misty it is, in no more steps than show
 {
-  const file = read('place/hills.bin');
+  const file = read('land/hills.bin');
   const [wide, tall] = new Uint32Array(file, 0, 2) as unknown as [number, number];
   const floats = new Float32Array(file, 8);
   const picture = floats.subarray(wide);
-  save('place/hills.bin', [
+  save('land/hills.bin', [
     {
       values: Array.from(floats.subarray(0, wide), (v) => Math.round(v * HILLS.steep)),
       bytes: 2,
@@ -268,7 +268,7 @@ save(
 
 // ---- Clumps of leaves, to the nearest sixteenth of a meter
 {
-  const words = new Uint16Array(read('place/leaves.bin'));
+  const words = new Uint16Array(read('land/leaves.bin'));
   const bytes = new Uint8Array(words.buffer);
   const signed = new Int8Array(words.buffer);
   const place = [
@@ -294,7 +294,7 @@ save(
 
 // ---- Lengths of wood, to the nearest thirty-second of a meter and a millimeter of girth
 {
-  const words = new Uint16Array(read('place/limbs.bin'));
+  const words = new Uint16Array(read('land/limbs.bin'));
   const steps = [2, 8, 2];
   const [from, to] = [0, 4].map((end) =>
     steps.map((step, k) => field(words, 10, end + k, over(step)))
@@ -345,7 +345,7 @@ save(
 
 // ---- The houses: every corner once, and then the triangles between them
 {
-  const words = new Uint16Array(read('place/houses.bin'));
+  const words = new Uint16Array(read('land/houses.bin'));
   const bytes = new Uint8Array(words.buffer);
   const places = new Map<string, number>();
   const corners: number[][] = [[], [], []];
@@ -358,7 +358,7 @@ save(
     corner.forEach((value, k) => corners[k]!.push(value));
     return 0;
   });
-  save('place/houses.bin', [
+  save('land/houses.bin', [
     ...corners.map((values): Plan => ({ values, bytes: 2, guesses: plain })),
     { values: back, bytes: 2, guesses: plain },
     // What each triangle is of, and the colors of the house
@@ -372,7 +372,7 @@ save(
   const [vertexCount, indexCount] = new Uint32Array(file, 0, 2) as unknown as [number, number];
   const floats = new Float32Array(file, 8, vertexCount * 8);
   const indices = new Uint32Array(file, 8 + vertexCount * 32, indexCount);
-  save('place/hydrant.bin', [
+  save('land/hydrant.bin', [
     ...[0, 1, 2].map((k): Plan => ({
       values: field(floats, 8, k, (v) => Math.round((v + 2) * 10000)),
       bytes: 2,

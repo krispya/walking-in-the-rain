@@ -1,4 +1,4 @@
-import type { PlaceMap } from '../../../place/load.ts';
+import type { LandMap } from '../../../land/load.ts';
 import { creekInstances } from './reaches.ts';
 import type { Section } from './riffles.ts';
 
@@ -14,7 +14,7 @@ export const RING_SIDE = 76;
 export const RING_SIGHT = 32;
 
 /** Lays out stretches of open water, from one section of the creek to the next, for the rain to fall on. */
-export function seedRings(line: Section[], floorHeight: PlaceMap['floorHeight']) {
+export function seedRings(line: Section[], floorHeight: LandMap['floorHeight']) {
   const stretches = creekInstances(line.length);
   for (const [i, a] of line.slice(0, -1).entries()) {
     const b = line[i + 1]!;

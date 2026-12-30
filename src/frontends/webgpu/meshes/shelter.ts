@@ -1,5 +1,5 @@
 import { vec3, type Vec3 } from 'math';
-import type { WholePlace } from '../../../place/load.ts';
+import type { WholeLand } from '../../../land/load.ts';
 
 /**
  * How much of the sky the roofs keep off what is under them: the back of a porch, the top of a wall below
@@ -24,7 +24,7 @@ const STEP = 0.25;
 const MOST_CUTS = 8;
 
 /** The houses are many, so it stops for breath between them. */
-export function* createShelter({ area, houses }: Pick<WholePlace, 'area' | 'houses'>) {
+export function* createShelter({ area, houses }: Pick<WholeLand, 'area' | 'houses'>) {
   const { west, north } = area;
   const [columns, rows] = [area.columns * FINE, area.rows * FINE];
   /** The lowest roof over each cell. */

@@ -1,8 +1,8 @@
 import { Global, R, system, type World } from 'koota';
 import { quat } from 'math';
+import { Land } from '../land/traits.ts';
 import { placeCharacter } from '../physics/context.ts';
 import { Character, Physics } from '../physics/traits.ts';
-import { Place } from '../place/traits.ts';
 import { BODY_RADIUS, CHILD_SCALE } from '../player/config.ts';
 import { IsPlayer, Velocity } from '../player/traits.ts';
 import { Transform } from '../spatial/traits.ts';
@@ -127,7 +127,7 @@ export const driveCars = system((world) => {
 /** Stands every car that moves on the road, over both of its axles. */
 export const placeCars = system((world) => {
   world
-    .query(Transform, Car, R(Drive, Global(Place, Traffic)))
+    .query(Transform, Car, R(Drive, Global(Land, Traffic)))
     .each((transform, car, { along, heading }, { floorHeight }, { street }) => {
       const across = LANE * heading;
       const [fx, fz] = street.pointAt(along + AXLE * heading, across);

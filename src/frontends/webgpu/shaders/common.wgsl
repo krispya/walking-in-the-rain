@@ -1,4 +1,4 @@
-// The frame uniform, the map of the place and the noise every pass shares. The constants from
+// The frame uniform, the map of the land and the noise every pass shares. The constants from
 // index.ts are put in ahead of this.
 
 const TAU = 6.28318530718;
@@ -110,7 +110,7 @@ fn octaves(p: vec2f) -> vec3f {
   return vec3f(noise(p), noise(p * 2.13 + 17.0), noise(p * 4.37 + 41.0));
 }
 
-/** Where a point of the ground is on the maps of the place. */
+/** Where a point of the ground is on the maps of the land. */
 fn mapUv(p: vec2f) -> vec2f {
   return (p - AREA.xy) / AREA.zw;
 }

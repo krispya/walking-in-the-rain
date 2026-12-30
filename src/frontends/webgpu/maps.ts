@@ -2,14 +2,14 @@ import {
   HILLS,
   type Chart,
   type Hills,
-  type PlaceMap,
+  type LandMap,
   type ReadAsset,
-  type WholePlace,
-} from '../../place/load.ts';
+  type WholeLand,
+} from '../../land/load.ts';
 import { markWaterline } from './meshes/shore.ts';
 
 /** The heights of the ground, and the pictures that say what covers it. */
-export function createMaps(device: GPUDevice, { area, heights }: PlaceMap) {
+export function createMaps(device: GPUDevice, { area, heights }: LandMap) {
   const { COPY_DST, TEXTURE_BINDING, RENDER_ATTACHMENT } = GPUTextureUsage;
   const map = (label: string, format: GPUTextureFormat, size: [number, number], usage = 0) =>
     device.createTexture({ label, size, format, usage: COPY_DST | TEXTURE_BINDING | usage });
@@ -34,8 +34,8 @@ export function createMaps(device: GPUDevice, { area, heights }: PlaceMap) {
     get all() {
       return [...all, ...creek];
     },
-    /** Fills in what is on the ground, once the place is whole. Groups that bind the maps have to be made again. */
-    lay({ cover }: WholePlace, { current, pockets }: { current: Chart; pockets: Chart }) {
+    /** Fills in what is on the ground, once the land is whole. Groups that bind the maps have to be made again. */
+    lay({ cover }: WholeLand, { current, pockets }: { current: Chart; pockets: Chart }) {
       fill(ground, heights, 4);
       fill(covers, cover.data, cover.channels);
       for (const [i, chart] of [current, pockets].entries()) {
@@ -46,8 +46,8 @@ export function createMaps(device: GPUDevice, { area, heights }: PlaceMap) {
       }
     },
     /** Fills in how damp and how green the ground is, and with it where the grass grows. */
-    layDamp(place: PlaceMap, damp: Chart) {
-      markWaterline(place, damp);
+    layDamp(land: LandMap, damp: Chart) {
+      markWaterline(land, damp);
       fill(damps, damp.data, damp.channels);
     },
     layHills({ skyline: heights, picture }: Hills) {

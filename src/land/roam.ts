@@ -1,6 +1,6 @@
 import type { Vec3 } from 'math';
 import type { Spells } from '../stream/breather.ts';
-import type { PlaceMap, WholePlace } from './load.ts';
+import type { LandMap, WholeLand } from './load.ts';
 
 /**
  * How far anyone can go to the left and to the right of the walk, in metres, from so many metres along it.
@@ -69,7 +69,7 @@ export function findGrounds(x: number, z: number) {
 /** A square that is well within the limits, next to one that is near or a little past them. */
 const INSIDE = 2;
 /** Marks every square of the ground that is within the limits, or no more than so far past them. */
-export function* markWithin({ area, route }: PlaceMap, margin: number): Spells<Uint8Array> {
+export function* markWithin({ area, route }: LandMap, margin: number): Spells<Uint8Array> {
   const { columns, rows, west, north } = area;
   const within = new Uint8Array(columns * rows);
   // The circles overlap so much that every other one will do
@@ -111,7 +111,7 @@ export function* markWithin({ area, route }: PlaceMap, margin: number): Spells<U
 const MIDSTREAM = 1;
 
 /** Measures how deep the creek is at every corner of the ground, which is less than nothing where it is dry. */
-export function soundCreek({ area, heights, creek }: WholePlace) {
+export function soundCreek({ area, heights, creek }: WholeLand) {
   const { columns, rows, west, north } = area;
   const depths = new Float32Array(columns * rows).fill(-1);
   const nearest = new Float32Array(columns * rows).fill(Infinity);
@@ -133,7 +133,7 @@ export function soundCreek({ area, heights, creek }: WholePlace) {
 
 /** Finds the line that the water comes up to, in pieces, each across one triangle of the ground. */
 export function* traceShore(
-  { area, heights }: PlaceMap,
+  { area, heights }: LandMap,
   depths: Float32Array
 ): Spells<[Vec3, Vec3][]> {
   const { columns, rows, west, north } = area;
@@ -195,7 +195,7 @@ const AROUND = [-1, 0, 1].flatMap((dj) =>
  * the water or a fence.
  */
 export function* createWayBack(
-  { area, route, decks, floorHeight, groundHeight }: PlaceMap,
+  { area, route, decks, floorHeight, groundHeight }: LandMap,
   within: Uint8Array,
   depths: Float32Array,
   posts: readonly (readonly [x: number, z: number, radius: number])[],

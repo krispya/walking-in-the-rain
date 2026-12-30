@@ -6,14 +6,14 @@ import { readPlanting } from '../src/flora/load.ts';
 import { SPECIES } from '../src/flora/species.ts';
 import { createGround } from '../src/frontends/audio/ground.ts';
 import { FRONDS, growFronds, headDrop } from '../src/frontends/webgpu/meshes/plants.ts';
-import { readPlace, readTrees } from './place.ts';
+import { readLand, readTrees } from './land.ts';
 
 await test('no tree grows out of a street or a sidewalk', async () => {
-  const place = await readPlace();
-  const { limbs } = await readTrees(place);
+  const land = await readLand();
+  const { limbs } = await readTrees(land);
   const [ax, ay, az, , , , foot, , kind] = limbs.columns as LimbColumns;
-  const ground = createGround(place);
-  const { west, north } = place.area;
+  const ground = createGround(land);
+  const { west, north } = land.area;
   let [trunks, paved] = [0, 0];
   const check = (x: number, z: number) => {
     trunks++;
@@ -22,15 +22,15 @@ await test('no tree grows out of a street or a sidewalk', async () => {
   for (const [i, k] of kind.entries()) {
     if (['pole', 'wire', 'hedge', 'weeds'].includes(SPECIES[k]!) || foot[i]! < 60) continue;
     const [x, z] = [west + ax[i]! / 32, north + az[i]! / 32];
-    if (ay[i]! / 32 - 10 < place.groundHeight(x, z) + 0.2) check(x, z);
+    if (ay[i]! / 32 - 10 < land.groundHeight(x, z) + 0.2) check(x, z);
   }
-  for (const [x, , z] of readPlanting(place).palms) check(x, z);
+  for (const [x, , z] of readPlanting(land).palms) check(x, z);
   assert.ok(trunks > 1000, `only ${trunks} trunks`);
   assert.equal(paved, 0, `${paved} of ${trunks} stand on paving`);
 });
 
 await test('the head of each palm is as wide and as deep as it was measured', async () => {
-  const flora = readPlanting(await readPlace());
+  const flora = readPlanting(await readLand());
   const fronds = growFronds(flora);
   for (const [i, [x, y, z, height, reach, depth]] of flora.palms.entries()) {
     assert.ok(reach >= 3 && reach <= 4.5 && depth >= 4.5 && depth <= 9, `${reach} by ${depth} m`);
@@ -49,10 +49,10 @@ await test('the head of each palm is as wide and as deep as it was measured', as
 });
 
 await test('the trees that were measured in photographs stand as they did there', async () => {
-  const place = await readPlace();
-  const { limbs } = await readTrees(place);
+  const land = await readLand();
+  const { limbs } = await readTrees(land);
   const [ax, ay, az, bx, by, bz, foot, tip, kind] = limbs.columns as LimbColumns;
-  const { west, north } = place.area;
+  const { west, north } = land.area;
   // By how high up: how far the trunk is to the east and to the south of its foot, and its radius. They are what
   // scripts/flora/portraits.py makes of its traces
   const MEASURED = [
@@ -93,7 +93,7 @@ await test('the trees that were measured in photographs stand as they did there'
   ] as const;
   for (const { name, x, z, at } of MEASURED) {
     for (const [up, east, south, radius] of at) {
-      const high = place.groundHeight(x, z) + up;
+      const high = land.groundHeight(x, z) + up;
       let [nearest, thick] = [Infinity, 0];
       for (const [i, k] of kind.entries()) {
         const [low, top] = [ay[i]! / 32 - 10, by[i]! / 32 - 10];
@@ -115,10 +115,10 @@ await test('the trees that were measured in photographs stand as they did there'
 });
 
 await test('the cedars by the drive to the church go down evenly from a long thin tip', async () => {
-  const place = await readPlace();
-  const { leaves } = await readTrees(place);
+  const land = await readLand();
+  const { leaves } = await readTrees(land);
   const [x, y, z, kind, , , , , , tree] = leaves.columns;
-  const { west, north } = place.area;
+  const { west, north } = land.area;
   // Where each comes out of the ground, how high it is and how high up its tip comes out of the rest, by the photograph,
   // and how far out it goes. The first is by the street, and went out less far than the lidar has it
   for (const [cx, cz, top, under, reach] of [
@@ -126,7 +126,7 @@ await test('the cedars by the drive to the church go down evenly from a long thi
     [44, -126.6, 14, 11.3, 5.5],
   ] as const) {
     const outOf = (i: number) => Math.hypot(west + x![i]! / 16 - cx, north + z![i]! / 16 - cz);
-    const upOf = (i: number) => y![i]! / 16 - 10 - place.groundHeight(cx, cz);
+    const upOf = (i: number) => y![i]! / 16 - 10 - land.groundHeight(cx, cz);
     const isCedar = (i: number) => SPECIES[kind![i]!] === 'cedar';
     const own = tree!.findIndex((_, i) => isCedar(i) && outOf(i) < 0.8 && upOf(i) > under + 1);
     let [highest, widest, broad, furthest] = [0, 0, 0, 0];

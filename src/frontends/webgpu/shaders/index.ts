@@ -1,6 +1,6 @@
 import { PARTS } from '../../../body/traits.ts';
+import type { Survey } from '../../../land/load.ts';
 import { EVERYTHING, RUNNING } from '../../../painting/config.ts';
-import type { Survey } from '../../../place/load.ts';
 import { CAR_LENGTH, CAR_WIDTH } from '../../../traffic/config.ts';
 import { RAINED, STANDING } from '../frame.ts';
 import { faceAround, LEAST_MASS_DABS, MASS_DABS } from '../crowns.ts';
@@ -49,7 +49,7 @@ import strokesPass from './strokes.wgsl?raw';
 
 export type Shaders = ReturnType<typeof writeShaders>;
 
-/** Tells the shaders all that is known about the place and the tier before they are compiled. */
+/** Tells the shaders all that is known about the land and the tier before they are compiled. */
 export function writeShaders(
   { area, decks }: Survey,
   { samples, shadeSize, leaves, shadeLeaves, blades, tile, steps, sparse }: Quality,

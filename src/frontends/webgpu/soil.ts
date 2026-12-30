@@ -1,5 +1,5 @@
 import { mat4, vec3, type Vec3 } from 'math';
-import type { PlaceMap } from '../../place/load.ts';
+import type { LandMap } from '../../land/load.ts';
 import { aimFrame, CHILD, FRAME_FLOATS, SUN, SUN_VIEWS } from './frame.ts';
 import { drawFullscreen } from './gpu.ts';
 import { DEPTH_FORMAT, type Layouts, type Pipelines } from './pipelines.ts';
@@ -15,7 +15,7 @@ const WIDEST = 5;
 /** Until it is known: grass, over half of it in the sun. */
 const GRASS = { r: 0.12, g: 0.17, b: 0.045, a: 0.55 };
 
-/** Pixels along each side of the sun's view of a part of the place. */
+/** Pixels along each side of the sun's view of a part of the land. */
 const VIEW_SIZE = 1024;
 /** Metres along each side of a part, at most. */
 const PART = 178;
@@ -24,11 +24,11 @@ const REACH = { across: 128, along: 66 };
 /** How far toward the sun its middle is, for the trees that throw their shadows in from there. */
 const AHEAD = 35;
 
-/** A part of the ground, in metres from the corner of the place, that the sun looks at in one go. */
+/** A part of the ground, in metres from the corner of the land, that the sun looks at in one go. */
 export type Part = { left: number; top: number; width: number; height: number };
 
-/** Cuts the place up into parts small enough for one view each. */
-export function cutParts({ columns, rows }: Pick<PlaceMap['area'], 'columns' | 'rows'>) {
+/** Cuts the land up into parts small enough for one view each. */
+export function cutParts({ columns, rows }: Pick<LandMap['area'], 'columns' | 'rows'>) {
   const [wide, deep] = [columns - 1, rows - 1];
   const [across, down] = [Math.ceil(wide / PART), Math.ceil(deep / PART)];
   const edge = (i: number, count: number, size: number) => Math.round((i * size) / count);
@@ -44,15 +44,11 @@ export function cutParts({ columns, rows }: Pick<PlaceMap['area'], 'columns' | '
   });
 }
 
-/** Writes the sun's view of a part of the place, and returns the middle of its ground. */
-export function aimPart(
-  out: Float32Array,
-  part: Part,
-  place: Pick<PlaceMap, 'area' | 'groundHeight'>
-) {
-  const x = place.area.west + part.left + part.width / 2;
-  const z = place.area.north + part.top + part.height / 2;
-  const middle: Vec3 = [x, place.groundHeight(x, z), z];
+/** Writes the sun's view of a part of the land, and returns the middle of its ground. */
+export function aimPart(out: Float32Array, part: Part, land: Pick<LandMap, 'area' | 'groundHeight'>) {
+  const x = land.area.west + part.left + part.width / 2;
+  const z = land.area.north + part.top + part.height / 2;
+  const middle: Vec3 = [x, land.groundHeight(x, z), z];
   aimSun(out, vec3.scaleAndAdd(vec3.create(), middle, TO_SUN, AHEAD), REACH, VIEW_SIZE);
   return middle;
 }
@@ -64,7 +60,7 @@ export type Soil = ReturnType<typeof createSoil>;
  * below by the grass, the road or the shade it stands in. It is the same all through the walk, so it is
  * worked out once, a point for every metre. Each smaller size is of wider patches, for what is further up.
  */
-export function createSoil(device: GPUDevice, { area }: Pick<PlaceMap, 'area'>) {
+export function createSoil(device: GPUDevice, { area }: Pick<LandMap, 'area'>) {
   const { RENDER_ATTACHMENT, TEXTURE_BINDING } = GPUTextureUsage;
   const texture = device.createTexture({
     label: 'Soil',
@@ -97,7 +93,7 @@ export function createSoil(device: GPUDevice, { area }: Pick<PlaceMap, 'area'>) 
       { sparse }: Quality,
       groupFrame: (buffer: GPUBuffer) => GPUBindGroup
     ) {
-      const { place } = scenery;
+      const { land } = scenery;
       const buffer = device.createBuffer({
         label: 'Soil frame',
         size: FRAME_FLOATS * 4,
@@ -124,8 +120,8 @@ export function createSoil(device: GPUDevice, { area }: Pick<PlaceMap, 'area'>) 
       const view = mat4.create();
       frame.set(TO_SUN, SUN);
       try {
-        for (const part of cutParts(place.area)) {
-          const middle = aimPart(far, part, place);
+        for (const part of cutParts(land.area)) {
+          const middle = aimPart(far, part, land);
           for (let k = 0; k < 16; k++) view[k] = far[k]!;
           aimFrame(frame, frame, view, middle, VIEW_SIZE, 1, Math.min(sparse, 1e9));
           // How much of a tree is drawn goes by how far it is from the child

@@ -1,4 +1,4 @@
-import type { Survey } from '../place/load.ts';
+import type { Survey } from '../land/load.ts';
 import type { Block } from './load.ts';
 
 /**

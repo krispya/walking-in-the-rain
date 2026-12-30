@@ -5,18 +5,18 @@ import { test } from 'node:test';
 import { cameraActions } from '../src/camera/actions.ts';
 import { IsActive, Lens, LensState, NoiseOf, ShakenShot, Shot, View } from '../src/camera/traits.ts';
 import { MoveInput } from '../src/input/traits.ts';
+import { Land } from '../src/land/traits.ts';
 import { createPhysics } from '../src/physics/context.ts';
-import { Place } from '../src/place/traits.ts';
 import { playerActions } from '../src/player/actions.ts';
 import { Head, IsPlayer } from '../src/player/traits.ts';
 import { runSchedule } from '../src/schedule.ts';
 import { Transform } from '../src/spatial/traits.ts';
 import { walkActions } from '../src/walk/actions.ts';
 import { createWorld } from '../src/world.ts';
-import { readPlace } from './place.ts';
+import { readLand } from './land.ts';
 
 async function walkingWorld() {
-  const world = createWorld(await createPhysics(), await readPlace());
+  const world = createWorld(await createPhysics(), await readLand());
   world.set(MoveInput, { y: 1 });
   let frame = 0;
   const run = (frames: number) => {
@@ -65,7 +65,7 @@ await test('a camera stays on the near side of a hedge, and goes back out past i
     // Beside the white house, with a tall hedge on one side and the street on the other
     walkActions(world).goTo(732);
     world.set(MoveInput, { y: 0 });
-    const ahead = world.get(Place)!.yawAt(732);
+    const ahead = world.get(Land)!.yawAt(732);
     turn(ahead + Math.PI / 2);
     const left = away();
     turn(ahead - Math.PI / 2);

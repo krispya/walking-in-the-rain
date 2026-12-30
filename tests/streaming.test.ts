@@ -5,8 +5,8 @@ import { EVERYTHING, LINES, RUNNING, walkedAt } from '../src/painting/config.ts'
 import { createPhysics } from '../src/physics/context.ts';
 import { loadGrowth, readPlanting } from '../src/flora/load.ts';
 import { clearance, findNearby } from '../src/flora/nearby.ts';
-import { findOpening, loadOpening, loadWhole, OPENING } from '../src/place/load.ts';
-import { IsEdge } from '../src/place/traits.ts';
+import { findOpening, loadOpening, loadWhole, OPENING } from '../src/land/load.ts';
+import { IsEdge } from '../src/land/traits.ts';
 import { IsPlayer } from '../src/player/traits.ts';
 import { runSchedule } from '../src/schedule.ts';
 import { Transform } from '../src/spatial/traits.ts';
@@ -14,22 +14,22 @@ import { createBreather, finish, workInSpells } from '../src/stream/breather.ts'
 import { START } from '../src/walk/config.ts';
 import { Walk } from '../src/walk/traits.ts';
 import { fillWorld, openWorld } from '../src/world.ts';
-import { readPlace, readPlaceFile } from './place.ts';
+import { readLand, readLandFile } from './land.ts';
 
 await test('the ground at the start of the walk is the same before the rest of it is here', async () => {
-  const place = await loadOpening(readPlaceFile);
-  const before = place.heights.slice();
-  await loadWhole(readPlaceFile, place);
-  const { columns, rows } = place.area;
-  const { i, j, wide, deep } = findOpening(place);
-  for (const [x, z] of place.route.slice(0, OPENING.ahead)) {
-    const [u, v] = [x - place.area.west - i, z - place.area.north - j];
+  const land = await loadOpening(readLandFile);
+  const before = land.heights.slice();
+  await loadWhole(readLandFile, land);
+  const { columns, rows } = land.area;
+  const { i, j, wide, deep } = findOpening(land);
+  for (const [x, z] of land.route.slice(0, OPENING.ahead)) {
+    const [u, v] = [x - land.area.west - i, z - land.area.north - j];
     assert.ok(u > 20 && v > 20 && u < wide - 20 && v < deep - 20, 'the walk leaves it too soon');
   }
   let [most, furthest] = [0, 0];
   for (let row = 0; row < rows; row++) {
     for (let column = 0; column < columns; column++) {
-      const off = Math.abs(before[row * columns + column]! - place.heights[row * columns + column]!);
+      const off = Math.abs(before[row * columns + column]! - land.heights[row * columns + column]!);
       const isIn = column >= i && column < i + wide && row >= j && row < j + deep;
       if (isIn) most = Math.max(most, off);
       else furthest = Math.max(furthest, off);
@@ -58,8 +58,8 @@ await test('several pieces of work can share a breather, and each is done in the
 });
 
 await test('the child walks on from the first of the ground to the rest, whenever that comes', async (t) => {
-  const place = await loadOpening(readPlaceFile);
-  const world = openWorld(await createPhysics(), place);
+  const land = await loadOpening(readLandFile);
+  const world = openWorld(await createPhysics(), land);
   t.after(() => world.destroy());
   const player = world.queryFirst(IsPlayer)!;
   let now = 0;
@@ -67,13 +67,13 @@ await test('the child walks on from the first of the ground to the rest, wheneve
     for (let i = 0; i < seconds * 60; i++) {
       runSchedule(world, (now += 1000 / 60));
       const [x, y, z] = player.get(Transform)!.position;
-      const off = y - place.floorHeight(x, z);
+      const off = y - land.floorHeight(x, z);
       assert.ok(Math.abs(off) < 0.25, `the child is ${off} m off the ground at ${x}, ${z}`);
     }
   };
   run(20);
   assert.ok(world.query(IsEdge).length > 0);
-  finish(fillWorld(world, await loadWhole(readPlaceFile, place)));
+  finish(fillWorld(world, await loadWhole(readLandFile, land)));
   assert.equal(world.query(IsEdge).length, 0);
   run(110);
   assert.ok(
@@ -83,15 +83,15 @@ await test('the child walks on from the first of the ground to the rest, wheneve
 });
 
 await test('nobody ever sees that a tree is missing', async () => {
-  const place = await readPlace();
-  const nearby = findNearby(place);
-  const flora = readPlanting(place);
-  const { trees } = await loadGrowth(readPlaceFile, place).far;
+  const land = await readLand();
+  const nearby = findNearby(land);
+  const flora = readPlanting(land);
+  const { trees } = await loadGrowth(readLandFile, land).far;
   const missing = [
     ...flora.leaves.filter((block) => !nearby.leaves(block)),
     ...flora.limbs.filter((block) => !nearby.limbs(block)),
   ];
-  const { west, north } = place.area;
+  const { west, north } = land.area;
   const ends: [x: number, z: number, wide: number][] = [];
   const [x, , z, , size] = trees.leaves.columns;
   for (let i = 0; i < x!.length; i += 3)
@@ -102,8 +102,8 @@ await test('nobody ever sees that a tree is missing', async () => {
     ends.push([west + bx![i]! / 32, north + bz![i]! / 32, 0.3]);
   }
   for (let along = 0; along <= 60; along += 4) {
-    const spot = place.pointAt(along);
-    const clear = clearance(place, missing, ...spot);
+    const spot = land.pointAt(along);
+    const clear = clearance(land, missing, ...spot);
     let nearest = Infinity;
     for (const [u, v, wide] of ends)
       nearest = Math.min(nearest, Math.hypot(u - spot[0], v - spot[1]) - wide);
@@ -117,8 +117,8 @@ await test('nobody ever sees that a tree is missing', async () => {
 });
 
 await test('the leaves that come first have the wood that they are on with them', async () => {
-  const place = await readPlace();
-  const { near, far } = loadGrowth(readPlaceFile, place);
+  const land = await readLand();
+  const { near, far } = loadGrowth(readLandFile, land);
   const { leaves } = (await near).trees;
   const { limbs } = (await far).trees;
   // By the metre, for there are too many to try each with each

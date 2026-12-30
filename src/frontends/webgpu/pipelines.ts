@@ -61,7 +61,7 @@ export function createLayouts(device: GPUDevice) {
   const pictures = (count: number): GPUBindGroupLayoutEntry[] =>
     Array.from({ length: count }, (_, binding) => ({ binding, visibility: FRAGMENT, texture: {} }));
   return {
-    /** The frame uniform and the maps of the place, which every pass reads. */
+    /** The frame uniform and the maps of the land, which every pass reads. */
     frame: device.createBindGroupLayout({
       entries: [
         { binding: 0, visibility: VERTEX | FRAGMENT, buffer: { type: 'uniform' } },
@@ -89,7 +89,7 @@ export function createLayouts(device: GPUDevice) {
         { binding: 4, visibility: FRAGMENT, texture: {} },
       ],
     }),
-    /** The sun's view of a part of the place, while the light off the ground is worked out. */
+    /** The sun's view of a part of the land, while the light off the ground is worked out. */
     soil: device.createBindGroupLayout({
       entries: [
         {

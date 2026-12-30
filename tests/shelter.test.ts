@@ -4,9 +4,9 @@ import { test } from 'node:test';
 import { vec3, type Vec3 } from 'math';
 import { faceOf } from '../src/frontends/webgpu/meshes/builder.ts';
 import { createShelter, cutUp } from '../src/frontends/webgpu/meshes/shelter.ts';
-import type { WholePlace } from '../src/place/load.ts';
+import type { WholeLand } from '../src/land/load.ts';
 import { finish } from '../src/stream/breather.ts';
-import { readPlace } from './place.ts';
+import { readLand } from './land.ts';
 
 /** A roof 2.6 m up over the north half of the ground, so far out to the south from a wall at z = 0. */
 async function porch(out: number) {
@@ -21,8 +21,8 @@ async function porch(out: number) {
   const houses = [
     { ...roof, corners: [a, b, c] },
     { ...roof, corners: [a, c, d] },
-  ] as WholePlace['houses'];
-  return finish(createShelter({ ...(await readPlace()), houses }));
+  ] as WholeLand['houses'];
+  return finish(createShelter({ ...(await readLand()), houses }));
 }
 
 await test('it is darker at the back of a porch, the more so higher up', async () => {

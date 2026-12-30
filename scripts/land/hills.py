@@ -1,8 +1,8 @@
 """Builds the hills round the valley, as they stand all the way round the walk.
 
 Usage, with what build.py needs, from any folder:
-  .venv/bin/python scripts/place/hills.py [look.png]
-Writes scripts/raw/place/hills.bin. After it run scripts/pack.ts.
+  .venv/bin/python scripts/land/hills.py [look.png]
+Writes scripts/raw/land/hills.bin. After it run scripts/pack.ts.
 
 Nobody gets nearer to them on the walk, so they are one picture, taken from the middle of it: which
 hill is seen in each direction, how far off, how the low sun falls on it, where an oak stands and where
@@ -26,7 +26,7 @@ from scipy import ndimage as nd
 sys.path.insert(0, str(Path(__file__).parent))
 from survey import PHOTOS, SCALE, X0, Y0, cached, get  # noqa: E402
 
-RAW = Path(__file__).resolve().parents[1] / "raw/place"
+RAW = Path(__file__).resolve().parents[1] / "raw/land"
 HEIGHTS = "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage?"
 Image.MAX_IMAGE_PIXELS = None
 

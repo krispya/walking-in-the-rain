@@ -3,13 +3,13 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { aimPart, cutParts } from '../src/frontends/webgpu/soil.ts';
 import { TO_SUN } from '../src/frontends/webgpu/sun.ts';
-import { readPlace } from './place.ts';
+import { readLand } from './land.ts';
 
 /** As tall as anything that throws a shadow here. */
 const TALLEST = 28;
 
-const place = await readPlace();
-const { area } = place;
+const land = await readLand();
+const { area } = land;
 
 await test('the parts of the ground cover all of it, and none of it twice', () => {
   const [wide, deep] = [area.columns - 1, area.rows - 1];
@@ -24,12 +24,12 @@ await test('the parts of the ground cover all of it, and none of it twice', () =
 await test('the sun sees all the ground of a part, and whatever could throw a shadow on it', () => {
   const m = new Float32Array(16);
   for (const part of cutParts(area)) {
-    aimPart(m, part, place);
+    aimPart(m, part, land);
     for (let j = 0; j <= 8; j++) {
       for (let i = 0; i <= 8; i++) {
         const x = area.west + part.left + (part.width * i) / 8;
         const z = area.north + part.top + (part.height * j) / 8;
-        const y = place.groundHeight(x, z);
+        const y = land.groundHeight(x, z);
         // From the ground up toward the sun, to over the tops of the trees
         for (const far of [0, TALLEST / TO_SUN[1]]) {
           const p = [x + TO_SUN[0] * far, y + TO_SUN[1] * far, z + TO_SUN[2] * far, 1];

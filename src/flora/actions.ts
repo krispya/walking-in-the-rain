@@ -1,5 +1,5 @@
 import { createActions } from 'koota';
-import type { Survey } from '../place/load.ts';
+import type { Survey } from '../land/load.ts';
 import { readPlanting } from './load.ts';
 import { Flora } from './traits.ts';
 

@@ -42,7 +42,7 @@ def drawn(shapes, big=4):
 
 
 def packed(x, y, h):
-    """Whole numbers for the app to read. In step with unpack() in src/place/load.ts."""
+    """Whole numbers for the app to read. In step with unpack() in src/land/load.ts."""
     return (np.round((np.asarray(x) - WEST) * 64).clip(0, 65535).astype(np.uint16),
             np.round((np.asarray(h) - 140) * 256).clip(0, 65535).astype(np.uint16),
             np.round((NORTH - np.asarray(y)) * 64).clip(0, 65535).astype(np.uint16))

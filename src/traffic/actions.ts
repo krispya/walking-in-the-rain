@@ -1,7 +1,7 @@
 import { createActions } from 'koota';
 import { quat } from 'math';
 import { mulberry32 } from 'math/random';
-import type { PlaceMap } from '../place/load.ts';
+import type { LandMap } from '../land/load.ts';
 import { Transform } from '../spatial/traits.ts';
 import { ARRIVALS, AXLE, CRUISE, PAINTS, PARKED, SHAPES } from './config.ts';
 import { createStreet } from './street.ts';
@@ -11,7 +11,7 @@ const between = ([low, high]: readonly [number, number], share: number) => low +
 
 export const trafficActions = createActions((world) => ({
   /** Measures the street, parks the cars that are parked on it, and puts the first ones on their way. */
-  open: ({ traffic, floorHeight }: PlaceMap) => {
+  open: ({ traffic, floorHeight }: LandMap) => {
     const street = createStreet(traffic);
     const random = mulberry32.create(12);
     world.add(Traffic({ street, random, wait: [0, 0] }));

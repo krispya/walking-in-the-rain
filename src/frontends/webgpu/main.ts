@@ -1,8 +1,8 @@
 import wasm from 'tumble.js/tumble.wasm?url';
+import { loadOpening, loadSurvey, loadWhole, type ReadAsset } from '../../land/load.ts';
 import { paintingActions } from '../../painting/actions.ts';
 import { Painting } from '../../painting/traits.ts';
 import { createPhysics } from '../../physics/context.ts';
-import { loadOpening, loadSurvey, loadWhole, type ReadAsset } from '../../place/load.ts';
 import { createLine, readAsset, readFile, tidyAssets } from '../../stream/assets.ts';
 import { createBreather, finish, workInSpells } from '../../stream/breather.ts';
 import { walkActions } from '../../walk/actions.ts';
@@ -45,15 +45,15 @@ async function start() {
   const quality = pickQuality();
 
   // Where the walk begins, the child and what holds them up. The rest is sent for when these are here.
-  const survey = loadSurvey((name) => readAsset(`place/${name}`, { priority: 'high' }));
-  const place = loadOpening((name) => readAsset(`place/${name}`), survey);
+  const survey = loadSurvey((name) => readAsset(`land/${name}`, { priority: 'high' }));
+  const land = loadOpening((name) => readAsset(`land/${name}`), survey);
   const child = readAsset(`child/${quality.child}`);
   const engine = readFile(wasm);
-  const line = createLine(Promise.all([place, child, engine]));
-  const read: ReadAsset = (name) => line(`place/${name}`);
+  const line = createLine(Promise.all([land, child, engine]));
+  const read: ReadAsset = (name) => line(`land/${name}`);
   const breathe = createBreather();
-  const whole = loadWhole(read, place, breathe);
-  const sources: Sources = { survey, place, whole, child, read, breathe };
+  const whole = loadWhole(read, land, breathe);
+  const sources: Sources = { survey, land, whole, child, read, breathe };
 
   // The address can start the walk further along, as in ?at=585 for so many metres, where there is
   // nothing to stand on yet. So can a walk that goes on.
@@ -61,7 +61,7 @@ async function start() {
   const [renderer, physics, ground] = await Promise.all([
     track(createRenderer(canvas, sources, quality)),
     track(engine.then(createPhysics)),
-    track(at === null ? place : whole),
+    track(at === null ? land : whole),
   ]);
   const world = openWorld(physics, ground);
   if (at !== null) {
@@ -74,8 +74,8 @@ async function start() {
   paintingActions(world).showStage(Number(params.get('stage') ?? 1) - 1);
   if (from) paintingActions(world).goTo(from.walked);
   const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-  const filled = whole.then((place) => {
-    if (at === null) return workInSpells(fillWorld(world, place), frame);
+  const filled = whole.then((land) => {
+    if (at === null) return workInSpells(fillWorld(world, land), frame);
   });
   void Promise.all([renderer.grown, filled]).then(
     () => tidyAssets(wasm),

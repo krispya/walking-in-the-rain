@@ -1,10 +1,10 @@
 import { Global, R, system } from 'koota';
 import { BoomState, Following, Shot } from '../camera/traits.ts';
+import { findGrounds, limitAt } from '../land/roam.ts';
+import { Land } from '../land/traits.ts';
 import { Painting } from '../painting/traits.ts';
 import { placeCharacter } from '../physics/context.ts';
 import { Character, Physics } from '../physics/traits.ts';
-import { findGrounds, limitAt } from '../place/roam.ts';
-import { Place } from '../place/traits.ts';
 import { Head, IsPlayer } from '../player/traits.ts';
 import { Transform } from '../spatial/traits.ts';
 import { walkActions } from './actions.ts';
@@ -21,18 +21,18 @@ const OVERHEAD = 1;
 /** Keeps track of how far along the child is, and does not let them wander off the map. */
 export const trackWalk = system((world) => {
   world
-    .query(Transform, R(Character), Global(Walk), R(Global(Place, Physics)), IsPlayer)
-    .each((transform, body, walk, place, physics) => {
+    .query(Transform, R(Character), Global(Walk), R(Global(Land, Physics)), IsPlayer)
+    .each((transform, body, walk, land, physics) => {
       const { $0: x, $1: y, $2: z } = transform.position;
       const grounds = findGrounds(x, z);
       // Whoever cuts across the grass comes out much further along
       const guess = grounds.isOn ? undefined : walk.along;
-      const { along, across, isLeft } = place.nearest(x, z, guess);
+      const { along, across, isLeft } = land.nearest(x, z, guess);
       walk.along = along;
       walk.across = across;
-      const [px, pz] = place.pointAt(along);
+      const [px, pz] = land.pointAt(along);
       // Beside a bridge the walk is near, but overhead
-      const isBeside = place.floorHeight(px, pz) > y + BESIDE;
+      const isBeside = land.floorHeight(px, pz) > y + BESIDE;
       walk.isOff = isBeside || across > (walk.isOff ? ON_PATH : OFF_PATH);
       const most = limitAt(along, isLeft);
       if (across <= most || grounds.isOn) return;
@@ -50,7 +50,7 @@ export const endWalk = system((world) => {
   const { along } = world.get(Walk)!;
   const { child, color, lines, isFading } = world.get(Painting)!;
   if (!isFading) {
-    if (child > 0.97 && along > world.get(Place)!.length - REST - 0.6)
+    if (child > 0.97 && along > world.get(Land)!.length - REST - 0.6)
       world.set(Painting, { isFading: true });
     return;
   }
@@ -63,14 +63,12 @@ export const endWalk = system((world) => {
 export const clearGround = system((world) => {
   const feet = world.queryFirst(IsPlayer)!.get(Transform)!.position[1];
   const heads = world.query(R(Head));
-  world
-    .query(Shot, BoomState, Following(Head), R(Global(Place)))
-    .each((shot, state, target, place) => {
-      const [x, y, z] = shot.position;
-      const lifted = Math.max(y, place.floorHeight(x, z, feet + OVERHEAD) + CLEARANCE);
-      const head = heads.get(target).position;
-      const away = Math.hypot(head.$0 - x, head.$2 - z);
-      state.tip = Math.atan2(head.$1 - y, away) - Math.atan2(head.$1 - lifted, away);
-      shot.position[1] = lifted;
-    });
+  world.query(Shot, BoomState, Following(Head), R(Global(Land))).each((shot, state, target, land) => {
+    const [x, y, z] = shot.position;
+    const lifted = Math.max(y, land.floorHeight(x, z, feet + OVERHEAD) + CLEARANCE);
+    const head = heads.get(target).position;
+    const away = Math.hypot(head.$0 - x, head.$2 - z);
+    state.tip = Math.atan2(head.$1 - y, away) - Math.atan2(head.$1 - lifted, away);
+    shot.position[1] = lifted;
+  });
 });

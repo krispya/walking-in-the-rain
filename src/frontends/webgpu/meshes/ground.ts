@@ -1,4 +1,4 @@
-import type { PlaceMap } from '../../../place/load.ts';
+import type { LandMap } from '../../../land/load.ts';
 import type { Mesh } from './builder.ts';
 
 /** How far the ground goes on past the edge of the survey, and how many steps it takes to. */
@@ -56,7 +56,7 @@ export function indexGround(block: number) {
 }
 
 /** Rings of ground round the outside, so that the world does not end at a cliff. */
-export function buildBeyond({ area, heights }: PlaceMap): Mesh {
+export function buildBeyond({ area, heights }: LandMap): Mesh {
   const { columns, rows, west, north } = area;
   const rim: [i: number, j: number][] = [];
   const step = 10;

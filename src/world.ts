@@ -6,11 +6,11 @@ import { Viewport } from './camera/traits.ts';
 import { floraActions } from './flora/actions.ts';
 import { Trodden } from './footprints/traits.ts';
 import { Activity, LookInput, MoveInput } from './input/traits.ts';
+import { landActions, settle } from './land/actions.ts';
+import type { LandMap, WholeLand } from './land/load.ts';
 import { Painting } from './painting/traits.ts';
 import { physicsActions } from './physics/actions.ts';
 import type { PhysicsContext } from './physics/context.ts';
-import { placeActions, settle } from './place/actions.ts';
-import type { PlaceMap, WholePlace } from './place/load.ts';
 import { playerActions } from './player/actions.ts';
 import { CHILD_SCALE } from './player/config.ts';
 import { finish, type Spells } from './stream/breather.ts';
@@ -21,7 +21,7 @@ import { Walk } from './walk/traits.ts';
 import { Sunshine } from './weather/traits.ts';
 
 /** Where the path begins, a child standing on it in the rain, and a sheet of white paper. */
-export function openWorld(physics: PhysicsContext, place: PlaceMap) {
+export function openWorld(physics: PhysicsContext, land: LandMap) {
   const world = createKootaWorld();
   world.add(
     Time,
@@ -36,12 +36,12 @@ export function openWorld(physics: PhysicsContext, place: PlaceMap) {
     Walk({ along: START })
   );
   physicsActions(world).connect(physics);
-  placeActions(world).open(place);
-  floraActions(world).plant(place);
+  landActions(world).open(land);
+  floraActions(world).plant(land);
 
-  const [x, z] = place.pointAt(START);
+  const [x, z] = land.pointAt(START);
   const actions = playerActions(world);
-  const player = actions.spawn([x, place.floorHeight(x, z), z], place.yawAt(START));
+  const player = actions.spawn([x, land.floorHeight(x, z), z], land.yawAt(START));
   actions.resize(CHILD_SCALE);
   player.add(Pose);
   const camera = cameraActions(world);
@@ -50,14 +50,14 @@ export function openWorld(physics: PhysicsContext, place: PlaceMap) {
 }
 
 /** The rest of the path by the creek, and the street and its cars, with a frame to draw at every yield. */
-export function* fillWorld(world: World, place: WholePlace): Spells<void> {
-  yield* settle(world, place, floraActions(world).listTrunks());
-  trafficActions(world).open(place);
+export function* fillWorld(world: World, land: WholeLand): Spells<void> {
+  yield* settle(world, land, floraActions(world).listTrunks());
+  trafficActions(world).open(land);
 }
 
 /** The whole of it at once. */
-export function createWorld(physics: PhysicsContext, place: WholePlace) {
-  const world = openWorld(physics, place);
-  finish(fillWorld(world, place));
+export function createWorld(physics: PhysicsContext, land: WholeLand) {
+  const world = openWorld(physics, land);
+  finish(fillWorld(world, land));
   return world;
 }

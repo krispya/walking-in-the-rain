@@ -2,7 +2,7 @@ import type { Vec3 } from 'math';
 import { mulberry32 } from 'math/random';
 import type { LimbColumns } from '../../flora/limbs.ts';
 import { joinRecords, type Block, type Planting, type Trees } from '../../flora/load.ts';
-import { unpack, type PlaceMap, type WholePlace } from '../../place/load.ts';
+import { unpack, type LandMap, type WholeLand } from '../../land/load.ts';
 import { workInSpells, type Breathe } from '../../stream/breather.ts';
 import type { Column } from '../../stream/columns.ts';
 import { gatherMasses, LEAF_WORDS, LEAST_MASS_DABS, MASS_DABS } from './crowns.ts';
@@ -102,7 +102,7 @@ export function createUploads(device: GPUDevice) {
 }
 
 /** Notes the room a block takes up, from the least and the most of each number in its records. */
-function createMeasure(area: PlaceMap['area'], room: number) {
+function createMeasure(area: LandMap['area'], room: number) {
   const least: Vec3 = [Infinity, Infinity, Infinity];
   const most: Vec3 = [0, 0, 0];
   return {
@@ -127,7 +127,7 @@ type Uploads = ReturnType<typeof createUploads>;
 /** Lays out the clumps of leaves as LEAF_LAYOUT has them. In step with scripts/pack.ts. */
 async function growLeaves(
   { open }: Uploads,
-  { area, groundHeight }: PlaceMap,
+  { area, groundHeight }: LandMap,
   { columns, blocks }: Trees['leaves'],
   wood: Wood,
   breathe: Breathe
@@ -199,7 +199,7 @@ async function growLeaves(
 /** Lays out the wood as LIMB_LAYOUT has it. In step with scripts/pack.ts. */
 async function growLimbs(
   { open }: Uploads,
-  { area }: PlaceMap,
+  { area }: LandMap,
   [ax, ay, az, bx, by, bz, foot, tip, kind]: LimbColumns,
   blocks: readonly Block[],
   breathe: Breathe
@@ -248,17 +248,17 @@ export const measureTwigs = ({ sparse, shadeSize }: Quality) =>
 export type Ground = ReturnType<typeof createGround>;
 
 /** Puts on the GPU how the ground is made up. Its heights are in a map. */
-export function createGround({ upload }: Uploads, place: PlaceMap) {
-  const levels = indexGround(place.area.block);
+export function createGround({ upload }: Uploads, land: LandMap) {
+  const levels = indexGround(land.area.block);
   return {
-    blocks: measureGround(place),
+    blocks: measureGround(land),
     indices: upload('Ground', levels.indices, GPUBufferUsage.INDEX),
     levels: levels.ranges,
   };
 }
 
 /** How much room each block of the ground takes up. */
-export function measureGround({ area, heights }: PlaceMap) {
+export function measureGround({ area, heights }: LandMap) {
   const across = Math.ceil(area.columns / area.block);
   const down = Math.ceil(area.rows / area.block);
   return Array.from({ length: across * down }, (_, block): Range => {
@@ -276,7 +276,7 @@ export function measureGround({ area, heights }: PlaceMap) {
 /** Puts everything that stands still on the GPU. */
 export async function createScenery(
   uploads: Uploads,
-  place: WholePlace,
+  land: WholeLand,
   flora: Planting,
   ground: Ground,
   quality: Quality,
@@ -285,7 +285,7 @@ export async function createScenery(
 ) {
   const { upload, uploadMesh } = uploads;
   const { VERTEX, INDEX, COPY_DST } = GPUBufferUsage;
-  const { area } = place;
+  const { area } = land;
   const limb = indexLimbs();
   const laid = new Int16Array(countTiles(quality.lawns, quality.tile) * 2);
   const structures = sortByBlock(mesh, area);
@@ -296,9 +296,9 @@ export async function createScenery(
   const bubbles = bubblesPerRaft(quality.samples);
   const shore = indexShore();
   return {
-    place,
+    land,
     ground,
-    beyond: uploadMesh('Beyond', buildBeyond(place)),
+    beyond: uploadMesh('Beyond', buildBeyond(land)),
     moss: {
       blocks: moss.blocks,
       indices: upload('Moss', moss.indices, INDEX),
@@ -357,8 +357,8 @@ export async function createScenery(
       const wood = gatherWood(limbs.columns as LimbColumns);
       await breathe();
       const trees = {
-        ...(await growLeaves(uploads, place, leaves, wood, breathe)),
-        ...(await growLimbs(uploads, place, limbs.columns as LimbColumns, limbs.blocks, breathe)),
+        ...(await growLeaves(uploads, land, leaves, wood, breathe)),
+        ...(await growLimbs(uploads, land, limbs.columns as LimbColumns, limbs.blocks, breathe)),
       };
       for (const old of [this.trees?.leafBuffer, this.trees?.massBuffer, this.trees?.limbBuffer])
         old?.destroy();
@@ -578,7 +578,7 @@ export type Mown = { lawn: number; first: number; count: number; tufts: number }
 /** Finds the tiles of each lawn that are in sight, for the GPU. */
 export function layGrass(
   queue: GPUQueue,
-  { place, lawns, tile, mostBlades, levels, laid: tiles, tiles: buffer }: Scenery,
+  { land, lawns, tile, mostBlades, levels, laid: tiles, tiles: buffer }: Scenery,
   sight: Sight,
   eye: ArrayLike<number>
 ) {
@@ -597,7 +597,7 @@ export function layGrass(
         if (away > reach) continue;
         if (Math.hypot(dx + half, dz + half) < inner) continue;
         // Room for a slope, and for the grass on it to stand up and lean over
-        const y = place.groundHeight(x, z);
+        const y = land.groundHeight(x, z);
         const [rise, room] = [half * 1.2 + 1, half + Math.max(0.6, cell * 1.1)];
         if (!sight([x - room, y - rise, z - room, x + room, y + rise, z + room])) continue;
         levels[bladeLevel(away, thins)]!.push(i, j);

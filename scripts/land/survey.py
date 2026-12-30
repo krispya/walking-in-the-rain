@@ -21,7 +21,7 @@ from urllib.request import Request, urlopen
 import laspy
 import numpy as np
 
-CACHE = Path(__file__).resolve().parents[2] / "node_modules/.cache/place"
+CACHE = Path(__file__).resolve().parents[2] / "node_modules/.cache/land"
 LIDAR = "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_AlamedaCo_3_2021/"
 PHOTOS = "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage?"
 # May 29, 2016: what grass there was had gone to straw, and the bare ground shows best between it
@@ -59,7 +59,7 @@ def lat_at(y):
 
 
 def get(url):
-    request = Request(url, headers={"User-Agent": "place-survey/1.0"})
+    request = Request(url, headers={"User-Agent": "land-survey/1.0"})
     for attempt in range(4):
         try:
             return urlopen(request, timeout=90).read()

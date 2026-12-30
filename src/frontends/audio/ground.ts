@@ -1,4 +1,4 @@
-import type { Chart, PlaceMap } from '../../place/load.ts';
+import type { Chart, LandMap } from '../../land/load.ts';
 import type { Surface } from './samples.ts';
 
 export type Ground = ReturnType<typeof createGround>;
@@ -42,9 +42,9 @@ export const gustAt = (x: number, z: number, time: number) =>
   noise(x * 0.055 - time * 0.55, z * 0.055 - time * 0.2);
 
 /** What is underfoot and overhead, read off the charts that the ground is drawn with. */
-export function createGround(place: PlaceMap) {
-  const { west, north, columns, rows } = place.area;
-  const bridges = place.decks.filter(({ kind }) => kind === 'foot');
+export function createGround(land: LandMap) {
+  const { west, north, columns, rows } = land.area;
+  const bridges = land.decks.filter(({ kind }) => kind === 'foot');
 
   function read({ width, height, channels, data }: Chart, channel: number, x: number, z: number) {
     const u = Math.min(width - 1.001, Math.max(0, ((x - west) / (columns - 1)) * width - 0.5));
@@ -58,7 +58,7 @@ export function createGround(place: PlaceMap) {
 
   /** Metres in from the edge of the trail, the road and the sidewalk. */
   const insideOf = (x: number, z: number): [trail: number, road: number, walk: number] => {
-    const { cover } = place;
+    const { cover } = land;
     // The walk begins on a trail, and nobody is far along it before the rest is known
     if (!cover) return [1, -1, -1];
     const [trail, road, walk] = [0, 1, 2].map((channel) => (read(cover, channel, x, z) - 0.5) * 8);
@@ -100,7 +100,7 @@ export function createGround(place: PlaceMap) {
     },
     /** How much there is of leaves overhead, from 0 to 1, taken over a few metres. */
     canopyAt(x: number, z: number) {
-      const { damp } = place;
+      const { damp } = land;
       if (!damp) return 0;
       let sum = 0;
       for (const [dx, dz] of [

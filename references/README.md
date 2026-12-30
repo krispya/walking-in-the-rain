@@ -14,7 +14,7 @@ What the walk was modeled from. Everything here is in the public domain, but for
 
 ## The hills
 
-Their shapes are from the elevation of the ground for 75 km round, by the [USGS 3D Elevation Program](https://www.usgs.gov/3d-elevation-program), and the oaks on them from the National Agriculture Imagery Program. `scripts/place/hills.py` fetches both. How they look is from these photographs, each made smaller:
+Their shapes are from the elevation of the ground for 75 km round, by the [USGS 3D Elevation Program](https://www.usgs.gov/3d-elevation-program), and the oaks on them from the National Agriculture Imagery Program. `scripts/land/hills.py` fetches both. How they look is from these photographs, each made smaller:
 
 | Picture                                                       | By                                                                                                                                                     | Used for                                                    |
 | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------- |
@@ -25,7 +25,7 @@ Their shapes are from the elevation of the ground for 75 km round, by the [USGS 
 
 ## Lidar
 
-Drawn from the survey of Alameda County of 2021 by the [USGS 3D Elevation Program](https://www.usgs.gov/3d-elevation-program), which `scripts/place/survey.py` fetches.
+Drawn from the survey of Alameda County of 2021 by the [USGS 3D Elevation Program](https://www.usgs.gov/3d-elevation-program), which `scripts/land/survey.py` fetches.
 
 - [The ground and the trees](lidar/ground-and-trees.jpg)
 - [The roof of the church](lidar/church-roof.jpg)

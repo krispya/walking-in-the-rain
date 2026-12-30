@@ -5,7 +5,7 @@ import { Pose } from '../../body/traits.ts';
 import { IsActive, View } from '../../camera/traits.ts';
 import { Painting } from '../../painting/traits.ts';
 import { Flora } from '../../flora/traits.ts';
-import { Place } from '../../place/traits.ts';
+import { Land } from '../../land/traits.ts';
 import { Gait, IsPlayer } from '../../player/traits.ts';
 import { Transform } from '../../spatial/traits.ts';
 import { Time } from '../../time/traits.ts';
@@ -56,7 +56,7 @@ export const updateListener = system((world) => {
   ease(rig.master.gain, rig.isMuted ? 0 : VOLUME, now, rig.isMuted ? 0.08 : 0.5);
 });
 
-/** Rains as hard, and on as much of the place, as there is of the picture. */
+/** Rains as hard, and on as much of the land, as there is of the picture. */
 export const updateRain = system((world) => {
   const heard = listen(world);
   if (!heard) return;
@@ -85,10 +85,10 @@ export const updateScape = system((world) => {
   const heard = listen(world);
   if (!heard) return;
   const { rig, x, z } = heard;
-  const place = world.get(Place)!;
+  const land = world.get(Land)!;
   const { color } = world.get(Painting)!;
   const gust = gustAt(x, z, world.get(Time)!.elapsed);
-  hearCreek(rig, place, x, z, color);
+  hearCreek(rig, land, x, z, color);
   hearWind(rig, world.get(Flora)!, { x, z, gust, canopy: rig.ground?.canopyAt(x, z) ?? 0, color });
   hearCalls(rig, color);
   const passing: Passing[] = [];

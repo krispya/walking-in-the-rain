@@ -1,4 +1,4 @@
-import { layDamp, raiseHills, type PlaceMap, type ReadAsset, type Survey } from '../place/load.ts';
+import { layDamp, raiseHills, type LandMap, type ReadAsset, type Survey } from '../land/load.ts';
 import { holdBreath, type Breathe } from '../stream/breather.ts';
 import { readColumns, type Column } from '../stream/columns.ts';
 import { endLimbs } from './limbs.ts';
@@ -7,7 +7,7 @@ import { findNearby } from './nearby.ts';
 /** A range of records in one block of ground: which block, the first record and how many. */
 export type Block = [block: number, first: number, count: number];
 
-/** What place.json says of all that grows there. */
+/** What land.json says of all that grows there. */
 export type Planting = {
   /** Where each palm stands, how high its crown reaches, how far out, and how far down from the top. */
   palms: [x: number, y: number, z: number, height: number, reach: number, depth: number][];
@@ -32,23 +32,19 @@ export function readPlanting(survey: Survey): Planting {
  * that the walk begins among, and then the rest of the trees with the hills behind them. Those are only
  * asked for when the first are here, not to share the line with them.
  */
-export function loadGrowth(
-  read: ReadAsset,
-  placed: PlaceMap | Promise<PlaceMap>,
-  breathe = holdBreath
-) {
-  const ask = (...names: string[]) => Promise.all([placed, ...names.map(read)]);
+export function loadGrowth(read: ReadAsset, laid: LandMap | Promise<LandMap>, breathe = holdBreath) {
+  const ask = (...names: string[]) => Promise.all([laid, ...names.map(read)]);
   const first = ask('leaves-near.bin', 'limbs-near.bin', 'damp.bin');
   const others = first.then(() => ask('leaves-far.bin', 'limbs-far.bin', 'hills.bin'));
   const loadNear = async () => {
-    const [place, leaves, limbs, file] = await first;
-    const damp = await layDamp(place, file!, breathe);
-    return { trees: await readTrees(place, 'near', leaves!, limbs!, breathe), damp };
+    const [land, leaves, limbs, file] = await first;
+    const damp = await layDamp(land, file!, breathe);
+    return { trees: await readTrees(land, 'near', leaves!, limbs!, breathe), damp };
   };
   const loadFar = async () => {
-    const [place, leaves, limbs, file] = await others;
-    const hills = raiseHills(place, file!);
-    return { trees: await readTrees(place, 'far', leaves!, limbs!, breathe), hills };
+    const [land, leaves, limbs, file] = await others;
+    const hills = raiseHills(land, file!);
+    return { trees: await readTrees(land, 'far', leaves!, limbs!, breathe), hills };
   };
   return { near: loadNear(), far: loadFar() };
 }
@@ -57,14 +53,14 @@ export function loadGrowth(
 export type Trees = Awaited<ReturnType<typeof readTrees>>;
 
 async function readTrees(
-  place: PlaceMap,
+  land: LandMap,
   part: 'near' | 'far',
   leavesFile: ArrayBuffer,
   limbsFile: ArrayBuffer,
   breathe: Breathe
 ) {
-  const { leaves, limbs } = readPlanting(place);
-  const nearby = findNearby(place);
+  const { leaves, limbs } = readPlanting(land);
+  const nearby = findNearby(land);
   const isIn = (isNear: (block: Block) => boolean) => (block: Block) =>
     isNear(block) === (part === 'near');
   const read = async (file: ArrayBuffer) => {

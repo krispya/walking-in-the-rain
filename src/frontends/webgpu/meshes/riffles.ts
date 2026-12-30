@@ -1,6 +1,6 @@
 import { mulberry32 } from 'math/random';
-import type { Section } from '../../../place/creek.ts';
-import type { PlaceMap } from '../../../place/load.ts';
+import type { Section } from '../../../land/creek.ts';
+import type { LandMap } from '../../../land/load.ts';
 import { gravelBar } from './backwaters.ts';
 
 export type { Section };
@@ -38,7 +38,7 @@ export type Stone = {
 };
 
 /** The shape of each formation comes from the survey. Vary the packing within it. */
-export function stoneBeds(line: Section[], groundHeight: PlaceMap['groundHeight'], drop = 0) {
+export function stoneBeds(line: Section[], groundHeight: LandMap['groundHeight'], drop = 0) {
   const state = mulberry32.create(736);
   const roll = () => mulberry32.sample(state);
   const stones: Stone[] = [];

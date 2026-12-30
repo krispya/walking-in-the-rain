@@ -24,8 +24,8 @@ const HANDHELD = '(pointer: coarse) and (hover: none)';
 /** Has the page ask for what the first picture is made of, before there is any script to ask for it. */
 function askEarly(marks: Record<string, string>): Plugin {
   const files = [
-    { path: 'place/place.json', priority: 'high' },
-    { path: 'place/opening.bin', priority: 'low' },
+    { path: 'land/land.json', priority: 'high' },
+    { path: 'land/opening.bin', priority: 'low' },
     { path: 'child/child-light.bin', priority: 'low', media: HANDHELD },
     { path: 'child/child.bin', priority: 'low', media: `not all and ${HANDHELD}` },
   ] as const;

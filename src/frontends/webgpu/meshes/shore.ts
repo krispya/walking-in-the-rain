@@ -1,5 +1,5 @@
 import { mulberry32 } from 'math/random';
-import type { Chart, PlaceMap } from '../../../place/load.ts';
+import type { Chart, LandMap } from '../../../land/load.ts';
 import { gravelBar } from './backwaters.ts';
 import { gatherMats, type Patch } from './mats.ts';
 import { creekInstances } from './reaches.ts';
@@ -7,7 +7,7 @@ import type { Section } from './riffles.ts';
 
 /** Give the ground the level of the nearest cross-section of water. The fourth
  * channel of damp is spare. Eight metres spans the whole fall of the survey. */
-export function markWaterline({ area, creek }: PlaceMap, damp: Chart) {
+export function markWaterline({ area, creek }: LandMap, damp: Chart) {
   const { width, height, data } = damp;
   const nearest = new Float32Array(width * height).fill(Infinity);
   for (const [x, y, z, half] of creek) {
@@ -42,7 +42,7 @@ export function indexShore() {
  * quiet water just below them. A positive height sits on land, a negative one floats. */
 export function* seedShore(
   line: Section[],
-  ground: PlaceMap['groundHeight'],
+  ground: LandMap['groundHeight'],
   current: Chart,
   pockets: Chart,
   scale: number

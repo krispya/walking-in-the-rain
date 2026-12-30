@@ -1,7 +1,7 @@
 import { vec3, type Vec3 } from 'math';
 import { mulberry32 } from 'math/random';
 import type { Planting } from '../../../flora/load.ts';
-import type { PlaceMap, WholePlace } from '../../../place/load.ts';
+import type { LandMap, WholeLand } from '../../../land/load.ts';
 import type { Spells } from '../../../stream/breather.ts';
 import { VERTEX_FLOATS } from '../gpu.ts';
 import type { Range } from '../scenery.ts';
@@ -47,24 +47,24 @@ const TRUSS = 1.18;
 export type Structures = ReturnType<typeof buildStructures> extends Spells<infer T> ? T : never;
 
 /** The fixed geometry along the walk, including the creek and the currents around its stones. */
-export function* buildStructures(place: WholePlace, { palms, agaves }: Planting) {
+export function* buildStructures(land: WholeLand, { palms, agaves }: Planting) {
   const builder = createBuilder();
   const state = mulberry32.create(41);
   const roll = () => mulberry32.sample(state);
-  yield* addHouses(builder, place);
-  addFences(builder, place, roll);
+  yield* addHouses(builder, land);
+  addFences(builder, land, roll);
   yield;
-  addDecks(builder, place, roll);
+  addDecks(builder, land, roll);
   yield;
-  const creek = yield* addCreek(builder, place);
+  const creek = yield* addCreek(builder, land);
   yield;
-  addPaint(builder, place);
+  addPaint(builder, land);
   yield;
-  addCurbs(builder, place);
-  addLamps(builder, place);
-  addLanterns(builder, place);
-  addHydrants(builder, place);
-  for (const [i, [x, y, z, radius, height]] of place.tanks.entries()) {
+  addCurbs(builder, land);
+  addLamps(builder, land);
+  addLanterns(builder, land);
+  addHydrants(builder, land);
+  for (const [i, [x, y, z, radius, height]] of land.tanks.entries()) {
     builder.kind('tank', 0, i);
     builder.lathe(
       [x, y - 0.6, z],
@@ -87,9 +87,9 @@ export function* buildStructures(place: WholePlace, { palms, agaves }: Planting)
   }
   for (const [x, y, z, height, reach] of palms) {
     const girth = 0.36 + 0.09 * roll();
-    addPalm(builder, place, [x, y, z], height - headDrop(reach) - 0.2, girth, roll());
+    addPalm(builder, land, [x, y, z], height - headDrop(reach) - 0.2, girth, roll());
   }
-  addYards(builder, place, agaves, roll);
+  addYards(builder, land, agaves, roll);
   yield;
   return { ...builder.build(), creek };
 }
@@ -120,7 +120,7 @@ function hashPair(a: number, b: number) {
  */
 function addPalm(
   builder: Builder,
-  { route }: PlaceMap,
+  { route }: LandMap,
   [x, y, z]: Vec3,
   head: number,
   girth: number,
@@ -205,7 +205,7 @@ function addPalm(
 }
 
 /** Puts the triangles that stand on each block of ground together, so that each can be left out. */
-export function sortByBlock({ vertices, indices }: Mesh, area: PlaceMap['area']) {
+export function sortByBlock({ vertices, indices }: Mesh, area: LandMap['area']) {
   const across = Math.ceil(area.columns / area.block);
   const triangles = new Map<number, number[]>();
   for (let i = 0; i < indices.length; i += 3) {
@@ -244,18 +244,18 @@ const PORCH_SIGHT = 36;
 /** What the shade of a roof shows on: walls, doors, floors, and the posts and rails between them. */
 const SHADED: ReadonlySet<Kind> = new Set(['stucco', 'trim', 'timber', 'stain', 'concrete', 'brick']);
 
-function* addHouses(builder: Builder, place: WholePlace): Spells<void> {
-  const shelter = yield* createShelter(place);
+function* addHouses(builder: Builder, land: WholeLand): Spells<void> {
+  const shelter = yield* createShelter(land);
   // Told by the square, for there are thousands of corners and the whole walk to look through for each
   const near = new Map<string, boolean>();
   const isInSight = (x: number, z: number) => {
     const [i, j] = [Math.round(x / 4), Math.round(z / 4)];
     const key = `${i} ${j}`;
-    const isNear = near.get(key) ?? place.nearest(i * 4, j * 4).across < PORCH_SIGHT;
+    const isNear = near.get(key) ?? land.nearest(i * 4, j * 4).across < PORCH_SIGHT;
     near.set(key, isNear);
     return isNear;
   };
-  for (const { kind, tint, corners } of place.houses) {
+  for (const { kind, tint, corners } of land.houses) {
     yield;
     const [what, share] = HOUSE_KINDS[kind]!;
     builder.kind(what, share, tint / 256);
@@ -323,7 +323,7 @@ function addRails(builder: Builder, line: Vec3[]) {
  * Boards side by side on posts, a little uneven, as they are after some winters. Each yard has put up
  * its own, so they are not all as old or as high.
  */
-function addFences(builder: Builder, { fences }: PlaceMap, roll: () => number) {
+function addFences(builder: Builder, { fences }: LandMap, roll: () => number) {
   let board = 0;
   let left = 0;
   let age = 0;
@@ -378,7 +378,7 @@ function addFences(builder: Builder, { fences }: PlaceMap, roll: () => number) {
   }
 }
 
-function addDecks(builder: Builder, { decks }: PlaceMap, roll: () => number) {
+function addDecks(builder: Builder, { decks }: LandMap, roll: () => number) {
   for (const { kind, points, width, walks } of decks) {
     for (let i = 0; i < points.length - 1; i++) {
       const [a, b] = [points[i]!, points[i + 1]!];
@@ -506,7 +506,7 @@ const measure = (points: readonly Flat[]) =>
   }, 0);
 
 /** Lines and arrows, where they are on the real streets and in the church lot. */
-function addPaint(builder: Builder, { paint, arrows, floorHeight }: PlaceMap) {
+function addPaint(builder: Builder, { paint, arrows, floorHeight }: LandMap) {
   const corner = (x: number, z: number) =>
     builder.vertex([x, floorHeight(x, z) + THICK, z], [0, 1, 0]);
   for (const { color, width, dash, points } of paint) {
@@ -542,7 +542,7 @@ function addPaint(builder: Builder, { paint, arrows, floorHeight }: PlaceMap) {
 const CURB = { width: 0.18, height: 0.1, rise: 0.012 } as const;
 
 /** A step up from the asphalt to whatever is beside it. */
-function addCurbs(builder: Builder, { curbs, groundHeight }: PlaceMap) {
+function addCurbs(builder: Builder, { curbs, groundHeight }: LandMap) {
   for (const { isRed, points } of curbs) {
     builder.kind('concrete', isRed ? 0.9 : 0);
     let last: { x: number; z: number; out: Flat; top: number; foot: number } | undefined;
@@ -584,7 +584,7 @@ function addCurbs(builder: Builder, { curbs, groundHeight }: PlaceMap) {
 }
 
 /** Slim poles, each with a flat head on top, or at the end of an arm over the street. */
-function addLamps(builder: Builder, { lamps, groundHeight }: PlaceMap) {
+function addLamps(builder: Builder, { lamps, groundHeight }: LandMap) {
   for (const [x, z, height, arm] of lamps) {
     const y = groundHeight(x, z);
     builder.kind('steel', 0.9);
@@ -612,7 +612,7 @@ function addLamps(builder: Builder, { lamps, groundHeight }: PlaceMap) {
 }
 
 /** Black iron posts that swell toward the foot, each with a globe of milk glass under a cap. */
-function addLanterns(builder: Builder, { lanterns, groundHeight }: PlaceMap) {
+function addLanterns(builder: Builder, { lanterns, groundHeight }: LandMap) {
   for (const [x, z, height] of lanterns) {
     const at: Vec3 = [x, groundHeight(x, z) - 0.1, z];
     const post = height - 0.62;
@@ -658,7 +658,7 @@ function addLanterns(builder: Builder, { lanterns, groundHeight }: PlaceMap) {
 }
 
 /** The hydrant that was modeled, wherever there is one. In step with CASTIRON in land.wgsl. */
-function addHydrants(builder: Builder, { hydrants, hydrant, groundHeight }: WholePlace) {
+function addHydrants(builder: Builder, { hydrants, hydrant, groundHeight }: WholeLand) {
   const { positions, normals, open, stuff, indices } = hydrant;
   for (const [x, z] of hydrants) {
     const y = groundHeight(x, z);
@@ -677,7 +677,7 @@ const GOLDEN = 2.4;
 /** Agaves and yuccas, whose stiff leaves stand all round like a star. */
 function addYards(
   builder: Builder,
-  { groundHeight }: PlaceMap,
+  { groundHeight }: LandMap,
   agaves: Planting['agaves'],
   roll: () => number
 ) {

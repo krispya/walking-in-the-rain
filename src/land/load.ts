@@ -4,7 +4,7 @@ import { countColumns, readColumns, type Column } from '../stream/columns.ts';
 import { creekProfile, lowerCreek } from './creek.ts';
 
 /**
- * What scripts/build.py wrote to place.json. x is to the east, y up and z to the south. What it says of the
+ * What scripts/build.py wrote to land.json. x is to the east, y up and z to the south. What it says of the
  * plants is in there too, and src/flora reads it.
  */
 export type Survey = {
@@ -44,13 +44,13 @@ export type Survey = {
   tanks: [x: number, y: number, z: number, radius: number, height: number][];
 };
 
-/** Reads a file of public/assets/place by its name. */
+/** Reads a file of public/assets/land by its name. */
 export type ReadAsset = (name: string) => Promise<ArrayBuffer>;
 
 /** The kinds of triangle that nobody can walk through: walls of plaster, of boards and of brick, and hedges. */
 export const WALLS: ReadonlySet<number> = new Set([1, 4, 11, 13]);
 
-/** A picture of the place from above, with so many bytes to a point of it. */
+/** A picture of the land from above, with so many bytes to a point of it. */
 export type Chart = {
   width: number;
   height: number;
@@ -58,7 +58,7 @@ export type Chart = {
   data: Uint8Array<ArrayBuffer>;
 };
 
-/** The picture of the hills round the valley that scripts/place/hills.py takes, and the steps its skyline is in. */
+/** The picture of the hills round the valley that scripts/land/hills.py takes, and the steps its skyline is in. */
 export const HILLS = { columns: 4096, rows: 64, steep: 50000 };
 
 /** The hills all the way round, clockwise from 30 degrees east of north. */
@@ -70,9 +70,9 @@ export type Hills = {
 };
 
 /** The ground, the way over it, and where things stand. */
-export type PlaceMap = ReturnType<typeof layMap>;
+export type LandMap = ReturnType<typeof layMap>;
 /** The same with all there is on the ground. */
-export type WholePlace = Awaited<ReturnType<typeof loadWhole>>;
+export type WholeLand = Awaited<ReturnType<typeof loadWhole>>;
 
 /** Turns whole numbers from the files back into metres. In step with packed() in grid.py. */
 export function unpack(area: Survey['area'], x: number, y: number, z: number): Vec3 {
@@ -162,7 +162,7 @@ function readHills(file: ArrayBuffer): Hills {
 }
 
 export async function loadSurvey(read: ReadAsset) {
-  return JSON.parse(new TextDecoder().decode(await read('place.json'))) as Survey;
+  return JSON.parse(new TextDecoder().decode(await read('land.json'))) as Survey;
 }
 
 /**
@@ -303,7 +303,7 @@ function layMap(survey: Survey, heights: Float32Array<ArrayBuffer>) {
     heights,
     /**
      * How far inside the edge of the trail, the asphalt, the concrete and the creek bed it is. Not there
-     * until the place is whole.
+     * until the land is whole.
      */
     cover: undefined as Chart | undefined,
     /** How green the ground is, how deep in the shade of trees and how thick with grass. Not there until layDamp is done. */
@@ -325,15 +325,15 @@ export async function loadOpening(read: ReadAsset, surveyed = loadSurvey(read)) 
 }
 
 /**
- * Loads the ground in full and all that is built on it, and makes the place that is there already whole.
+ * Loads the ground in full and all that is built on it, and makes the land that is there already whole.
  * The trees and the colors of the ground come later.
  */
 export async function loadWhole(
   read: ReadAsset,
-  opened: PlaceMap | Promise<PlaceMap>,
+  opened: LandMap | Promise<LandMap>,
   breathe = holdBreath
 ) {
-  const [place, ...files] = await Promise.all([
+  const [land, ...files] = await Promise.all([
     opened,
     ...['ground.bin', 'cover.bin', 'houses.bin', 'hydrant.bin'].map(read),
   ]);
@@ -343,7 +343,7 @@ export async function loadWhole(
     ArrayBuffer,
     ArrayBuffer,
   ];
-  const { area, heights, groundHeight, floorHeight } = place;
+  const { area, heights, groundHeight, floorHeight } = land;
   const cover = await readChart(coverFile, (area.columns - 1) * 2, 255, breathe);
   const houses = readHouses(housesFile, area);
   const hydrant = readModel(hydrantFile);
@@ -352,28 +352,28 @@ export async function loadWhole(
   await breathe();
   // All at once from here, for somebody may be standing on it
   for (const [i, step] of packed!.entries()) heights[i] = toHeight(step);
-  const channel = creekProfile(place.creek, groundHeight);
-  const creek = lowerCreek(place, heights, groundHeight, floorHeight);
-  return Object.assign(place, { channel, creek, cover, houses, hydrant });
+  const channel = creekProfile(land.creek, groundHeight);
+  const creek = lowerCreek(land, heights, groundHeight, floorHeight);
+  return Object.assign(land, { channel, creek, cover, houses, hydrant });
 }
 
 /** Loads the whole of it at once. */
-export const loadPlace = (read: ReadAsset, surveyed?: Promise<Survey>) =>
+export const loadLand = (read: ReadAsset, surveyed?: Promise<Survey>) =>
   loadWhole(read, loadOpening(read, surveyed));
 
 /**
- * Lays how green the ground is, how deep in the shade and how thick with grass on a place that is there already. This
+ * Lays how green the ground is, how deep in the shade and how thick with grass on land that is there already. This
  * and the hills are asked for along with the trees. See src/flora/load.ts.
  */
-export async function layDamp(place: PlaceMap, file: ArrayBuffer, breathe = holdBreath) {
-  const damp = await readChart(file, place.area.columns - 1, 63, breathe);
-  Object.assign(place, { damp });
+export async function layDamp(land: LandMap, file: ArrayBuffer, breathe = holdBreath) {
+  const damp = await readChart(file, land.area.columns - 1, 63, breathe);
+  Object.assign(land, { damp });
   return damp;
 }
 
 /** Stands the hills round it. */
-export function raiseHills(place: PlaceMap, file: ArrayBuffer) {
+export function raiseHills(land: LandMap, file: ArrayBuffer) {
   const hills = readHills(file);
-  Object.assign(place, { hills });
+  Object.assign(land, { hills });
   return hills;
 }

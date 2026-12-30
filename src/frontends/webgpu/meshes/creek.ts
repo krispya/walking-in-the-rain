@@ -1,6 +1,6 @@
 import { mulberry32 } from 'math/random';
-import { CREEK_DROP, creekProfile } from '../../../place/creek.ts';
-import type { Chart, WholePlace } from '../../../place/load.ts';
+import { CREEK_DROP, creekProfile } from '../../../land/creek.ts';
+import type { Chart, WholeLand } from '../../../land/load.ts';
 import { backwaters, followBank, pool } from './backwaters.ts';
 import type { Builder } from './builder.ts';
 import { seedFoam } from './foam.ts';
@@ -20,7 +20,7 @@ export const mossLayers = (samples: number) => (samples === 1 ? 5 : 10);
  */
 export function* addCreek(
   builder: Builder,
-  { creek, channel, groundHeight, floorHeight }: WholePlace
+  { creek, channel, groundHeight, floorHeight }: WholeLand
 ) {
   const shapes = mulberry32.create(931);
   const shape = () => mulberry32.sample(shapes);

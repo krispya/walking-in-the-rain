@@ -5,9 +5,9 @@ import { loadGrowth, readPlanting } from '../../flora/load.ts';
 import { clearance, findNearby } from '../../flora/nearby.ts';
 import { LIFETIME, MOST_FOOTPRINTS } from '../../footprints/config.ts';
 import { Footprint } from '../../footprints/traits.ts';
+import type { LandMap, ReadAsset, Survey, WholeLand } from '../../land/load.ts';
 import { COLOR, walkedAt } from '../../painting/config.ts';
 import { Painting } from '../../painting/traits.ts';
-import type { PlaceMap, ReadAsset, Survey, WholePlace } from '../../place/load.ts';
 import { workInSpells, type Breathe } from '../../stream/breather.ts';
 import { Time } from '../../time/traits.ts';
 import { createBounce, type Bounce } from './bounce.ts';
@@ -67,9 +67,9 @@ const SETTLING = 0.8;
 /** What it is all made from, each on its way or here already. */
 export type Sources = {
   survey: Survey | Promise<Survey>;
-  /** The place as far as it is known at first, and all of it. */
-  place: PlaceMap | Promise<PlaceMap>;
-  whole: WholePlace | Promise<WholePlace>;
+  /** The land as far as it is known at first, and all of it. */
+  land: LandMap | Promise<LandMap>;
+  whole: WholeLand | Promise<WholeLand>;
   child: Promise<ArrayBuffer>;
   /** Reads the files that nobody waits for. */
   read: ReadAsset;
@@ -165,13 +165,13 @@ export async function createRenderer(
   const [gpu, child, laid, { layouts, pool, compiled, pipelines, upscaler }] = await Promise.all([
     opening,
     sources.child.then(readChild),
-    Promise.all([opening, sources.place]).then(([{ device }, place]) => {
+    Promise.all([opening, sources.land]).then(([{ device }, land]) => {
       const uploads = createUploads(device);
       return {
         uploads,
-        maps: createMaps(device, place),
-        soil: createSoil(device, place),
-        ground: createGround(uploads, place),
+        maps: createMaps(device, land),
+        soil: createSoil(device, land),
+        ground: createGround(uploads, land),
       };
     }),
     Promise.all([opening, sources.survey]).then(async ([gpu, survey]) => {
@@ -289,28 +289,28 @@ export async function createRenderer(
     const growing = loadGrowth(sources.read, sources.whole, breathe);
     const toning = growing.near.then(() => loadTone(sources.read));
     const strokes = uploads.uploadMesh('Strokes', layStrokes(child, quality.brush));
-    const place = await sources.whole;
-    const flora = readPlanting(place);
-    ground.blocks = measureGround(place);
-    const structures = await workInSpells(buildStructures(place, flora), breathe);
-    const scenery = await createScenery(uploads, place, flora, ground, quality, structures, breathe);
+    const land = await sources.whole;
+    const flora = readPlanting(land);
+    ground.blocks = measureGround(land);
+    const structures = await workInSpells(buildStructures(land, flora), breathe);
+    const scenery = await createScenery(uploads, land, flora, ground, quality, structures, breathe);
     await breathe();
-    maps.lay(place, structures.creek);
+    maps.lay(land, structures.creek);
     Object.assign(renderer, groupFrames());
     const near = await growing.near;
-    maps.layDamp(place, near.damp);
+    maps.layDamp(land, near.damp);
     await scenery.plant([near.trees], breathe);
     const pipelines = await compiled.all;
     pressSprigs(device, pipelines.press, sprigs);
     renderer.picture = { pipelines, scenery, cars: createCars(uploads), strokes };
 
     // The lines may go as far as there are trees, and then the color has to wait for the rest
-    const { leaves, limbs } = findNearby(place);
+    const { leaves, limbs } = findNearby(land);
     const missing = [
       ...flora.leaves.filter((block) => !leaves(block)),
       ...flora.limbs.filter((block) => !limbs(block)),
     ];
-    renderer.paintable = (x, z) => Math.min(COLOR[0], walkedAt(clearance(place, missing, x, z)));
+    renderer.paintable = (x, z) => Math.min(COLOR[0], walkedAt(clearance(land, missing, x, z)));
     const far = await growing.far;
     maps.layHills(far.hills);
     await scenery.plant([near.trees, far.trees], breathe);

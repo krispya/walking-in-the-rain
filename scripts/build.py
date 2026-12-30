@@ -3,10 +3,10 @@
 Usage, from any folder:
   python3 -m venv .venv && .venv/bin/pip install numpy scipy pillow scikit-image shapely "laspy[lazrs]"
   .venv/bin/python scripts/build.py [map.png]
-Writes public/assets/place and scripts/raw/place. After it run scripts/pack.ts, which packs the second
-into the first, for src/place/load.ts, src/flora/load.ts and src/frontends/webgpu/maps.ts to read.
+Writes public/assets/land and scripts/raw/land. After it run scripts/pack.ts, which packs the second
+into the first, for src/land/load.ts, src/flora/load.ts and src/frontends/webgpu/maps.ts to read.
 
-What is built and laid is in scripts/place, and what grows on that in scripts/flora.
+What is built and laid is in scripts/land, and what grows on that in scripts/flora.
 """
 
 import json
@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from skimage.measure import find_contours
 
 HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE / "place"), str(HERE / "flora")]
+sys.path[:0] = [str(HERE / "land"), str(HERE / "flora")]
 import arroyo  # noqa: E402
 import arroyo_mocho  # noqa: E402
 import cedar_grove  # noqa: E402
@@ -42,10 +42,10 @@ from parts import Parts  # noqa: E402
 from planting import plant  # noqa: E402
 from records import trunks, write_leaves, write_limbs  # noqa: E402
 
-OUT = HERE.parent / "public/assets/place"
+OUT = HERE.parent / "public/assets/land"
 OUT.mkdir(parents=True, exist_ok=True)
 # What scripts/pack.ts packs for the app
-RAW = HERE / "raw/place"
+RAW = HERE / "raw/land"
 RAW.mkdir(parents=True, exist_ok=True)
 rng = np.random.default_rng(7)
 
@@ -625,7 +625,7 @@ halved = lambda image: image.reshape(image.shape[0] // 2, 2, -1, 2).mean((1, 3))
 Image.fromarray(np.round(tone * 255).astype(np.uint8)).save(OUT / "tone.webp", quality=88, method=6)
 
 on_map = lambda line: [(round(float(a), 2), round(-float(b), 2)) for a, b in line]
-(OUT / "place.json").write_text(json.dumps(dict(
+(OUT / "land.json").write_text(json.dumps(dict(
     area=dict(west=WEST, north=-NORTH, columns=len(grid_x), rows=len(grid_y), block=BLOCK),
     route=on_map(route),
     decks=[dict(kind=d["kind"], width=d["width"], walks=d.get("walks"), points=[game(a, b, h) for a, b, h in d["points"]]) for d in decks],

@@ -1,4 +1,4 @@
-import type { Chart, PlaceMap } from '../../../place/load.ts';
+import type { Chart, LandMap } from '../../../land/load.ts';
 import { VERTEX_FLOATS } from '../gpu.ts';
 import type { Range } from '../scenery.ts';
 import { emptyBox, growBox } from '../sight.ts';
@@ -42,7 +42,7 @@ function gather(field: Float32Array, patch: Patch, along: number, scale: number)
 export function* gatherMats(
   patches: Patch[],
   line: Section[],
-  ground: PlaceMap['groundHeight'],
+  ground: LandMap['groundHeight'],
   { width, height, data }: Chart,
   scale: number
 ) {

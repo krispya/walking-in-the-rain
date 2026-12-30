@@ -3,8 +3,8 @@ import { strict as assert } from 'node:assert';
 import { test, type TestContext } from 'node:test';
 import type { World } from 'koota';
 import { MoveInput } from '../src/input/traits.ts';
+import { Land } from '../src/land/traits.ts';
 import { createPhysics } from '../src/physics/context.ts';
-import { Place } from '../src/place/traits.ts';
 import { playerActions } from '../src/player/actions.ts';
 import { IsPlayer } from '../src/player/traits.ts';
 import { runSchedule } from '../src/schedule.ts';
@@ -15,13 +15,13 @@ import { Car, Drive, Traffic } from '../src/traffic/traits.ts';
 import { walkActions } from '../src/walk/actions.ts';
 import { Walk } from '../src/walk/traits.ts';
 import { createWorld } from '../src/world.ts';
-import { readPlace } from './place.ts';
+import { readLand } from './land.ts';
 
 /** Where the walk crosses the street, in metres along the walk. */
 const CROSSING = [630, 651] as const;
 
 async function scene(t: TestContext) {
-  const world = createWorld(await createPhysics(), await readPlace());
+  const world = createWorld(await createPhysics(), await readLand());
   t.after(() => world.destroy());
   let now = 0;
   runSchedule(world, now);
@@ -68,12 +68,12 @@ await test('cars go both ways, each on the right, and never into one another', a
   });
   assert.equal(seen.size, 2);
   const { street } = world.get(Traffic)!;
-  const place = world.get(Place)!;
+  const land = world.get(Land)!;
   for (const car of world.query(Drive, Transform)) {
     const [x, y, z] = car.get(Transform)!.position;
     const { heading } = car.get(Drive)!;
     assert.ok(Math.abs(street.nearest(x, z).across - LANE * heading) < 0.3);
-    assert.ok(Math.abs(y - place.floorHeight(x, z)) < 0.25);
+    assert.ok(Math.abs(y - land.floorHeight(x, z)) < 0.25);
   }
   assert.equal(world.query(Car).length - world.query(Drive).length, PARKED.length);
 });
@@ -111,13 +111,13 @@ await test('cars stop for the child to cross, and then go on', async (t) => {
 
 await test('the child can stand in the road, and cannot walk through a car', async (t) => {
   const { world, run } = await scene(t);
-  const place = world.get(Place)!;
+  const land = world.get(Land)!;
   const { street } = world.get(Traffic)!;
   // In the lane that comes up the street, facing down it
   walkActions(world).goTo(690);
   const [x, z] = street.pointAt(240, -LANE);
   const [ax, az] = street.pointAt(241, -LANE);
-  playerActions(world).teleport([x, place.floorHeight(x, z), z], Math.atan2(x - ax, z - az));
+  playerActions(world).teleport([x, land.floorHeight(x, z), z], Math.atan2(x - ax, z - az));
   world.set(MoveInput, { y: 0.0001 });
   world.query(Drive).destroyAll();
   trafficActions(world).send(-1, street.length - 290);

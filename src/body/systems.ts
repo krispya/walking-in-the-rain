@@ -1,8 +1,8 @@
 import { Global, R, system } from 'koota';
 import { mat4, quat, vec3, type Mat4, type Vec3 } from 'math';
+import { Land } from '../land/traits.ts';
 import { skyWash } from '../painting/config.ts';
 import { Painting } from '../painting/traits.ts';
-import { Place } from '../place/traits.ts';
 import { strideLength } from '../player/config.ts';
 import { Gait, IsPlayer, Stature, Velocity } from '../player/traits.ts';
 import { Transform } from '../spatial/traits.ts';
@@ -81,8 +81,8 @@ function nowAndThen(time: number, every: number, long: number) {
  */
 export const poseBody = system((world) => {
   world
-    .query(Pose, R(Transform, Gait, Velocity, Stature, Global(Time, Place, Painting)), IsPlayer)
-    .each((pose, transform, gait, velocity, stature, time, place, { color, child }) => {
+    .query(Pose, R(Transform, Gait, Velocity, Stature, Global(Time, Land, Painting)), IsPlayer)
+    .each((pose, transform, gait, velocity, stature, time, land, { color, child }) => {
       const { matrices, soles } = pose;
       const next = Math.floor(time.elapsed * POSES);
       const isHeld = next === pose.held;
@@ -173,7 +173,7 @@ export const poseBody = system((world) => {
         const footZ = pz - sin * out * HIP_WIDTH - cos * ahead;
         const sole = soles[side]!;
         sole[0] = footX;
-        sole[1] = place.floorHeight(footX, footZ, py + 0.5);
+        sole[1] = land.floorHeight(footX, footZ, py + 0.5);
         sole[2] = footZ;
 
         // The heel peels up before the foot leaves, and the toe comes up to meet the ground

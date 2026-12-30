@@ -1,5 +1,5 @@
 import type { World } from 'koota';
-import { Place } from '../../place/traits.ts';
+import { Land } from '../../land/traits.ts';
 import { createGround } from './ground.ts';
 import { createAudioRig } from './rig.ts';
 import { createSoundButton, createSwitch } from './switch.ts';
@@ -28,7 +28,7 @@ export function attachSound(world: World, parent: HTMLElement) {
     clearTimeout(dying);
     if (wanted.isOn && !world.has(Audio)) {
       const rig = createAudioRig();
-      rig.ground = createGround(world.get(Place)!);
+      rig.ground = createGround(world.get(Land)!);
       rig.context.addEventListener('statechange', show);
       world.add(Audio(rig));
     }

@@ -11,12 +11,12 @@ import { CREEK_LAYOUT } from '../src/frontends/webgpu/meshes/reaches.ts';
 import { riffles, stoneBeds } from '../src/frontends/webgpu/meshes/riffles.ts';
 import { DROPS, seedRings } from '../src/frontends/webgpu/meshes/rings.ts';
 import { markWaterline, seedShore } from '../src/frontends/webgpu/meshes/shore.ts';
-import { CREEK_DROP, creekProfile } from '../src/place/creek.ts';
+import { CREEK_DROP, creekProfile } from '../src/land/creek.ts';
 import { finish } from '../src/stream/breather.ts';
-import { readPlace } from './place.ts';
+import { readLand } from './land.ts';
 
 await test('lower water exposes the bars but still runs through both bridges', async () => {
-  const { channel, creek, groundHeight, floorHeight } = await readPlace();
+  const { channel, creek, groundHeight, floorHeight } = await readLand();
   const wet = creekProfile(creek, groundHeight);
   let full = 0;
   let flowing = 0;
@@ -38,9 +38,9 @@ await test('lower water exposes the bars but still runs through both bridges', a
 });
 
 await test('both banks carry the same downstream distance through every bend', async () => {
-  const place = await readPlace();
+  const land = await readLand();
   const builder = createBuilder();
-  const { current, pockets, moss, foam } = finish(addCreek(builder, place));
+  const { current, pockets, moss, foam } = finish(addCreek(builder, land));
   const { vertices } = builder.build();
   let edge = 0;
   let along = 0;
@@ -48,8 +48,8 @@ await test('both banks carry the same downstream distance through every bend', a
     const kind = vertices[i + 6]!;
     if (Math.floor(kind) !== KINDS.indexOf('water')) continue;
     const section = Math.floor(edge / 2);
-    const [x, y, z, half] = place.creek[section]!;
-    const before = place.creek[Math.max(section - 1, 0)]!;
+    const [x, y, z, half] = land.creek[section]!;
+    const before = land.creek[Math.max(section - 1, 0)]!;
     assert.ok(y <= before[1]);
     if (edge % 2 === 0) along += Math.hypot(x - before[0], z - before[2]);
     const across = ((kind - Math.floor(kind) - 0.5) * current.height) / CURRENT_SCALE;
@@ -57,7 +57,7 @@ await test('both banks carry the same downstream distance through every bend', a
     assert.ok(Math.abs(vertices[i + 7]! - along) < 0.0001);
     edge++;
   }
-  assert.equal(edge, 2 * place.creek.length);
+  assert.equal(edge, 2 * land.creek.length);
   assert.ok(current.width >= along * CURRENT_SCALE && current.width < along * CURRENT_SCALE + 2);
   assert.ok(current.width <= 8192, 'the current must fit a baseline WebGPU texture');
   assert.equal(current.width, 2 * pockets.width);
@@ -82,13 +82,13 @@ await test('both banks carry the same downstream distance through every bend', a
 });
 
 await test('the wet edge follows the downhill survey without changing grass or tree cover', async () => {
-  const place = await readPlace();
-  const { west, north, columns, rows } = place.area;
+  const land = await readLand();
+  const { west, north, columns, rows } = land.area;
   const width = columns - 1;
   const height = rows - 1;
   const data = new Uint8Array(width * height * 4).fill(91);
-  markWaterline(place, { data, width, height, channels: 4 });
-  for (const [x, y, z] of place.creek) {
+  markWaterline(land, { data, width, height, channels: 4 });
+  for (const [x, y, z] of land.creek) {
     const at = 4 * (Math.floor(z - north) * width + Math.floor(x - west));
     assert.deepEqual([...data.subarray(at, at + 3)], [91, 91, 91]);
     const level = (data[at + 3]! / 255 - 0.5) * 8;
@@ -256,7 +256,7 @@ await test('opposing eddies have distinct centres and a clear gap between them',
 });
 
 await test('rain falls evenly on the creek, from bank to bank, and not under the bridges', async () => {
-  const { creek, groundHeight, floorHeight } = await readPlace();
+  const { creek, groundHeight, floorHeight } = await readLand();
   const line = creekProfile(creek, groundHeight);
   const { data, blocks } = seedRings(line, floorHeight);
   const stride = CREEK_LAYOUT.arrayStride / Float32Array.BYTES_PER_ELEMENT;
