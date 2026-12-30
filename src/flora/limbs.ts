@@ -1,4 +1,4 @@
-import type { Column } from './columns.ts';
+import type { Column } from '../stream/columns.ts';
 
 /**
  * Most lengths of wood go on where the last one ended, so limbs.bin does not say again where that is. One

@@ -1,4 +1,4 @@
-import { readColumns } from '../../../place/columns.ts';
+import { readColumns } from '../../../stream/columns.ts';
 import type { Mesh } from './builder.ts';
 
 /**

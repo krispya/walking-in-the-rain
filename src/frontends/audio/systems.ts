@@ -4,6 +4,7 @@ import { POSES } from '../../body/config.ts';
 import { Pose } from '../../body/traits.ts';
 import { IsActive, View } from '../../camera/traits.ts';
 import { Painting } from '../../painting/traits.ts';
+import { Flora } from '../../flora/traits.ts';
 import { Place } from '../../place/traits.ts';
 import { Gait, IsPlayer } from '../../player/traits.ts';
 import { Transform } from '../../spatial/traits.ts';
@@ -88,7 +89,7 @@ export const updateScape = system((world) => {
   const { color } = world.get(Painting)!;
   const gust = gustAt(x, z, world.get(Time)!.elapsed);
   hearCreek(rig, place, x, z, color);
-  hearWind(rig, place, { x, z, gust, canopy: rig.ground?.canopyAt(x, z) ?? 0, color });
+  hearWind(rig, world.get(Flora)!, { x, z, gust, canopy: rig.ground?.canopyAt(x, z) ?? 0, color });
   hearCalls(rig, color);
   const passing: Passing[] = [];
   world.query(R(Transform, Drive), Self).each(({ position }, { speed }, car) => {

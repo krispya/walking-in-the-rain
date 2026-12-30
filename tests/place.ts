@@ -1,6 +1,7 @@
 /// <reference types="node" />
 import { readFile } from 'node:fs/promises';
-import { joinRecords, loadGrowth, loadPlace, type PlaceMap } from '../src/place/load.ts';
+import { joinRecords, loadGrowth } from '../src/flora/load.ts';
+import { loadPlace, type PlaceMap } from '../src/place/load.ts';
 
 /** Reads a file of the place that the app serves. */
 export async function readPlaceFile(name: string) {

@@ -1,5 +1,6 @@
 import { vec3, type Vec3 } from 'math';
 import { mulberry32 } from 'math/random';
+import type { Planting } from '../../../flora/load.ts';
 import type { PlaceMap, WholePlace } from '../../../place/load.ts';
 import type { Spells } from '../../../stream/breather.ts';
 import { VERTEX_FLOATS } from '../gpu.ts';
@@ -46,7 +47,7 @@ const TRUSS = 1.18;
 export type Structures = ReturnType<typeof buildStructures> extends Spells<infer T> ? T : never;
 
 /** The fixed geometry along the walk, including the creek and the currents around its stones. */
-export function* buildStructures(place: WholePlace) {
+export function* buildStructures(place: WholePlace, { palms, agaves }: Planting) {
   const builder = createBuilder();
   const state = mulberry32.create(41);
   const roll = () => mulberry32.sample(state);
@@ -84,11 +85,11 @@ export function* buildStructures(place: WholePlace) {
       72
     );
   }
-  for (const [x, y, z, height, reach] of place.palms) {
+  for (const [x, y, z, height, reach] of palms) {
     const girth = 0.36 + 0.09 * roll();
     addPalm(builder, place, [x, y, z], height - headDrop(reach) - 0.2, girth, roll());
   }
-  addYards(builder, place, roll);
+  addYards(builder, place, agaves, roll);
   yield;
   return { ...builder.build(), creek };
 }
@@ -674,7 +675,12 @@ function addHydrants(builder: Builder, { hydrants, hydrant, groundHeight }: Whol
 const GOLDEN = 2.4;
 
 /** Agaves and yuccas, whose stiff leaves stand all round like a star. */
-function addYards(builder: Builder, { agaves, groundHeight }: PlaceMap, roll: () => number) {
+function addYards(
+  builder: Builder,
+  { groundHeight }: PlaceMap,
+  agaves: Planting['agaves'],
+  roll: () => number
+) {
   builder.kind('blade');
   for (const [x, z, across] of agaves) {
     const y = groundHeight(x, z);

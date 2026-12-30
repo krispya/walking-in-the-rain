@@ -106,7 +106,7 @@ def plumes(leaves, rng):
     """The leaves of a she-oak drawn together into plumes, with curtains that hang from them and the sky between.
 
     The laser goes through leaves as fine as these and strikes them all the way in, so a crown comes out of
-    it as one solid heap. The columns of `leaves` are those of the clumps in build.py."""
+    it as one solid heap. The columns of `leaves` are those of the clumps in grove.py."""
     at, up = leaves[:, :3], leaves[:, 9]
     # Taller than they are wide, so what is over or under another counts as nearer
     flat = at * [1, 1, 0.6]

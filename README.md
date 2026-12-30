@@ -29,7 +29,7 @@ pnpm dev
 
 Every push to `main` is tested, built and published to GitHub Pages.
 
-The files in `public/assets` are made by the scripts in `scripts`. After `scripts/place/build.py`, `scripts/place/hills.py`, `scripts/hydrant.py`, `scripts/child.py` or `scripts/child-light.ts`, run `node scripts/pack.ts` to pack what they made for the app.
+The files in `public/assets` are made by the scripts in `scripts`. After `scripts/build.py`, `scripts/place/hills.py`, `scripts/hydrant.py`, `scripts/child.py` or `scripts/child-light.ts`, run `node scripts/pack.ts` to pack what they made for the app.
 
 ## How it loads
 
@@ -39,7 +39,7 @@ The walk starts before most of it is here. Each part is asked for when the one b
 2. The rest of the ground, the houses, the grass and the trees within 80 m of the start, about 1.4 MB. Then the first lines are drawn.
 3. All the other trees and the hills, and last the color of the ground, about 2.2 MB.
 
-The lines spread out from the child as they walk, and are held back to where all the trees have come, so none is seen to appear. The color waits for everything. Once it is all here, the light that comes up off the ground is worked out for every metre of it, from its color and the shadows that lie on it, for a fence to be green at the foot where it stands in grass. The sun does not move, so that is done once, in `src/frontends/webgpu/soil.ts`. What there is to work out goes a few milliseconds at a time, with frames in between. The code for this is in `src/stream` and `src/place/nearby.ts`.
+The lines spread out from the child as they walk, and are held back to where all the trees have come, so none is seen to appear. The color waits for everything. Once it is all here, the light that comes up off the ground is worked out for every metre of it, from its color and the shadows that lie on it, for a fence to be green at the foot where it stands in grass. The sun does not move, so that is done once, in `src/frontends/webgpu/soil.ts`. What there is to work out goes a few milliseconds at a time, with frames in between. The code for this is in `src/stream` and `src/flora/nearby.ts`.
 
 A build marks the address of every file with what is in it, and the browser keeps the files under those addresses. Someone who comes back only downloads what has changed, however often a new version is published. If the signal drops, whatever was on its way is asked for again.
 

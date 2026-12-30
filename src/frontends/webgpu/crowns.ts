@@ -1,5 +1,5 @@
 import type { Vec3 } from 'math';
-import { SPECIES } from '../../place/species.ts';
+import { SPECIES } from '../../flora/species.ts';
 
 /**
  * The dark inside of the crowns. A few leaves over something solid look thicker than many with the sky
@@ -8,7 +8,7 @@ import { SPECIES } from '../../place/species.ts';
 
 /** Numbers in a record of LEAF_LAYOUT, two bytes to a number, for a clump of leaves and for a mass alike. */
 export const LEAF_WORDS = 10;
-/** Steps to a metre along the ground and up, as they are packed. See packed() in build.py. */
+/** Steps to a metre along the ground and up, as they are packed. See packed() in grid.py. */
 const GROUND_STEPS = 64;
 const HEIGHT_STEPS = 256;
 /** Metres across the cubes that the clumps are gathered in, one mass to each. */

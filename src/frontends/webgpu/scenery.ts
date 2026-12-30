@@ -1,16 +1,10 @@
 import type { Vec3 } from 'math';
 import { mulberry32 } from 'math/random';
-import type { Column } from '../../place/columns.ts';
-import type { LimbColumns } from '../../place/limbs.ts';
-import {
-  joinRecords,
-  unpack,
-  type Block,
-  type PlaceMap,
-  type Trees,
-  type WholePlace,
-} from '../../place/load.ts';
+import type { LimbColumns } from '../../flora/limbs.ts';
+import { joinRecords, type Block, type Planting, type Trees } from '../../flora/load.ts';
+import { unpack, type PlaceMap, type WholePlace } from '../../place/load.ts';
 import { workInSpells, type Breathe } from '../../stream/breather.ts';
+import type { Column } from '../../stream/columns.ts';
 import { gatherMasses, LEAF_WORDS, LEAST_MASS_DABS, MASS_DABS } from './crowns.ts';
 import {
   BLADE_LEVELS,
@@ -283,6 +277,7 @@ export function measureGround({ area, heights }: PlaceMap) {
 export async function createScenery(
   uploads: Uploads,
   place: WholePlace,
+  flora: Planting,
   ground: Ground,
   quality: Quality,
   mesh: Structures,
@@ -329,12 +324,12 @@ export async function createScenery(
       buffer: upload('Rings on the creek', mesh.creek.rings.data, VERTEX),
     },
     structures: { ...uploadMesh('Structures', structures), blocks: structures.blocks },
-    palms: [...place.palms, ...place.fanPalms].map(([x, y, z, height], i): Range => {
+    palms: [...flora.palms, ...flora.fanPalms].map(([x, y, z, height], i): Range => {
       const box = emptyBox();
       growBox(box, [x, y + height - 3.6, z], FROND_ROOM);
       return { box, first: i * FRONDS, count: FRONDS };
     }),
-    fronds: upload('Fronds', growFronds(place), VERTEX),
+    fronds: upload('Fronds', growFronds(flora), VERTEX),
     trees: undefined as
       (Awaited<ReturnType<typeof growLeaves>> & Awaited<ReturnType<typeof growLimbs>>) | undefined,
     quads: upload('Quads', indexQuads(Math.max(quality.leaves, MASS_DABS, tufts, bubbles)), INDEX),

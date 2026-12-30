@@ -17,8 +17,6 @@ const SHORE_HEIGHT = 1.5;
 const UNDER_BRIDGE = 8;
 /** Half as wide and half as high as a hydrant. */
 const HYDRANT: Vec3 = [0.12, 0.38, 0.12];
-/** The same for the trunk of a palm. */
-const PALM = 0.36;
 /** How far in from where the ground stops nobody gets any further, and how high and deep that goes. */
 const EDGE = 1;
 const EDGE_HEIGHT = 60;
@@ -83,9 +81,14 @@ const THINGS = 150;
 
 /**
  * Lays the rest of the ground, and puts whatever near the walk a body cannot go through on it. Somebody
- * is walking already, so it goes a little at a time, with a frame between one yield and the next.
+ * is walking already, so it goes a little at a time, with a frame between one yield and the next. The `posts` are
+ * whatever else stands on it that is round and in the way, and how far out each goes.
  */
-export function* settle(world: World, place: WholePlace): Spells<void> {
+export function* settle(
+  world: World,
+  place: WholePlace,
+  posts: readonly [x: number, z: number, radius: number][]
+): Spells<void> {
   const { area } = place;
   const within = yield* markWithin(place, MARGIN);
   const { i, j, wide, deep } = findOpening(place);
@@ -154,12 +157,11 @@ export function* settle(world: World, place: WholePlace): Spells<void> {
       BoxCollider({ halfExtents: HYDRANT })
     );
   }
-  // Some lean over the path, and what the lidar took for the middle of the tree is in the way
-  const palms = place.palms.map(([x, , z]): [number, number, number] => [x, z, PALM]);
-  const trunks = [...place.trunks, ...palms].filter(
+  // Some trees lean over the path, and what the lidar took for the middle of one is in the way
+  const standing = posts.filter(
     ([x, z, radius]) => isNear(x, z) && place.nearest(x, z).across >= 1.2 + radius
   );
-  for (const [n, [x, z, radius]] of trunks.entries()) {
+  for (const [n, [x, z, radius]] of standing.entries()) {
     if (n % THINGS === 0) yield;
     world.spawn(
       Transform({ position: [x, place.groundHeight(x, z) + 1, z] }),
@@ -167,7 +169,7 @@ export function* settle(world: World, place: WholePlace): Spells<void> {
     );
   }
   yield;
-  world.add(Homeward({ wayBack: yield* createWayBack(place, within, depths, trunks, walls) }));
+  world.add(Homeward({ wayBack: yield* createWayBack(place, within, depths, standing, walls) }));
   world.query(IsEdge).destroyAll();
 }
 

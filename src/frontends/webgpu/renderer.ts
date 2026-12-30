@@ -1,18 +1,13 @@
 import { R, type World } from 'koota';
 import type { UpscalerCore } from '../../../vendor/upscaler/index.ts';
 import { IsActive, View } from '../../camera/traits.ts';
+import { loadGrowth, readPlanting } from '../../flora/load.ts';
+import { clearance, findNearby } from '../../flora/nearby.ts';
 import { LIFETIME, MOST_FOOTPRINTS } from '../../footprints/config.ts';
 import { Footprint } from '../../footprints/traits.ts';
 import { COLOR, walkedAt } from '../../painting/config.ts';
 import { Painting } from '../../painting/traits.ts';
-import {
-  loadGrowth,
-  type PlaceMap,
-  type ReadAsset,
-  type Survey,
-  type WholePlace,
-} from '../../place/load.ts';
-import { clearance, findNearby } from '../../place/nearby.ts';
+import type { PlaceMap, ReadAsset, Survey, WholePlace } from '../../place/load.ts';
 import { workInSpells, type Breathe } from '../../stream/breather.ts';
 import { Time } from '../../time/traits.ts';
 import { createBounce, type Bounce } from './bounce.ts';
@@ -295,9 +290,10 @@ export async function createRenderer(
     const toning = growing.near.then(() => loadTone(sources.read));
     const strokes = uploads.uploadMesh('Strokes', layStrokes(child, quality.brush));
     const place = await sources.whole;
+    const flora = readPlanting(place);
     ground.blocks = measureGround(place);
-    const structures = await workInSpells(buildStructures(place), breathe);
-    const scenery = await createScenery(uploads, place, ground, quality, structures, breathe);
+    const structures = await workInSpells(buildStructures(place, flora), breathe);
+    const scenery = await createScenery(uploads, place, flora, ground, quality, structures, breathe);
     await breathe();
     maps.lay(place, structures.creek);
     Object.assign(renderer, groupFrames());
@@ -311,8 +307,8 @@ export async function createRenderer(
     // The lines may go as far as there are trees, and then the color has to wait for the rest
     const { leaves, limbs } = findNearby(place);
     const missing = [
-      ...place.leaves.filter((block) => !leaves(block)),
-      ...place.limbs.filter((block) => !limbs(block)),
+      ...flora.leaves.filter((block) => !leaves(block)),
+      ...flora.limbs.filter((block) => !limbs(block)),
     ];
     renderer.paintable = (x, z) => Math.min(COLOR[0], walkedAt(clearance(place, missing, x, z)));
     const far = await growing.far;

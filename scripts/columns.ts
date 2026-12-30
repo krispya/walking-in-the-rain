@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import { gzipSync } from 'node:zlib';
-import { COLUMN_FACTS, GUESS } from '../src/place/columns.ts';
+import { COLUMN_FACTS, GUESS } from '../src/stream/columns.ts';
 
 type Guess = [kind: keyof typeof GUESS, by?: number];
 export type Plan = {
@@ -39,7 +39,7 @@ function difference(plans: Plan[], { values, bytes }: Plan, [kind, by = 0]: Gues
   return out;
 }
 
-/** Writes columns for readColumns in src/place/columns.ts, each guessed at in the best way there is. */
+/** Writes columns for readColumns in src/stream/columns.ts, each guessed at in the best way there is. */
 export function writeColumns(plans: Plan[]) {
   const facts = new Uint32Array(1 + plans.length * COLUMN_FACTS);
   facts[0] = plans.length;

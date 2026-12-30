@@ -1,14 +1,12 @@
 import type { Vec3 } from 'math';
-import { holdBreath, type Breathe } from '../stream/breather.ts';
-import { countColumns, readColumns, type Column } from './columns.ts';
+import { holdBreath } from '../stream/breather.ts';
+import { countColumns, readColumns, type Column } from '../stream/columns.ts';
 import { creekProfile, lowerCreek } from './creek.ts';
-import { endLimbs } from './limbs.ts';
-import { findNearby } from './nearby.ts';
 
-/** A range of records in one block of ground: which block, the first record and how many. */
-export type Block = [block: number, first: number, count: number];
-
-/** What scripts/place/build.py wrote to place.json. x is to the east, y up and z to the south. */
+/**
+ * What scripts/build.py wrote to place.json. x is to the east, y up and z to the south. What it says of the
+ * plants is in there too, and src/flora reads it.
+ */
 export type Survey = {
   /** The corner of the ground in the north-west, how many metres it goes on for, and the size of a block. */
   area: { west: number; north: number; columns: number; rows: number; block: number };
@@ -37,23 +35,13 @@ export type Survey = {
   /** and lanterns, each on top of a black post. */
   lanterns: [x: number, z: number, height: number][];
   hydrants: [x: number, z: number][];
-  /** What is planted in a front yard, and how far across each is. */
-  agaves: [x: number, z: number, across: number][];
   /** The surface of the creek and the half-width of the strip covering its high banks. */
   creek: [x: number, y: number, z: number, half: number][];
   /** Boards to the height of a man, or white rails that can be seen through. */
   fences: { kind: 'board' | 'rail'; points: Vec3[] }[];
   /** The middle of the street that cars are seen on, from the north to the south. */
   traffic: [x: number, z: number][];
-  /** Where each palm stands, how high its crown reaches, how far out, and how far down from the top. */
-  palms: [x: number, y: number, z: number, height: number, reach: number, depth: number][];
-  /** The same for the one that has fans and not fronds. Its trunk is among the limbs. */
-  fanPalms: [x: number, y: number, z: number, height: number][];
   tanks: [x: number, y: number, z: number, radius: number, height: number][];
-  /** Trees near enough to the walk to bump into. */
-  trunks: [x: number, z: number, radius: number][];
-  leaves: Block[];
-  limbs: Block[];
 };
 
 /** Reads a file of public/assets/place by its name. */
@@ -86,7 +74,7 @@ export type PlaceMap = ReturnType<typeof layMap>;
 /** The same with all there is on the ground. */
 export type WholePlace = Awaited<ReturnType<typeof loadWhole>>;
 
-/** Turns whole numbers from the files back into metres. In step with packed() in build.py. */
+/** Turns whole numbers from the files back into metres. In step with packed() in grid.py. */
 export function unpack(area: Survey['area'], x: number, y: number, z: number): Vec3 {
   return [area.west + x / 64, y / 256 - 10, area.north + z / 64];
 }
@@ -318,9 +306,9 @@ function layMap(survey: Survey, heights: Float32Array<ArrayBuffer>) {
      * until the place is whole.
      */
     cover: undefined as Chart | undefined,
-    /** How green the ground is, how deep in the shade of trees and how thick with grass. Not there until loadGrowth is done. */
+    /** How green the ground is, how deep in the shade of trees and how thick with grass. Not there until layDamp is done. */
     damp: undefined as Chart | undefined,
-    /** Not there until then either. */
+    /** Not there until raiseHills is done. */
     hills: undefined as Hills | undefined,
     groundHeight,
     floorHeight,
@@ -374,85 +362,18 @@ export const loadPlace = (read: ReadAsset, surveyed?: Promise<Survey>) =>
   loadWhole(read, loadOpening(read, surveyed));
 
 /**
- * Loads what does not show until there is something on the paper: how damp the ground is, with the trees
- * that the walk begins among, and then the rest of the trees with the hills behind them. Those are only
- * asked for when the first are here, not to share the line with them.
+ * Lays how green the ground is, how deep in the shade and how thick with grass on a place that is there already. This
+ * and the hills are asked for along with the trees. See src/flora/load.ts.
  */
-export function loadGrowth(
-  read: ReadAsset,
-  placed: PlaceMap | Promise<PlaceMap>,
-  breathe = holdBreath
-) {
-  const ask = (...names: string[]) => Promise.all([placed, ...names.map(read)]);
-  const first = ask('leaves-near.bin', 'limbs-near.bin', 'damp.bin');
-  const others = first.then(() => ask('leaves-far.bin', 'limbs-far.bin', 'hills.bin'));
-  const loadNear = async () => {
-    const [place, leaves, limbs, file] = await first;
-    const damp = await readChart(file!, place.area.columns - 1, 63, breathe);
-    Object.assign(place, { damp });
-    return { trees: await readTrees(place, 'near', leaves!, limbs!, breathe), damp };
-  };
-  const loadFar = async () => {
-    const [place, leaves, limbs, file] = await others;
-    const hills = readHills(file!);
-    Object.assign(place, { hills });
-    return { trees: await readTrees(place, 'far', leaves!, limbs!, breathe), hills };
-  };
-  return { near: loadNear(), far: loadFar() };
+export async function layDamp(place: PlaceMap, file: ArrayBuffer, breathe = holdBreath) {
+  const damp = await readChart(file, place.area.columns - 1, 63, breathe);
+  Object.assign(place, { damp });
+  return damp;
 }
 
-/** Some of the trees: the columns of their leaves and of their wood, and which records are in each block. */
-export type Trees = Awaited<ReturnType<typeof readTrees>>;
-
-async function readTrees(
-  { route, area, leaves, limbs }: PlaceMap,
-  part: 'near' | 'far',
-  leavesFile: ArrayBuffer,
-  limbsFile: ArrayBuffer,
-  breathe: Breathe
-) {
-  const nearby = findNearby({ route, area });
-  const isIn = (isNear: (block: Block) => boolean) => (block: Block) =>
-    isNear(block) === (part === 'near');
-  const read = async (file: ArrayBuffer) => {
-    const columns: Column[] = [];
-    for (const column of readColumns(file)) {
-      columns.push(column);
-      await breathe();
-    }
-    return columns;
-  };
-  return {
-    leaves: { columns: await read(leavesFile), blocks: closeUp(leaves.filter(isIn(nearby.leaves))) },
-    limbs: {
-      columns: endLimbs(await read(limbsFile)) as Column[],
-      blocks: closeUp(limbs.filter(isIn(nearby.limbs))),
-    },
-  };
-}
-
-/** The same blocks with nothing between the records of one and those of the next. */
-function closeUp(blocks: Block[]) {
-  let at = 0;
-  return blocks.map(([block, , count]): Block => [block, (at += count) - count, count]);
-}
-
-type Records = { columns: Column[]; blocks: Block[] };
-
-/** Puts the records of some blocks after those of others. */
-export function joinRecords(parts: Records[]): Records {
-  const [first, ...others] = parts as [Records, ...Records[]];
-  if (!others.length) return first;
-  const columns = first.columns.map((column, k) => {
-    const all = parts.map((part) => part.columns[k]!);
-    const length = all.reduce((sum, part) => sum + part.length, 0);
-    const joined = new (column.constructor as Uint16ArrayConstructor)(length);
-    let at = 0;
-    for (const part of all) {
-      joined.set(part, at);
-      at += part.length;
-    }
-    return joined;
-  });
-  return { columns, blocks: closeUp(parts.flatMap(({ blocks }) => blocks)) };
+/** Stands the hills round it. */
+export function raiseHills(place: PlaceMap, file: ArrayBuffer) {
+  const hills = readHills(file);
+  Object.assign(place, { hills });
+  return hills;
 }

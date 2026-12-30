@@ -6,9 +6,10 @@ import { gzipSync } from 'node:zlib';
 import { vec3 } from 'math';
 import { writeColumns } from '../scripts/columns.ts';
 import { readChild } from '../src/frontends/webgpu/meshes/child.ts';
-import { readColumns } from '../src/place/columns.ts';
-import type { LimbColumns } from '../src/place/limbs.ts';
-import { SPECIES } from '../src/place/species.ts';
+import type { LimbColumns } from '../src/flora/limbs.ts';
+import { readPlanting } from '../src/flora/load.ts';
+import { SPECIES } from '../src/flora/species.ts';
+import { readColumns } from '../src/stream/columns.ts';
 import { readPlace, readTrees } from './place.ts';
 
 const unpack = (file: Uint8Array) => [...readColumns(new Uint8Array(file).buffer)];
@@ -41,10 +42,11 @@ await test('columns come back as they were, whatever they are guessed from', () 
 
 await test('the trees have a record for each that the survey counts', async () => {
   const place = await readPlace();
+  const flora = readPlanting(place);
   const { leaves, limbs } = await readTrees(place);
   for (const [{ columns, blocks }, surveyed] of [
-    [leaves, place.leaves],
-    [limbs, place.limbs],
+    [leaves, flora.leaves],
+    [limbs, flora.limbs],
   ] as const) {
     const count = surveyed.reduce((sum, [, , n]) => sum + n, 0);
     for (const column of columns) assert.equal(column.length, count);

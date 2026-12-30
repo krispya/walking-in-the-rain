@@ -4,21 +4,15 @@
 //
 //   node scripts/pack.ts
 //
-// Reads scripts/raw, which scripts/place/build.py, scripts/place/hills.py, scripts/hydrant.py,
+// Reads scripts/raw, which scripts/build.py, scripts/place/hills.py, scripts/hydrant.py,
 // scripts/child.py and scripts/child-light.ts write, and writes public/assets.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
-import { GOES_ON } from '../src/place/limbs.ts';
-import {
-  countApart,
-  findOpening,
-  HILLS,
-  OPENING,
-  type Block,
-  type Survey,
-} from '../src/place/load.ts';
-import { findNearby } from '../src/place/nearby.ts';
-import { SPECIES } from '../src/place/species.ts';
+import { GOES_ON } from '../src/flora/limbs.ts';
+import { readPlanting, type Block } from '../src/flora/load.ts';
+import { findNearby } from '../src/flora/nearby.ts';
+import { SPECIES } from '../src/flora/species.ts';
+import { countApart, findOpening, HILLS, OPENING, type Survey } from '../src/place/load.ts';
 import { writeColumns, type Plan } from './columns.ts';
 
 const raw = new URL('raw/', import.meta.url);
@@ -35,6 +29,7 @@ function save(name: string, plans: Plan[]) {
 
 const survey = JSON.parse(readFileSync(new URL('place/place.json', assets), 'utf8')) as Survey;
 const { columns } = survey.area;
+const planting = readPlanting(survey);
 const nearby = findNearby(survey);
 
 /** One number of every record, turned into something coarser on the way. */
@@ -52,7 +47,7 @@ function placeInLine(x: number, y: number, z: number) {
 }
 
 /** The records of each block in turn, with those that are near each other close together. */
-function sortByPlace(blocks: Survey['leaves'], [x, y, z]: number[][]) {
+function sortByPlace(blocks: Block[], [x, y, z]: number[][]) {
   const order: number[] = [];
   for (const [, first, count] of blocks) {
     const line = Array.from({ length: count }, (_, i) => first + i)
@@ -281,9 +276,9 @@ save(
     field(words, 8, 1, over(16)),
     field(words, 8, 2, over(4)),
   ];
-  const sort = sortByPlace(survey.leaves, place);
+  const sort = sortByPlace(planting.leaves, place);
   const level = (v: number) => Math.round((v * 31) / 255);
-  saveApart('leaves', survey.leaves, nearby.leaves, [
+  saveApart('leaves', planting.leaves, nearby.leaves, [
     ...place.map((values): Plan => ({ values: sort(values), bytes: 2, guesses: plain })),
     // Its species, how large, which way it faces, how open to the sky, which tree and how far up it
     ...[
@@ -330,7 +325,7 @@ save(
   }
   console.log(loose, 'limbs tapered off');
   // One that the next goes on from is not told where it ends
-  for (const [, first, count] of survey.limbs) {
+  for (const [, first, count] of planting.limbs) {
     for (let i = first; i < first + count - 1; i++) {
       if (tip![i] !== foot![i + 1] || to!.some((end, k) => end[i] !== from![k]![i + 1])) continue;
       kind[i]! += GOES_ON;
@@ -338,7 +333,7 @@ save(
       for (const [k, end] of to!.entries()) end[i] = from![k]![i]!;
     }
   }
-  saveApart('limbs', survey.limbs, nearby.limbs, [
+  saveApart('limbs', planting.limbs, nearby.limbs, [
     ...from!.map((values): Plan => ({ values, bytes: 2, guesses: plain })),
     ...to!.map((values, k): Plan => ({ values, bytes: 2, guesses: [['beside', k], ...plain] })),
     { values: foot!, bytes: 2, guesses: plain },

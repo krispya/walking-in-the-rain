@@ -1,5 +1,5 @@
-import type { LimbColumns } from '../../place/limbs.ts';
-import { SPECIES } from '../../place/species.ts';
+import type { LimbColumns } from '../../flora/limbs.ts';
+import { SPECIES } from '../../flora/species.ts';
 import type { Spells } from '../../stream/breather.ts';
 import { LEAF_WORDS } from './crowns.ts';
 

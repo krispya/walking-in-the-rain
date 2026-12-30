@@ -3,6 +3,7 @@ import { Idle } from './actor/traits.ts';
 import { Pose } from './body/traits.ts';
 import { cameraActions } from './camera/actions.ts';
 import { Viewport } from './camera/traits.ts';
+import { floraActions } from './flora/actions.ts';
 import { Trodden } from './footprints/traits.ts';
 import { Activity, LookInput, MoveInput } from './input/traits.ts';
 import { Painting } from './painting/traits.ts';
@@ -36,6 +37,7 @@ export function openWorld(physics: PhysicsContext, place: PlaceMap) {
   );
   physicsActions(world).connect(physics);
   placeActions(world).open(place);
+  floraActions(world).plant(place);
 
   const [x, z] = place.pointAt(START);
   const actions = playerActions(world);
@@ -49,7 +51,7 @@ export function openWorld(physics: PhysicsContext, place: PlaceMap) {
 
 /** The rest of the path by the creek, and the street and its cars, with a frame to draw at every yield. */
 export function* fillWorld(world: World, place: WholePlace): Spells<void> {
-  yield* settle(world, place);
+  yield* settle(world, place, floraActions(world).listTrunks());
   trafficActions(world).open(place);
 }
 

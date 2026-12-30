@@ -1,4 +1,5 @@
-import type { Block, Survey } from './load.ts';
+import type { Survey } from '../place/load.ts';
+import type { Block } from './load.ts';
 
 /**
  * The trees come in two parts, for most of them are far from where the walk begins. The first has all

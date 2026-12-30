@@ -1,4 +1,4 @@
-"""What grew along the creek on June 12, 1993, from the photograph taken from the air that morning.
+"""What grew along the creek on June 12, 1993, from the photograph taken from the air that morning, and how all of it is taken back to then.
 
 The lidar has every tree as it was in 2021, and the lists in arroyo_mocho.py have what was cut down since
 2010. In 1993 there was far less along the creek: most of the oaks were small or had not come up, and the
@@ -7,15 +7,19 @@ dark, and shadows too, which fall to the west of whatever casts them. Points are
 and to the north, as in build.py.
 """
 
+import math
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
 from scipy import ndimage as nd
 from shapely import contains_xy
-from shapely.geometry import LineString, Polygon, box
+from shapely.geometry import LineString, Point, Polygon, box
 
 import arroyo_mocho
+import wood as growth
+from grid import cells, own_numbers
+from species import BUSHES
 
 PHOTO = Path(__file__).resolve().parents[2] / "references/aerial/1993-06-12-usgs-whole-walk.jpg"
 # Where its corner is, by the edges of the roofs that were there then and still are, and how fine it is
@@ -95,3 +99,70 @@ class Photograph:
             found.append((x + CAST * wide, y, wide, bool(self.light[part][close].min() < SHADOW)))
             part, close = self._round(x, y, apart * wide)
             rest[part] &= ~close
+
+
+def go_back(grove, kin, then, gums, clumps):
+    """Everything along the creek as it was then: smaller, or not there, and what stood there that does not now. The eucalyptus are left as they are."""
+    land, trees = grove.land, grove.trees
+    natural_ground = land.wild | land.park
+    gone, smaller, drop, anew = 0, 0, np.zeros(len(clumps), bool), []
+    for k, tree in trees.items():
+        here = np.array([tree["x"], tree["y"]])
+        if tree.get("planted") or tree.get("as_seen") or tree["name"] in ("cypress", "sheoak", *growth.SPIRES) or not REACH.contains(Point(here)):
+            continue
+        its = np.flatnonzero(clumps[:, 8] == k)
+        size, there = then.crown(*here, tree["R"])
+        if land.from_creek[cells(*here)] < 4:
+            # Brush, at least. What is dark at the edge of the water may be the water.
+            size, there = max(size, min(1, 2.6 / tree["H"])), here
+        elif tree.get("set"):
+            size, there = max(size, 0.6), here
+        high, wide = tree["H"] * size, tree["R"] * size
+        natural, by_water = natural_ground[cells(*here)], land.from_creek[cells(*here)] < 12
+        if high < 1.2:
+            drop[its] = True
+            gone += 1
+        elif natural and high < 7 and (size < 0.7 or len(its) * size**1.6 < 9 * high * wide):
+            # Some few leaves of a large tree do not make a small one, so it is like another that is as small
+            name = tree["name"] if tree["name"] in (*BUSHES, "liveOak", "valleyOak") else "willow" if by_water else "valleyOak"
+            anew.append((name, *there, high, max(wide, 0.4 * high)))
+            drop[its] = True
+            smaller += 1
+        elif size < 0.93:
+            # The same tree, only smaller. Its leaves are no smaller, so there are fewer.
+            clumps[its, :2] = there + (clumps[its, :2] - here) * size
+            clumps[its, 9] *= size
+            clumps[its, 2] = land.height_at(*clumps[its, :2].T) + clumps[its, 9]
+            drop[its] = own_numbers(*here, tree["H"]).random(len(its)) > size**1.6
+            tree.update(x=float(there[0]), y=float(there[1]), H=high, R=wide)
+            smaller += 1
+    # Of what is as large as it was, some was hardly struck at all, and would be a few leaves on poles
+    struck_now = np.bincount(clumps[~drop, 8].astype(int), minlength=max(trees) + 1)
+    for k in np.flatnonzero(struck_now):
+        tree = trees[k]
+        r, c = cells(tree["x"], tree["y"])
+        if tree.get("planted") or tree["away"] > 45 or not natural_ground[r, c] or not 1.2 < tree["H"] < 5 or struck_now[k] > 5 * tree["H"] * tree["R"] and struck_now[k] > 12:
+            continue
+        drop[clumps[:, 8] == k] = True
+        if struck_now[k] > 4:
+            anew.append((tree["name"] if tree["name"] in (*BUSHES, "liveOak", "valleyOak") else "willow", tree["x"], tree["y"], tree["H"], max(tree["R"], 0.4 * tree["H"])))
+    clumps = np.concatenate([clumps[~drop], *(kin.like(*one) for one in anew)])
+    # and what stood there then and does not now: young trees, and brush
+    room = natural_ground & grove.unpaved & (land.from_route < 70) & (land.from_route > 1.4) & (land.from_creek > 3) & (land.roof == 0) & ~gums & contains_xy(REACH, then.x, then.y)
+    standing = np.unique(clumps[:, 8]).astype(int)
+    young, saplings = [], 0
+    for a, b, wide, is_tree in then.others(room, [(trees[k]["x"], trees[k]["y"], trees[k]["R"]) for k in standing], 1.1, 3.4):
+        r, c = cells(a, b)
+        draw = (math.sin(a * 12.9898 + b * 78.233) * 43758.5453) % 1
+        if land.from_route[r, c] < 1 + 0.5 * wide:
+            continue
+        if is_tree:
+            # The smaller, the taller for its width
+            name, high = "willow" if land.from_creek[r, c] < 12 else "liveOak" if draw < 0.6 else "valleyOak", 1.7 * wide + 1.2
+        else:
+            name, high = "muleFat" if land.from_creek[r, c] < 14 else "coyoteBrush" if draw < 0.7 else "elder", 1.35 * min(wide, 2)
+        young.append(kin.like(name, a, b, high, wide))
+        saplings += is_tree
+    clumps = grove.cleared(np.concatenate([clumps, *young]))
+    print("In 1993", gone, "were not there,", smaller, "were smaller, and", saplings, "young trees and", len(young) - saplings, "bushes stood there that do not now")
+    return clumps

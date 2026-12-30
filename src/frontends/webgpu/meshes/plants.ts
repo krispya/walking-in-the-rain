@@ -1,5 +1,5 @@
 import { mulberry32 } from 'math/random';
-import type { PlaceMap } from '../../../place/load.ts';
+import type { Planting } from '../../../flora/load.ts';
 import { LEAF_WORDS } from '../crowns.ts';
 import { spreadOrder } from '../detail.ts';
 import type { IndexRange } from './ground.ts';
@@ -67,7 +67,7 @@ export const headDrop = (reach: number) => 0.82 * frondLength(reach);
 const ARCH = 0.6;
 
 /** The heads of the date palms, and then of the fan palms. */
-export function growFronds({ palms, fanPalms }: PlaceMap) {
+export function growFronds({ palms, fanPalms }: Planting) {
   const state = mulberry32.create(9);
   const roll = () => mulberry32.sample(state);
   const fronds = new Float32Array((palms.length + fanPalms.length) * FRONDS * 8);

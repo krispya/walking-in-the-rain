@@ -3,8 +3,9 @@ import { test } from 'node:test';
 import { vec3 } from 'math';
 import { EVERYTHING, LINES, RUNNING, walkedAt } from '../src/painting/config.ts';
 import { createPhysics } from '../src/physics/context.ts';
-import { findOpening, loadGrowth, loadOpening, loadWhole, OPENING } from '../src/place/load.ts';
-import { clearance, findNearby } from '../src/place/nearby.ts';
+import { loadGrowth, readPlanting } from '../src/flora/load.ts';
+import { clearance, findNearby } from '../src/flora/nearby.ts';
+import { findOpening, loadOpening, loadWhole, OPENING } from '../src/place/load.ts';
 import { IsEdge } from '../src/place/traits.ts';
 import { IsPlayer } from '../src/player/traits.ts';
 import { runSchedule } from '../src/schedule.ts';
@@ -84,10 +85,11 @@ await test('the child walks on from the first of the ground to the rest, wheneve
 await test('nobody ever sees that a tree is missing', async () => {
   const place = await readPlace();
   const nearby = findNearby(place);
+  const flora = readPlanting(place);
   const { trees } = await loadGrowth(readPlaceFile, place).far;
   const missing = [
-    ...place.leaves.filter((block) => !nearby.leaves(block)),
-    ...place.limbs.filter((block) => !nearby.limbs(block)),
+    ...flora.leaves.filter((block) => !nearby.leaves(block)),
+    ...flora.limbs.filter((block) => !nearby.limbs(block)),
   ];
   const { west, north } = place.area;
   const ends: [x: number, z: number, wide: number][] = [];

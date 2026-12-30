@@ -1,10 +1,11 @@
 /// <reference types="node" />
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
+import type { LimbColumns } from '../src/flora/limbs.ts';
+import { readPlanting } from '../src/flora/load.ts';
+import { SPECIES } from '../src/flora/species.ts';
 import { createGround } from '../src/frontends/audio/ground.ts';
 import { FRONDS, growFronds, headDrop } from '../src/frontends/webgpu/meshes/plants.ts';
-import type { LimbColumns } from '../src/place/limbs.ts';
-import { SPECIES } from '../src/place/species.ts';
 import { readPlace, readTrees } from './place.ts';
 
 await test('no tree grows out of a street or a sidewalk', async () => {
@@ -23,15 +24,15 @@ await test('no tree grows out of a street or a sidewalk', async () => {
     const [x, z] = [west + ax[i]! / 32, north + az[i]! / 32];
     if (ay[i]! / 32 - 10 < place.groundHeight(x, z) + 0.2) check(x, z);
   }
-  for (const [x, , z] of place.palms) check(x, z);
+  for (const [x, , z] of readPlanting(place).palms) check(x, z);
   assert.ok(trunks > 1000, `only ${trunks} trunks`);
   assert.equal(paved, 0, `${paved} of ${trunks} stand on paving`);
 });
 
 await test('the head of each palm is as wide and as deep as it was measured', async () => {
-  const place = await readPlace();
-  const fronds = growFronds(place);
-  for (const [i, [x, y, z, height, reach, depth]] of place.palms.entries()) {
+  const flora = readPlanting(await readPlace());
+  const fronds = growFronds(flora);
+  for (const [i, [x, y, z, height, reach, depth]] of flora.palms.entries()) {
     assert.ok(reach >= 3 && reach <= 4.5 && depth >= 4.5 && depth <= 9, `${reach} by ${depth} m`);
     let lowest = Infinity;
     for (let k = i * FRONDS; k < (i + 1) * FRONDS; k++) {
@@ -53,7 +54,7 @@ await test('the trees that were measured in photographs stand as they did there'
   const [ax, ay, az, bx, by, bz, foot, tip, kind] = limbs.columns as LimbColumns;
   const { west, north } = place.area;
   // By how high up: how far the trunk is to the east and to the south of its foot, and its radius. They are what
-  // scripts/place/portraits.py makes of its traces
+  // scripts/flora/portraits.py makes of its traces
   const MEASURED = [
     {
       name: 'sheoak',

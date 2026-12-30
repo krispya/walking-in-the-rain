@@ -2,6 +2,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { mat4, vec3 } from 'math';
+import { readPlanting } from '../src/flora/load.ts';
 import {
   faceAround,
   gatherMasses,
@@ -160,7 +161,7 @@ await test('the ground has no gaps at any size of square, within a block or betw
 
 await test('structures keep every triangle when they are put in blocks', async () => {
   const place = await readPlace();
-  const mesh = finish(buildStructures(place));
+  const mesh = finish(buildStructures(place, readPlanting(place)));
   const sorted = sortByBlock(mesh, place.area);
   const key = (indices: Uint32Array, i: number) => indices.subarray(i, i + 3).join();
   const all = (indices: Uint32Array) =>

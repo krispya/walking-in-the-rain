@@ -1,4 +1,5 @@
 import type { Entity } from 'koota';
+import type { Planting } from '../../flora/load.ts';
 import type { PlaceMap } from '../../place/load.ts';
 import { ease, makeFilter, makeGain, type Desk } from './rig.ts';
 
@@ -153,7 +154,7 @@ export function hearCreek(
 /** Blows the wind through whatever is near. Gust goes from 0 to 1. */
 export function hearWind(
   { context, scape }: Desk & { scape: Scape },
-  { palms }: PlaceMap,
+  { palms }: Planting,
   { x, z, gust, canopy, color }: { x: number; z: number; gust: number; canopy: number; color: number }
 ) {
   const now = context.currentTime;
