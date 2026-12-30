@@ -43,6 +43,7 @@ import pressPass from './press.wgsl?raw';
 import rainPass from './rain.wgsl?raw';
 import shore from './shore.wgsl?raw';
 import sky from './sky.wgsl?raw';
+import soil from './soil.wgsl?raw';
 import sprig from './sprig.wgsl?raw';
 import strokesPass from './strokes.wgsl?raw';
 
@@ -128,6 +129,7 @@ export function writeShaders(
       plants,
       childParts,
       cars,
+      soil,
       sky,
     ].join('\n'),
     mirror: [

@@ -54,6 +54,7 @@ import { writeShaders } from './shaders/index.ts';
 import { createSight } from './sight.ts';
 import { createSprigs, pressSprigs } from './sprigs.ts';
 import { layStrokes } from './strokes.ts';
+import { createSoil } from './soil.ts';
 import { SHADES } from './sun.ts';
 import { createTargets, type Targets } from './targets.ts';
 
@@ -171,7 +172,12 @@ export async function createRenderer(
     sources.child.then(readChild),
     Promise.all([opening, sources.place]).then(([{ device }, place]) => {
       const uploads = createUploads(device);
-      return { uploads, maps: createMaps(device, place), ground: createGround(uploads, place) };
+      return {
+        uploads,
+        maps: createMaps(device, place),
+        soil: createSoil(device, place),
+        ground: createGround(uploads, place),
+      };
     }),
     Promise.all([opening, sources.survey]).then(async ([gpu, survey]) => {
       const layouts = createLayouts(gpu.device);
@@ -186,7 +192,7 @@ export async function createRenderer(
     }),
   ]);
   const { device } = gpu;
-  const { uploads, maps, ground } = laid;
+  const { uploads, maps, soil, ground } = laid;
 
   const printData = new Float32Array(MOST_FOOTPRINTS * PRINT_FLOATS);
   const buffers = {
@@ -220,17 +226,19 @@ export async function createRenderer(
     addressModeU: 'mirror-repeat',
     addressModeV: 'mirror-repeat',
   });
+  const groupFrame = (buffer: GPUBuffer, views = maps.all.map((map) => map.createView())) =>
+    device.createBindGroup({
+      layout: layouts.frame,
+      entries: [
+        { binding: 0, resource: { buffer } },
+        ...views.map((resource, i) => ({ binding: i + 1, resource })),
+        { binding: 9, resource: mapSampler },
+      ],
+    });
   const groupFrames = () => {
     const views = maps.all.map((map) => map.createView());
     const [frameGroup, ...sideGroups] = [buffers.frame, ...bounce.frames].map((buffer) =>
-      device.createBindGroup({
-        layout: layouts.frame,
-        entries: [
-          { binding: 0, resource: { buffer } },
-          ...views.map((resource, i) => ({ binding: i + 1, resource })),
-          { binding: 9, resource: mapSampler },
-        ],
-      })
+      groupFrame(buffer, views)
     );
     return { frameGroup: frameGroup!, sideGroups };
   };
@@ -256,6 +264,7 @@ export async function createRenderer(
         { binding: 1, resource: device.createSampler({ ...smoothly, compare: 'less-equal' }) },
         { binding: 2, resource: bounce.light },
         { binding: 3, resource: sprigs.createView({ dimension: '2d-array' }) },
+        { binding: 4, resource: soil.view },
       ],
     }),
     ground,
@@ -271,6 +280,7 @@ export async function createRenderer(
     release() {
       uploads.destroy();
       bounce.destroy();
+      soil.destroy();
       buffers.frame.destroy();
       buffers.prints.destroy();
       for (const texture of [shades, sprigs, ...maps.all]) texture.destroy();
@@ -310,6 +320,7 @@ export async function createRenderer(
     await scenery.plant([near.trees, far.trees], breathe);
     renderer.paintable = () => COLOR[0];
     maps.layTone(await toning);
+    await soil.lay(layouts, pipelines, scenery, quality, groupFrame);
     renderer.paintable = () => Infinity;
   };
   renderer.grown = grow();

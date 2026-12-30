@@ -38,6 +38,17 @@ fn shrinkFragment(in: GlowOut) -> @location(0) vec4f {
   return vec4f(sum / 8.0, 1.0);
 }
 
+/** The same for all four, of what is not light. */
+@fragment
+fn spreadFragment(in: GlowOut) -> @location(0) vec4f {
+  let texel = 1.0 / vec2f(textureDimensions(source));
+  var sum = textureSampleLevel(source, bilinear, in.uv, 0.0) * 4.0;
+  for (var i = 0; i < 4; i++) {
+    sum += textureSampleLevel(source, bilinear, in.uv + texel * (vec2f(f32(i & 1), f32(i >> 1)) * 2.0 - 1.0), 0.0);
+  }
+  return sum / 8.0;
+}
+
 @fragment
 fn growFragment(in: GlowOut) -> @location(0) vec4f {
   let texel = 1.0 / vec2f(textureDimensions(source));

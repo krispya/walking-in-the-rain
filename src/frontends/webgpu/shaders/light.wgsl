@@ -18,6 +18,8 @@ struct SceneOut {
 @group(1) @binding(2) var bounces: texture_2d<f32>;
 // Sprigs of leaves drawn beforehand
 @group(1) @binding(3) var sprigs: texture_2d_array<f32>;
+// The color of the ground, and how much of the sun gets down to it. See soil.wgsl.
+@group(1) @binding(4) var soils: texture_2d<f32>;
 
 // Numbers for the things that lines are drawn between. The child is far from the rest, so that a
 // pixel shared with the background still says how much of it is the child.
@@ -25,7 +27,11 @@ const CHILD_ID = 100.0;
 
 const SUNLIGHT = vec3f(3.05, 2.02, 1.02);
 const SKYLIGHT = vec3f(0.56, 0.68, 0.94);
-const BOUNCE = vec3f(0.56, 0.45, 0.34);
+// What the ground gives back of a sun this low, and what comes from the side, off whatever grows about
+const GROUND_SUN = SUNLIGHT * 0.6;
+const SIDELIGHT = vec3f(0.19, 0.20, 0.17);
+// The planks of the footbridge, with the shadows of its rails on them
+const PLANKS = vec4f(0.15, 0.105, 0.072, 0.55);
 
 fn motionVector(pixel: vec2f, old: vec4f) -> vec2f {
   let before = old.xy / max(old.w, 0.001) * vec2f(0.5, -0.5) + 0.5;
@@ -131,7 +137,28 @@ struct Lit {
 };
 
 fn lightUp(p: vec3f, it: Lit) -> vec3f {
-  return lightWith(p, it, mix(BOUNCE, SKYLIGHT, it.n.y * 0.5 + 0.5) * mix(0.36, 1.0, it.open));
+  return lightWith(p, it, mix(offGround(p, it.n), SKYLIGHT, it.n.y * 0.5 + 0.5) * mix(0.36, 1.0, it.open));
+}
+
+/**
+ * What comes up off the ground to a surface that faces n: green over grass, gold over a sunny path and
+ * next to nothing in the shade. The further up it is, the wider the patch of ground that it has it from.
+ */
+fn offGround(p: vec3f, n: vec3f) -> vec3f {
+  // What lies flat gets none of it to speak of, and that is most of the picture
+  if (n.y > 0.92) { return SIDELIGHT; }
+  var high = max(p.y - groundAt(p.xz), 0.0);
+  let out_ = p.xz + n.xz * min(0.4 + 0.7 * high, 12.0);
+  var soil = textureSampleLevel(soils, smoothly, mapUv(out_), log2(max(1.5 * high, 1.0)));
+  // Over the footbridge it is the planks
+  let run = DECK_B.xz - DECK_A.xz;
+  let t = dot(p.xz - DECK_A.xz, run) / dot(run, run);
+  if (abs(t - 0.5) < 0.5 && distance(p.xz, DECK_A.xz + run * t) < DECK_HALF + 0.3 && p.y > mix(DECK_A.y, DECK_B.y, t) - 0.05) {
+    soil = PLANKS;
+  }
+  // and the most of it at the foot, for things to be seen to stand where they do
+  let much = 1.25 + 0.95 * exp(-high * 0.9);
+  return SIDELIGHT + soil.rgb * (SKYLIGHT + GROUND_SUN * soil.a * mix(0.30, 1.0, frame.detail.z)) * much;
 }
 
 /** What comes to the child from the world about them, on a surface that faces n. */

@@ -7,6 +7,7 @@ import type { Quality } from './quality.ts';
 import type { Shaders } from './shaders/index.ts';
 import { STROKE_LAYOUT } from './strokes.ts';
 import { SHADES } from './sun.ts';
+import { SOIL_FORMAT } from './soil.ts';
 
 export const HDR_FORMAT: GPUTextureFormat = 'rgba16float';
 export const VELOCITY_FORMAT: GPUTextureFormat = 'rg16float';
@@ -85,6 +86,18 @@ export function createLayouts(device: GPUDevice) {
         { binding: 1, visibility: FRAGMENT, sampler: { type: 'comparison' } },
         { binding: 2, visibility: FRAGMENT, texture: {} },
         { binding: 3, visibility: FRAGMENT, texture: { viewDimension: '2d-array' } },
+        { binding: 4, visibility: FRAGMENT, texture: {} },
+      ],
+    }),
+    /** The sun's view of a part of the place, while the light off the ground is worked out. */
+    soil: device.createBindGroupLayout({
+      entries: [
+        {
+          binding: 0,
+          visibility: FRAGMENT,
+          texture: { sampleType: 'depth', viewDimension: '2d-array' },
+        },
+        { binding: 1, visibility: FRAGMENT, sampler: { type: 'comparison' } },
       ],
     }),
     /** What the child sees on every side. */
@@ -324,6 +337,8 @@ export function createPipelines(
       beams,
       strokes,
       bounce,
+      soil,
+      spread,
       press,
     ] = await Promise.all([
       Promise.all(
@@ -421,6 +436,16 @@ export function createPipelines(
         primitive: { cullMode: 'back' },
       }),
       Promise.all([drawBounce(1), drawBounce(0.35)]),
+      drawScreen(
+        'Soil',
+        sceneModule,
+        ['soilVertex', 'soilFragment'],
+        layout(layouts.frame, layouts.soil),
+        { format: SOIL_FORMAT }
+      ),
+      drawScreen('Spread', glowModule, ['glowVertex', 'spreadFragment'], layout(layouts.glow), {
+        format: SOIL_FORMAT,
+      }),
       device.createComputePipelineAsync({
         label: 'Press',
         layout: 'auto',
@@ -445,6 +470,8 @@ export function createPipelines(
       beams,
       strokes,
       bounce: { whole: bounce[0], eased: bounce[1] },
+      soil,
+      spread,
       press,
     };
   };

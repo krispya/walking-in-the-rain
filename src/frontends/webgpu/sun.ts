@@ -27,7 +27,7 @@ const up = vec3.cross(vec3.create(), TO_SUN, side);
 export function aimSun(
   out: Float32Array,
   middle: Vec3,
-  { across, along }: (typeof SHADES)[number],
+  { across, along }: { across: number; along: number },
   pixels: number
 ) {
   const snap = (at: number, pixel: number) => Math.round(at / pixel) * pixel;

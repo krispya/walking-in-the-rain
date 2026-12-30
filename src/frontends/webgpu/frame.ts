@@ -23,7 +23,8 @@ const DISPLAY = 72;
 /** Where the child stands, and how tall. */
 export const CHILD = 76;
 const PAINTING = 80;
-const SUN = 84;
+/** The way to the sun. */
+export const SUN = 84;
 const DETAIL = 88;
 export const SUN_VIEWS = 92;
 const RAINED_BALLS = SUN_VIEWS + SHADES.length * 16;
