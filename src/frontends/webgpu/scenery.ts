@@ -331,7 +331,7 @@ export async function createScenery(
     structures: { ...uploadMesh('Structures', structures), blocks: structures.blocks },
     palms: [...place.palms, ...place.fanPalms].map(([x, y, z, height], i): Range => {
       const box = emptyBox();
-      growBox(box, [x, y + height - 2.1, z], FROND_ROOM);
+      growBox(box, [x, y + height - 3.6, z], FROND_ROOM);
       return { box, first: i * FRONDS, count: FRONDS };
     }),
     fronds: upload('Fronds', growFronds(place), VERTEX),

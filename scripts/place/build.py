@@ -37,6 +37,7 @@ import college  # noqa: E402
 import flat_top  # noqa: E402
 import june_1993  # noqa: E402
 import peppertree  # noqa: E402
+import portraits  # noqa: E402
 import roofs  # noqa: E402
 import survey  # noqa: E402
 import west_side  # noqa: E402
@@ -53,11 +54,13 @@ WEST, EAST, SOUTH, NORTH = survey.AREA
 CELL = 0.5
 COLS, ROWS = int((EAST - WEST) / CELL), int((NORTH - SOUTH) / CELL)
 rng = np.random.default_rng(7)
+# Numbers of its own for whatever stands somewhere, so that nothing else changes when it does
+own_numbers = lambda *where: np.random.default_rng([int(abs(v) * 100) for v in where])
 
 # In step with SPECIES in src/place/species.ts
 SPECIES = ["liveOak", "valleyOak", "sycamore", "cottonwood", "willow", "buckeye", "walnut", "cedar", "redwood",
            "garden", "pistache", "coyoteBrush", "muleFat", "tamarisk", "elder", "hedge", "cypress", "sheoak",
-           "eucalyptus", "elm", "fanPalm", "weeds", "pole", "wire"]
+           "eucalyptus", "elm", "fanPalm", "weeds", "pole", "wire", "birch", "maple", "pine"]
 KIND = {name: i for i, name in enumerate(SPECIES)}
 
 # The walk, along the ways on the street map, moved onto the middle of the track in the photograph. It
@@ -204,10 +207,14 @@ for a, b in zip(route[parts:], route[parts + 1:]):
     if a[1] < -30 and not FOOTBRIDGE[0][1] < a[1] < FOOTBRIDGE[1][1]:
         trails.append(LineString([a, b]).buffer(0.95))
 trails += arroyo.DIRT
-roads = unary_union(roads)
-walks = unary_union(walks).difference(roads)
+# Whatever stands in a street is on an island, and what comes up through a walk has a hole in it to do so
+beds = unary_union([Polygon(p) for p in arroyo.MEDIANS + arroyo.CUTS])
+roads = unary_union(roads).difference(beds)
+walks = unary_union([unary_union(walks).difference(unary_union([roads, beds])), *arroyo.RIMS])
 trails = unary_union(trails).difference(unary_union([roads, walks]))
 curb, walk, trail = drawn([roads]), drawn([walks]), drawn([trails])
+paved = unary_union([roads, walks])
+prepare(paved)
 
 
 def edge(mask, shape=None, reach=4.0):
@@ -373,6 +380,20 @@ near_palm, which = palm_tree.query(np.stack([x[plant], y[plant]], 1), distance_u
 reach = np.array([p[3] for p in palms] + [0.0])[which]
 # Near the trunk all of it is palm. Further out only the ends of the fronds are, up at the top.
 kept = ~((tall[plant] < reach + 0.9) & ((near_palm < 4.9) | (near_palm < 6.6) & (tall[plant] > reach - 7)))
+# How far each head goes out, as the middle one of sixteen ways round it, for a tree on one side or the next
+# palm on another to make no difference, and how far down from its top there are fronds without a break
+heads = []
+for k, (a, b, _, high) in enumerate(palms):
+    its = which == k
+    down, out = high - tall[plant][its], near_palm[its]
+    way = ((np.arctan2(y[plant][its] - b, x[plant][its] - a) / math.pi + 1) * 8).astype(int) % 16
+    ends = [np.quantile(out[some], 0.92) for some in ((way == j) & (down > 0.6) & (down < 4) for j in range(16)) if some.sum() > 8]
+    wide = float(np.clip(np.median(ends), 3, 4.4)) if len(ends) > 5 else 3.8
+    struck = np.histogram(down[(out > 1.1) & (out < 0.75 * wide)], np.arange(0, 9.1, 0.5))[0]
+    ended = np.flatnonzero((struck < 0.06 * struck.max()) & (np.arange(len(struck)) > 5))
+    deep = 0.5 * float(ended[0]) if len(ends) > 5 and len(ended) else 6.2
+    heads.append(arroyo.PALM_HEADS.get((a, b), (wide, max(deep, 4.5))))
+print("Their heads go", np.round([wide for wide, _ in heads], 1), "out and", np.round([deep for _, deep in heads], 1), "down")
 # and nor is the head of a lamp a leaf
 for a, b, high, _ in arroyo.LAMPS:
     kept &= ~((np.hypot(x[plant] - a, y[plant] - b) < 1.6) & (tall[plant] > high - 1.6))
@@ -418,6 +439,20 @@ for k, (a, b, wide, _) in enumerate(arroyo.CYPRESSES):
     rr, cc = np.mgrid[r - 5:r + 6, c - 5:c + 6]
     round_it = np.hypot(rr - r, cc - c) * CELL <= wide
     label[rr[round_it], cc[round_it]] = np.where(canopy[rr[round_it], cc[round_it]] > 0.5, len(parent) + k, 0)
+
+# and of the crowns that are known by their trunks, so has each
+by_trunk = {}
+for shape, trunks in arroyo.BY_TRUNK:
+    inside = np.bincount(label[drawn([shape])], minlength=label.max() + 1)
+    its = np.isin(label, 1 + np.flatnonzero(inside[1 : len(parent)] > 0.5 * np.bincount(label.ravel(), minlength=len(parent))[1 : len(parent)]))
+    r, c = np.nonzero(its)
+    nearest = cKDTree([spot[1:3] for spot in trunks]).query(np.stack([WEST + (c + 0.5) * CELL, NORTH - (r + 0.5) * CELL], 1))[1]
+    # They go by the numbers of what they are made of, or by some that nothing has, for all the others to keep theirs
+    area = np.bincount(label[r, c])
+    numbers = [int(k) for k in np.argsort(-area)[: len(trunks)] if area[k]]
+    numbers += [int(k) for k in np.setdiff1d(np.arange(1, len(parent)), [*np.unique(label), *by_trunk])[: len(trunks) - len(numbers)]]
+    label[r, c] = np.array(numbers)[nearest]
+    by_trunk |= dict(zip(numbers, trunks))
 
 bright = rgb.mean(-1)
 seen = [(name, p) for name, p in survey.sightings()]
@@ -475,7 +510,9 @@ for k in ids:
     ndvi, light = float(np.median(green[s][m])), float(np.median(bright[s][m]))
     creek = float(from_creek[rr, cc])
     draw = (math.sin(cx * 12.9898 + cy * 78.233) * 43758.5453) % 1
-    if k >= len(parent):
+    if k in by_trunk:
+        name = by_trunk[k][0]
+    elif k >= len(parent):
         name = "cypress"
     elif church[rr, cc] and H > 13 and dome < 0.5:
         name = "cedar"
@@ -507,7 +544,7 @@ for name, p in seen:
     if d < 9 and not trees[k]["seen"]:
         trees[k].update(name=species, seen=True)
 # and what was looked at one by one beats that
-nearest_tree = lambda a, b: min((math.hypot(t["x"] - a, t["y"] - b), k) for k, t in trees.items() if t["name"] != "cypress" and t["H"] > 2.8)
+nearest_tree = lambda a, b: min((math.hypot(t["x"] - a, t["y"] - b), k) for k, t in trees.items() if t["name"] != "cypress" and k not in by_trunk and t["H"] > 2.8)
 by_the_creek = [(name, a, b) for name, spots in arroyo_mocho.KINDS.items() for a, b in spots]
 for name, a, b, *trunk in by_the_creek + arroyo.TREES:
     d, k = nearest_tree(a, b)
@@ -517,6 +554,8 @@ for name, a, b, *trunk in by_the_creek + arroyo.TREES:
     trees[k]["name"] = name
     if trunk:
         trees[k].update(x=float(trunk[0]), y=float(trunk[1]), set=True)
+for k, (name, a, b, *_) in by_trunk.items():
+    trees[k].update(name=name, x=a, y=b, set=True)
 print(len(eaves), "were the edges of roofs")
 tally = {}
 for t in trees.values():
@@ -564,6 +603,33 @@ for k in spires:
         for turn in rng.random() * 6.283 + np.arange(5) * 1.257:
             way_out = np.array([math.cos(turn), math.sin(turn)])
             clumps.append(np.array([[*(np.array([a, b]) + way_out * out * 0.62), base + up_it + rng.normal(0, 0.12), *(way_out * 0.93), 0.35, 0.92, 0.8, k, up_it]]))
+
+# Where a tree can come out of the ground, with some of it all round
+unpaved = ~drawn([paved.buffer(0.5)]) & ~solid
+FLAT_ON = ("hedge", "weeds", "fanPalm")
+astray = [spot[:3] for spot in arroyo.PLANTED + [spot for _, trunks in arroyo.BY_TRUNK for spot in trunks] if contains_xy(paved, *spot[1:3])]
+assert not astray, f"these were put on a street or a walk by hand, and have no hole in it: {astray}"
+
+
+def rooted(tree, reach):
+    """Whether there is a place for the trunk of a tree. One that is over a street or a walk goes to the nearest ground beside it.
+
+    The laser has the crown, and its middle is only a guess at where the trunk is: a tree that leans out
+    from a yard has its middle over the asphalt. No tree grows out of that. Those that did stand in a street
+    are on the islands in arroyo.py."""
+    if tree["name"] in FLAT_ON or tree["H"] < 2.8 or not contains_xy(paved, tree["x"], tree["y"]):
+        return True
+    (r, c), out = cells(tree["x"], tree["y"]), int(reach / CELL) + 1
+    r0, c0 = max(0, r - out), max(0, c - out)
+    rr, cc = np.nonzero(unpaved[r0 : r + out + 1, c0 : c + out + 1])
+    a, b = WEST + (cc + c0 + 0.5) * CELL, NORTH - (rr + r0 + 0.5) * CELL
+    away = np.hypot(a - tree["x"], b - tree["y"])
+    if not len(away) or away.min() > reach:
+        return False
+    tree["x"], tree["y"] = float(a[away.argmin()]), float(b[away.argmin()])
+    return True
+
+
 def plant_one(name, a, b, high, wide):
     """A tree or a bush that the lidar did not strike: its number, and how high the ground is under it."""
     k = max(trees) + 1
@@ -571,9 +637,8 @@ def plant_one(name, a, b, high, wide):
     return k, float(height_at(a, b))
 
 
-# Nor did it tell the clipped bushes in the yards from the ground they stand on
-CLIPPED = west_side.CLIPPED + peppertree.CLIPPED
-for a, b, wide, high, *name in cedar_grove.SHRUBS + flat_top.SHRUBS + west_side.SHRUBS + peppertree.SHRUBS:
+def bush(a, b, wide, high, *name):
+    """Leaves all through a bush that nobody clips."""
     k, base = plant_one(name[0] if name else "hedge", a, b, high, wide / 2)
     rows = max(3, round(high / 0.42))
     for up_it in (np.arange(rows) + 0.5) / rows:
@@ -582,8 +647,10 @@ for a, b, wide, high, *name in cedar_grove.SHRUBS + flat_top.SHRUBS + west_side.
         for turn in rng.random() * 6.283 + np.arange(around) * 6.283 / around:
             way_out = np.array([math.cos(turn), math.sin(turn)]) * share * 0.8
             clumps.append(np.array([[*(np.array([a, b]) + way_out * wide * 0.36), base + up_it * high, *way_out, 0.3 + up_it * 0.5, 0.92, 0.62, k, up_it * high]]))
-# Those that are clipped close have leaves only on the outside, and some stand on bare stems
-for a, b, wide, high, foot in CLIPPED:
+
+
+def clipped(a, b, wide, high, foot):
+    """One that is clipped close has leaves only on the outside, and may stand on a bare stem."""
     k, base = plant_one("hedge", a, b, high, wide / 2)
     ball = high - foot
     many = round(10 * wide * (wide + ball))
@@ -594,6 +661,14 @@ for a, b, wide, high, foot in CLIPPED:
         way_out = np.array([math.cos(turn) * out, math.sin(turn) * out])
         h = foot + ball / 2 * (1 + rise * 0.9)
         clumps.append(np.array([[*(np.array([a, b]) + way_out * (wide / 2 - 0.16)), base + h, *way_out, rise, 0.6 + 0.35 * h / high, 0.5, k, h]]))
+
+
+# Nor did it tell the bushes in the yards from the ground they stand on
+CLIPPED = west_side.CLIPPED + peppertree.CLIPPED
+for one in cedar_grove.SHRUBS + flat_top.SHRUBS + west_side.SHRUBS + peppertree.SHRUBS:
+    bush(*one)
+for one in CLIPPED:
+    clipped(*one)
 # A hedge has leaves on its two sides, its ends and its flat top, and is dark within
 HEDGES = flat_top.HEDGES + west_side.HEDGES + peppertree.HEDGES
 for line, wide, high in HEDGES:
@@ -615,6 +690,36 @@ for line, wide, high in HEDGES:
             facing = side * lean + (along * (0.9 if s > line.length / 2 else -0.9) if is_end else 0)
             clumps.append(np.array([[*at, float(height_at(*at)) + h + rng.normal(0, 0.025), *facing, rise, 0.55 + 0.4 * h / high, 0.56, k, h]]))
 clumps = np.concatenate(clumps)
+
+
+
+def grown_to(leaves, foot, low, high, wide, rng):
+    """The leaves of a tree as they were when it was smaller, or larger, than the lidar has it: from how high to how high, and how far out.
+
+    They are as close together as they were, so there are fewer of them, or more."""
+    up = leaves[:, 9]
+    had = np.percentile(up, 1), np.percentile(up, 99), np.percentile(np.hypot(*(leaves[:, :2] - foot).T), 95)
+    low, high, wide = (was if now is None else now for was, now in zip(had, (low, high, wide)))
+    taller, wider = (high - low) / (had[1] - had[0]), wide / had[2]
+    many = np.arange(round(len(leaves) * taller * wider))
+    leaves = leaves[rng.permutation(len(leaves))[many % len(leaves)]]
+    leaves[:, :2] = foot + (leaves[:, :2] - foot) * wider
+    rise = low + (leaves[:, 9] - had[0]) * taller - leaves[:, 9]
+    # Those that are there twice are beside themselves
+    aside = rng.normal(0, 0.45, (len(leaves), 3)) * leaves[:, 7:8] * (many >= len(up))[:, None]
+    leaves[:, :3] += aside + np.c_[np.zeros((len(leaves), 2)), rise]
+    leaves[:, 9] += aside[:, 2] + rise
+    return leaves
+
+
+for k, tree in trees.items():
+    was_seen = portraits.crown((tree["x"], tree["y"]), float(height_at(tree["x"], tree["y"])))
+    is_its = clumps[:, 8] == k
+    if was_seen and tree["H"] > 4 and is_its.any():
+        its = grown_to(clumps[is_its], np.array([tree["x"], tree["y"]]), *was_seen, own_numbers(tree["x"], tree["y"], tree["H"]))
+        print(tree["name"], "of", round(tree["H"], 1), "m was", np.round(its[:, 9].max(), 1), "m high, with", is_its.sum(), "clumps, now", len(its))
+        tree.update(as_seen=True, H=float(its[:, 9].max()) + 0.3, R=float(np.percentile(np.hypot(*(its[:, :2] - [tree["x"], tree["y"]]).T), 90)))
+        clumps = np.vstack([clumps[~is_its], its])
 # What was cut down looked like whichever tree of its kind is most like it now
 struck_trees, many = [k for k, t in trees.items() if not t.get("planted")], np.bincount(clumps[:, 8].astype(int), minlength=max(trees) + 1)
 # and one bush has the shape of another, whatever they are
@@ -624,8 +729,9 @@ in_thicket = [(name, *bush) for name, bushes in arroyo_mocho.THICKET.items() for
 struck, as_struck = clumps, {k: dict(trees[k]) for k in struck_trees}
 
 
-def after_its_kind(name, a, b, high, wide):
+def after_its_kind(name, a, b, high, wide, rng=None):
     """Plants one, with the leaves of whichever is most like it."""
+    rng = rng or own_numbers(a, b, high)
     k, base = plant_one(name, a, b, high, wide)
     if high < 7 and name not in (*BUSHES, "liveOak", "valleyOak"):
         # A young tree is a ball of leaves, a little ragged, on a bare stem
@@ -638,7 +744,7 @@ def after_its_kind(name, a, b, high, wide):
         return np.c_[p, way_out * 0.92, 0.65 + 0.3 * rise, column * 0.8, column * k, p[:, 2] - base]
     alike = lambda t: abs(math.log(t["H"] / high)) + 0.6 * abs(math.log(t["R"] / t["H"] * high / wide)) + 0.004 * abs(t["away"] - trees[k]["away"])
     kin = BUSHES if name in BUSHES else (name,)
-    model = min((j for j in struck_trees if as_struck[j]["name"] in kin and many[j] > 9 * high * wide), key=lambda j: alike(as_struck[j]))
+    model = min((j for j in struck_trees if as_struck[j]["name"] in kin and many[j] > min(9 * high * wide, max(many[i] for i in struck_trees if as_struck[i]["name"] in kin) - 1)), key=lambda j: alike(as_struck[j]))
     leaves, tree = struck[struck[:, 8] == model].copy(), as_struck[model]
     heart, turn = np.median(leaves[:, :2], 0), rng.random() * 6.283
     turned = np.array([[math.cos(turn), -math.sin(turn)], [math.sin(turn), math.cos(turn)]])
@@ -654,7 +760,7 @@ def after_its_kind(name, a, b, high, wide):
     return leaves
 
 
-planted = [clumps] + [after_its_kind(*one) for one in arroyo.PLANTED + in_thicket]
+planted = [clumps] + [after_its_kind(*one, None if portraits.portrait(one[1:3], 0) else rng) for one in arroyo.PLANTED + in_thicket]
 print(len(planted) - 1, "after others of their kind,", sum(len(p) for p in planted[1:]), "clumps")
 
 
@@ -716,6 +822,13 @@ for patch in arroyo_mocho.WEEDS:
     size = 0.62 + 0.4 * drift + rng.uniform(-0.12, 0.12, len(a))
     column = np.ones(len(a))
     planted.append(np.c_[a, b, height_at(a, b) + 0.42 * size, column * 0, column * 0, column, 0.8 * column, size, k * column, 0.42 * size])
+# and the bushes on the islands, which come last for all the others to keep their numbers
+clumps = []
+for one in peppertree.ON_ISLAND:
+    bush(*one)
+for one in peppertree.CLIPPED_ON_ISLAND:
+    clipped(*one)
+planted += clumps
 shading |= drawn([Point(a, b).buffer(0.8 * wide) for a, b, _, wide in gums + [bush for _, *bush in in_thicket if bush[2] > 3]])
 clumps = np.concatenate(planted)
 clumps = clumps[np.isin(clumps[:, 8], list(trees))]
@@ -802,24 +915,34 @@ def bow(a, middle, b, wide, tree, pieces=5):
 # How the boughs of whatever has a single trunk leave it. For each meter out, how much lower down the
 # trunk than its end a bough begins, how far it arches over the straight way, how thick a trunk is for
 # its height, how much of the trunk is bare, and how many boughs there are to a meter of it
-SPIRES = dict(cedar=(-0.06, 0.13, 0.021, 0.12, 1.5), redwood=(-0.1, 0.06, 0.021, 0.15, 1.6), sheoak=(0.75, 0.10, 0.013, 0.2, 1.3), cypress=(0, 0, 0.016, 0, 0))
+SPIRES = dict(cedar=(-0.06, 0.13, 0.021, 0.12, 1.5), redwood=(-0.1, 0.06, 0.021, 0.15, 1.6), cypress=(0, 0, 0.016, 0, 0),
+              # and its boughs climb out of the trunk
+              pine=(0.28, -0.05, 0.019, 0.24, 1.7))
 
 
 def grow_spire(tree, crown, foot):
     """A trunk that goes all the way up, and boughs that come off it on every side."""
     H, (lift, arch, stout, bare, many) = tree["H"], SPIRES[tree["name"]]
-    # It wanders a little on the way up, and spreads where it goes into the ground
-    steps = np.unique(np.r_[0, 0.35, 0.9, np.arange(2.2, H * 0.97, 2.4), H * 0.97])
-    sway = nd.gaussian_filter1d(rng.normal(0, 0.012 * H, (len(steps), 2)), 1.6, axis=0) * np.minimum(1, steps / 4)[:, None]
+    # It wanders a little on the way up, unless it is known how, and spreads where it goes into the ground
+    known = tree.get("known")
+    steps = np.unique(np.r_[0, 0.35, 0.9, np.arange(2.2, H * 0.97, 1.6 if known else 2.4), H * 0.97])
+    sway = nd.gaussian_filter1d(rng.normal(0, 0.012 * H, (len(steps), 2)), 1.6, axis=0) * np.minimum(1, steps / 4)[:, None] * (0 if known else 1)
+    if "lean" in tree:
+        sway += axis_of(tree, steps)
     stem = foot + np.c_[sway, steps]
     girth = stout * H * (1 - steps / H) ** 0.85 + 0.012 + 0.45 * stout * H * np.exp(-steps / 0.45)
+    if known and known["radius"] is not None:
+        # As thick as it was seen to be, and above that it thins to nothing at the top
+        end = known["trunk"][-1, 2]
+        girth = np.where(steps <= end, np.interp(steps, known["trunk"][:, 2], known["radius"]), known["radius"][-1] * ((H - steps) / (H - end)).clip(0, 1) ** 0.85)
+        girth = np.maximum(girth, 0.012 + 0.004 * (H - steps))
     limbs.append((foot - [0, 0, 0.4], stem[0], girth[0] * 1.15, girth[0], tree))
     for i in range(len(steps) - 1):
         limbs.append((stem[i], stem[i + 1], girth[i], girth[i + 1], tree))
     if tree["away"] > 100 or not many or len(crown) < 6:
         return
     on_stem = lambda h: np.array([np.interp(h, steps, stem[:, k]) for k in range(3)])
-    out = np.hypot(*(crown - foot)[:, :2].T)
+    out = np.hypot(*(crown[:, :2] - np.array([np.interp(crown[:, 2] - foot[2], steps, stem[:, k]) for k in (0, 1)]).T).T)
     # What is far outside the rest was struck on some other tree
     left = out < 1.25 * np.percentile(out, 88)
     low = max(bare * H, np.percentile(crown[:, 2], 3) - foot[2])
@@ -887,8 +1010,10 @@ def grow_gum(tree):
 def grow(tree, crown):
     """Runs branches from the foot of a tree to the middle of each part of its crown."""
     tree["x"], tree["y"] = beside(np.array([tree["x"], tree["y"]]), 2.7)
-    foot = np.array([tree["x"], tree["y"], float(height_at(tree["x"], tree["y"]))])
-    name, H, tree["foot"] = tree["name"], tree["H"], foot
+    if not tree.get("set"):
+        rooted(tree, tree["R"] + 1)
+    foot = foot_of(tree)
+    name, H, tree["foot"], known = tree["name"], tree["H"], foot, tree.get("known")
     if name in SPIRES:
         grow_spire(tree, crown, foot)
         return
@@ -908,7 +1033,11 @@ def grow(tree, crown):
     step = max(min(0.45, 0.15 * H), 0.045 * H + 0.08) * stride
     # The stems of a bush are no thicker than the twigs of a tree
     finest = min(finest, 0.0045 * H) if tree["away"] < 45 else finest
-    limbs.extend((*length, tree) for length in growth.colonize(foot, crown, name, H, step, finest, rng, over))
+    if not known and name in growth.WANDERS and H > 7:
+        known = growth.wandering(name, H, np.median(crown[:, :2], 0) - foot[:2], rng)
+    if known:
+        tree["traced"] = growth.traced(foot, known)
+    limbs.extend((*length, tree) for length in growth.colonize(foot, crown, name, H, step, finest, rng, over, known))
 
 
 def hold(tree, crown, mine):
@@ -986,7 +1115,7 @@ clumps = clumps[clumps[:, 8] > 0]
 # and a thin slice of a crown is some of the one next to it
 slices, many = 0, np.bincount(clumps[:, 8].astype(int), minlength=newest)
 for k, tree in list(trees.items()):
-    if not (0 < many[k] < 90 and tree["H"] > 5.5 and tree["R"] < 0.26 * tree["H"]) or tree.get("planted") or tree.get("set") or tree["seen"] or tree["name"] in ("cypress", *growth.SPIRES):
+    if not (0 < many[k] < 90 and tree["H"] > 5.5 and tree["R"] < 0.26 * tree["H"]) or tree.get("planted") or tree.get("set") or tree["seen"] or tree["name"] in ("cypress", "sheoak", *growth.SPIRES):
         continue
     its = np.flatnonzero(clumps[:, 8] == k)
     close = np.flatnonzero((np.abs(clumps[:, 0] - tree["x"]) < 9) & (np.abs(clumps[:, 1] - tree["y"]) < 9) & (clumps[:, 8] != k) & (many[clumps[:, 8].astype(int)] > 2 * many[k]))
@@ -1002,6 +1131,18 @@ clumps = clumps[clumps[:, 8] > 0]
 few = [k for k, tree in trees.items() if tree["H"] > 2.5 and 0 < (clumps[:, 8] == k).sum() < 7]
 clumps = clumps[~np.isin(clumps[:, 8], few)]
 print(len(parted), "plants stood under others, and", slices, "were slices")
+# Of those that nobody has seen the foot of, some would come up through a street
+standing, moved, nowhere = set(np.unique(clumps[:, 8]).astype(int)), 0, []
+for k in sorted(standing):
+    tree = trees[k]
+    if tree.get("planted") or tree.get("set"):
+        continue
+    was = tree["x"], tree["y"]
+    if not rooted(tree, tree["R"] + 1):
+        nowhere.append(k)
+    moved += was != (tree["x"], tree["y"])
+clumps = clumps[~np.isin(clumps[:, 8], nowhere)]
+print(moved, "trunks were over a street or a walk and went to the ground beside it, and", len(nowhere), "had none near")
 
 # ---- Back to June of 1993, along the creek
 
@@ -1017,7 +1158,7 @@ was_under = under(clumps)
 gone, smaller, drop, anew = 0, 0, np.zeros(len(clumps), bool), []
 for k, tree in trees.items():
     here = np.array([tree["x"], tree["y"]])
-    if tree.get("planted") or tree["name"] in ("cypress", *growth.SPIRES) or not june_1993.REACH.contains(Point(here)):
+    if tree.get("planted") or tree.get("as_seen") or tree["name"] in ("cypress", "sheoak", *growth.SPIRES) or not june_1993.REACH.contains(Point(here)):
         continue
     its = np.flatnonzero(clumps[:, 8] == k)
     size, there = then.crown(*here, tree["R"])
@@ -1042,7 +1183,7 @@ for k, tree in trees.items():
         clumps[its, :2] = there + (clumps[its, :2] - here) * size
         clumps[its, 9] *= size
         clumps[its, 2] = height_at(*clumps[its, :2].T) + clumps[its, 9]
-        drop[its] = rng.random(len(its)) > size**1.6
+        drop[its] = own_numbers(*here, tree["H"]).random(len(its)) > size**1.6
         tree.update(x=float(there[0]), y=float(there[1]), H=high, R=wide)
         smaller += 1
 # Of what is as large as it was, some was hardly struck at all, and would be a few leaves on poles
@@ -1057,7 +1198,7 @@ for k in np.flatnonzero(struck_now):
         anew.append((tree["name"] if tree["name"] in (*BUSHES, "liveOak", "valleyOak") else "willow", tree["x"], tree["y"], tree["H"], max(tree["R"], 0.4 * tree["H"])))
 clumps = np.concatenate([clumps[~drop], *(after_its_kind(*one) for one in anew)])
 # and what stood there then and does not now: young trees, and brush
-room = (wild | park) & (from_route < 70) & (from_route > 1.4) & (from_creek > 3) & (roof == 0) & ~grove & contains_xy(june_1993.REACH, then.x, then.y)
+room = (wild | park) & unpaved & (from_route < 70) & (from_route > 1.4) & (from_creek > 3) & (roof == 0) & ~grove & contains_xy(june_1993.REACH, then.x, then.y)
 standing = np.unique(clumps[:, 8]).astype(int)
 young, saplings = [], 0
 for a, b, wide, is_tree in then.others(room, [(trees[k]["x"], trees[k]["y"], trees[k]["R"]) for k in standing], 1.1, 3.4):
@@ -1111,7 +1252,8 @@ def stands(clumps):
             if many and len(group) < 5:
                 continue
             r, c = cells(*clumps[group, :2].mean(0))
-            name = tree["name"] if many else ("willow" if from_creek[r, c] < 9 else "elder" if top > 2.6 else "coyoteBrush") if wild[r, c] or park[r, c] else "garden" if top > 2.8 else "hedge"
+            # Beside a cedar that is another cedar, for they were planted together
+            name = tree["name"] if many or tree["name"] == "cedar" and top > 6 else ("willow" if from_creek[r, c] < 9 else "elder" if top > 2.6 else "coyoteBrush") if wild[r, c] or park[r, c] else "garden" if top > 2.8 else "hedge"
             # It comes up where its leaves are thickest
             wide = float(growth.outmost(name, top, top))
             near = cKDTree(clumps[group, :2])
@@ -1120,6 +1262,11 @@ def stands(clumps):
             new = max(trees) + 1
             trees[new] = dict(tree, x=float(heart[:, 0].mean()), y=float(heart[:, 1].mean()), H=float(np.percentile(heart[:, 9], 96)) + 0.3, R=min(tree["R"], wide), name=name)
             trees[new].pop("set", None)
+            if not rooted(trees[new], wide):
+                del trees[new]
+                keep[group] = False
+                dropped += len(group)
+                continue
             clumps[group, 8] = new
             turn.append((new, group))
             apart += 1
@@ -1128,6 +1275,131 @@ def stands(clumps):
 
 
 clumps = stands(clumps)
+
+
+def foot_of(tree):
+    return np.array([tree["x"], tree["y"], float(height_at(tree["x"], tree["y"]))])
+
+
+def leaning(tree, leaves):
+    """How far to the east and to the north of its foot the top of a tree that goes up to a point is.
+
+    That is where its highest leaves were struck. No trunk leans by more than one in sixteen, so whatever is
+    further off than that is something else."""
+    high = leaves[:, 2] - tree["foot"][2]
+    off = np.median(leaves[high > 0.9 * high.max(), :2], 0) - tree["foot"][:2]
+    return off * min(1, 0.06 * tree["H"] / max(np.hypot(*off), 1e-6))
+
+
+def axis_of(tree, h):
+    """Where the middle of the trunk of one of those is at some heights, from its foot: as it was traced, as far as that goes, and from there to its top."""
+    h, H = np.asarray(h, float), tree["H"]
+    if not tree["known"]:
+        # It stands upright, and leans the more the higher
+        return tree["lean"] * ((h / H).clip(0, 1) ** 1.6)[..., None]
+    line = tree["known"]["trunk"]
+    end = line[-1]
+    traced_ = np.stack([np.interp(h, line[:, 2], line[:, k]) for k in (0, 1)], -1)
+    return traced_ + (tree["lean"] - end[:2]) * (((h - end[2]) / max(H - end[2], 1)).clip(0, 1) ** 1.3)[..., None]
+
+
+# Some trees are known one by one, from a photograph. See portraits.py
+known_trees = {}
+for k, tree in trees.items():
+    is_its = clumps[:, 8] == k
+    if not is_its.any() or tree["name"] == "cypress":
+        continue
+    tree["foot"] = foot_of(tree)
+    # and not whatever bush is at the foot of it
+    tree["known"] = portraits.portrait((tree["x"], tree["y"]), tree["foot"][2], clumps[is_its, :3] - tree["foot"]) if tree["H"] > 4 else None
+    if tree["known"]:
+        known_trees[k] = tree
+    if tree["name"] in growth.SPIRES:
+        tree["lean"] = leaning(tree, clumps[is_its, :3])
+lost = [one["at"] for one in portraits.PORTRAITS if all(math.dist(one["at"], (t["x"], t["y"])) > 0.8 for t in trees.values() if t["H"] > 4 and "foot" in t)]
+assert not lost, f"these are in portraits.py, and no tree with leaves stands there: {lost}, but {[(t['name'], round(t['x'], 1), round(t['y'], 1), t['H']) for t in trees.values() if min(math.dist(spot, (t['x'], t['y'])) for spot in lost) < 6]}"
+
+
+def tipped(leaves, tree):
+    """The leaves of a deodar cedar in level tiers, one over another, with a long thin tip that stands out of the top.
+
+    That is how it is known from far off. The laser hardly strikes a tip that is thin, and an old cedar loses it
+    and goes flat, as those by the church had by 2021. How long it was is from a photograph where one shows it."""
+    own, H = own_numbers(*tree["foot"][:2], 3), tree["H"]
+    long = own.uniform(0.17, 0.23) * min(H, 19)
+    top, under = portraits.leader((tree["x"], tree["y"]), tree["foot"][2]) or (H + 0.3 * long, H - 0.7 * long)
+    tree.update(H=top, lean=tree["lean"] * 0.7)
+    off = leaves[:, :2] - tree["foot"][:2] - axis_of(tree, leaves[:, 9])
+    out, down = np.hypot(*off.T), top - leaves[:, 9]
+    # The rest is broad again as soon as the tip has come out of it
+    leaves, off, out = (v[out < 0.6 + 1.6 * (under - leaves[:, 9])] for v in (leaves, off, out))
+    apart, turn = own.uniform(1.0, 1.25), np.arctan2(off[:, 1], off[:, 0])
+    tier = (leaves[:, 9] + 0.14 * out + 0.3 * np.sin(2 * turn + own.uniform(0, 6.283)) + 0.2 * np.sin(5 * turn)) / apart
+    nearer = -0.62 * apart * (tier - np.round(tier))
+    leaves[:, 2] += nearer
+    leaves[:, 9] += nearer
+    tip = []
+    for n, h in enumerate(np.arange(under - 0.4, top - 0.2, 0.36)):
+        # Short level shoots all round it, in whorls with a gap between them
+        wide = 0.05 + 0.13 * (top - h)
+        for k in range(4 if wide > 0.3 else 3):
+            way = n * 2.39996 + k * 6.283 / (4 if wide > 0.3 else 3) + own.normal(0, 0.25)
+            way_out = np.array([math.cos(way), math.sin(way)])
+            far = wide * own.uniform(0.35, 0.8)
+            at = tree["foot"][:2] + axis_of(tree, h) + way_out * far
+            tip.append([*at, tree["foot"][2] + h - 0.1 * far, *(way_out * 0.8), 0.6, 0.95, 0.22 + 0.36 * wide, leaves[0, 8], h - 0.1 * far])
+    tip.append([*(tree["foot"][:2] + axis_of(tree, top)), tree["foot"][2] + top - 0.12, 0, 0, 1, 1, 0.24, leaves[0, 8], top - 0.12])
+    return np.vstack([leaves, tip])
+
+
+for k, tree in trees.items():
+    is_its = clumps[:, 8] == k
+    if tree["name"] == "cedar" and tree["H"] > 8 and is_its.sum() > 20:
+        clumps = np.vstack([clumps[~is_its], tipped(clumps[is_its], tree)])
+# Where several go up to a point close together the laser has them as one hill. Each is as slim as it was
+for k, (*_, slope) in ((k, spot) for k, spot in by_trunk.items() if len(spot) > 3):
+    is_its = clumps[:, 8] == k
+    off = clumps[:, :2] - trees[k]["foot"][:2] - axis_of(trees[k], clumps[:, 9])
+    clumps = clumps[~is_its | (np.hypot(*off.T) < 0.7 + slope * (clumps[is_its, 9].max() - clumps[:, 9]))]
+# and the she-oaks in the open are not one heap of leaves but many plumes
+for k, tree in trees.items():
+    if tree["name"] == "sheoak" and min(math.dist((tree["x"], tree["y"]), spot) for spot in arroyo.OPEN) < 0.5:
+        is_its = clumps[:, 8] == k
+        clumps = np.vstack([clumps[~is_its], cleared(growth.plumes(clumps[is_its], np.random.default_rng(k)))])
+
+
+def leaved(k, tree):
+    """Leaves for the boughs that a photograph shows and the lidar has nothing on, as they are elsewhere on that tree, and for the shoots on its trunk."""
+    its, more = clumps[clumps[:, 8] == k], []
+    near, rng = cKDTree(its[:, :3]), own_numbers(*tree["foot"][:2])
+    trunk = tree["known"]["trunk"]
+    for line in tree["known"]["boughs"] + [trunk] * (tree["name"] not in growth.SPIRES):
+        along = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
+        for s in np.arange(along[-1], (0.8 if line is trunk else 0.4) * along[-1], -1.3):
+            at = tree["foot"] + [np.interp(s, along, line[:, i]) for i in range(3)]
+            gap, one = near.query(at)
+            if gap < (0.6 if s == along[-1] else 1.1):
+                continue
+            # What is round some place in the crown, brought here
+            some = its[near.query_ball_point(its[one, :3], 1.25)].copy()
+            by = at + [0, 0, 0.15] - some[:, :3].mean(0)
+            some[:, :3] += by
+            some[:, 9] += by[2]
+            more.append(some)
+    for h, out in tree["known"]["tufts"]:
+        many = round(16 * out)
+        turn, rise = rng.uniform(0, 2 * np.pi, many), rng.uniform(-0.5, 0.5, many)
+        way_out = np.c_[np.cos(turn), np.sin(turn)]
+        at = tree["foot"][:2] + [np.interp(h, trunk[:, 2], trunk[:, i]) for i in (0, 1)] + way_out * (out * rng.uniform(0.5, 0.8, many))[:, None]
+        more.append(np.c_[at, tree["foot"][2] + h + rise * out, way_out * 0.9, rise, np.full(many, 0.7), np.full(many, 0.45), np.full(many, k), h + rise * out])
+    return more
+
+
+for k, tree in known_trees.items():
+    if tree["known"]["thin"]:
+        off = cKDTree(growth.traced(tree["foot"], tree["known"])).query(clumps[:, :3])[0]
+        clumps = clumps[(clumps[:, 8] != k) | (clumps[:, 9] < tree["known"]["thin"] * tree["H"]) | (off < 0.75)]
+clumps = np.vstack([clumps, *(some for k, tree in known_trees.items() for some in leaved(k, tree))])
 now_under = under(clumps)
 taken_away = was_under & ~now_under
 shading = shading & ~nd.binary_dilation(taken_away) | now_under
@@ -1138,14 +1410,20 @@ clumps = clumps[order]
 starts = np.searchsorted(clumps[:, 8], sorted(trees))
 ends = np.searchsorted(clumps[:, 8], sorted(trees), side="right")
 kept = np.ones(len(clumps), bool)
+everything_else = rng
 for (k, tree), a, b in zip(sorted(trees.items()), starts, ends):
     tree["clumps"] = b - a
+    # Numbers of its own, for no other tree to grow differently when one does
+    rng = own_numbers(tree["x"], tree["y"], tree["H"])
     # From close by it shows that a bush too has branches, and that they come up from one place
     if (b > a or tree["name"] == "fanPalm") and tree["away"] < 170 and (tree["H"] > 2.6 or tree["H"] > 1.1 and tree["away"] < 45 and tree["name"] not in ("hedge", "weeds", "cypress")):
         before = len(limbs)
         grow(tree, clumps[a:b, :3])
         if b > a and tree["away"] < 45 and len(limbs) > before and tree["name"] != "cypress":
             kept[a:b] = hold(tree, clumps[a:b, :3], limbs[before:])
+rng = everything_else
+in_the_way = [(t["name"], *np.round(t["foot"][:2], 1)) for t in trees.values() if "foot" in t and t["name"] not in FLAT_ON and t["H"] > 2.8 and contains_xy(paved, *t["foot"][:2])]
+assert not in_the_way, f"these grow out of a street or a walk: {in_the_way}"
 limbs = growth.bend(limbs, over)
 held = np.flatnonzero(kept)
 limbs, lost = growth.trim(limbs, clumps[held, :3], np.array([id(trees[int(k)]) for k in clumps[held, 8]]))
@@ -1155,6 +1433,13 @@ held = np.flatnonzero(kept)
 limbs, lost = growth.confine(limbs, clumps[held, :3], np.array([id(trees[int(k)]) for k in clumps[held, 8]]))
 kept[held[lost]] = False
 assert not growth.strays(limbs), "some wood is further out than its plant may go"
+# What was traced in a photograph is still as it was traced, but for the very tip
+for tree in known_trees.values():
+    its = np.vstack([a + (b - a) * np.linspace(0, 1, 24)[:, None] for a, b, *_, whose in limbs if whose is tree])
+    line = growth.traced(tree["foot"], tree["known"])
+    off = cKDTree(its).query(line[line[:, 2] < tree["foot"][2] + 0.96 * tree["H"]])[0].max()
+    print("the", tree["name"], "at", (round(float(tree["x"]), 1), round(float(tree["y"]), 1)), "is as it was traced to within", round(off, 2), "m")
+    assert off < 0.4, "a tree in portraits.py did not grow as it was traced"
 for a, b, top, arms in college.POLES:
     foot = np.array([a, b, float(height_at(a, b))])
     pole = dict(name="pole")
@@ -1307,7 +1592,7 @@ for p, yy, xx in shells:
 yard = Parts(0)
 for line, wide, high in HEDGES:
     yard.masonry(line, high - 0.2, height_at, wide - 0.35, "hedge", 1.6)
-for a, b, wide, high, foot in CLIPPED:
+for a, b, wide, high, foot in CLIPPED + peppertree.CLIPPED_ON_ISLAND:
     yard.ball(a, b, wide - 0.44, high - 0.2, foot + 0.2 if foot else 0, height_at)
 for line, high in arroyo_mocho.WALL:
     yard.masonry(line, high, height_at, 0.2, "blocks", 3.2)
@@ -1479,11 +1764,12 @@ on_map = lambda line: [(round(float(a), 2), round(-float(b), 2)) for a, b in lin
     curbs=[dict(isRed=color == "red", points=on_map(line)) for color, line in arroyo.CURBS],
     agaves=[(a, -b, wide) for a, b, wide in peppertree.AGAVES],
     lamps=[(a, -b, high, arm) for a, b, high, arm in arroyo.LAMPS],
+    lanterns=[(a, -b, high) for a, b, high in arroyo.LANTERNS],
     hydrants=on_map(peppertree.HYDRANTS),
     creek=[(*game(a, b, h), round(float(w), 2)) for (a, b), h, w in zip(stream, water, half)],
     traffic=on_map(through),
     fences=[dict(kind=kind, points=[game(a, b, height_at(a, b)) for a, b in line]) for kind, line in fence_rows],
-    palms=[(*game(a, b, g), round(h, 2)) for a, b, g, h in palms if (a, b, h) not in arroyo_mocho.PALMS],
+    palms=[(*game(a, b, g), round(h, 2), round(wide, 1), round(deep, 1)) for (a, b, g, h), (wide, deep) in zip(palms, heads) if (a, b, h) not in arroyo_mocho.PALMS],
     fanPalms=[(*game(a, b, height_at(a, b)), high) for a, b, high, _ in fan_palms],
     tanks=[(*game(a, b, g), round(r, 2), round(h, 2)) for a, b, g, r, h in tanks],
     trunks=[(round(float(t["x"]), 2), round(-float(t["y"]), 2), round(0.016 * t["H"] + 0.04, 2)) for t in trees.values() if t["H"] > 5 and (t["away"] < 76 or 28 < t["x"] < 188 and 80 < t["y"] < 216) and (t["clumps"] or t["name"] == "fanPalm")],
@@ -1493,7 +1779,7 @@ print({p.name: f"{p.stat().st_size // 1024} KB" for p in sorted(OUT.iterdir())})
 if len(sys.argv) > 1:
     # A map of all of it, to check by eye
     COLORS = dict(liveOak=(40, 90, 50), valleyOak=(150, 140, 50), sycamore=(220, 170, 60), cottonwood=(250, 210, 40), willow=(150, 200, 90), buckeye=(170, 110, 70),
-                  walnut=(200, 200, 80), cedar=(20, 110, 110), redwood=(110, 50, 40), garden=(90, 150, 80), pistache=(230, 80, 40), coyoteBrush=(110, 130, 90),
+                  walnut=(200, 200, 80), cedar=(20, 110, 110), redwood=(110, 50, 40), pine=(80, 80, 40), birch=(230, 230, 220), maple=(190, 210, 90), garden=(90, 150, 80), pistache=(230, 80, 40), coyoteBrush=(110, 130, 90),
                   muleFat=(130, 170, 120), tamarisk=(200, 140, 160), elder=(120, 120, 180), hedge=(60, 130, 90), cypress=(0, 70, 40), sheoak=(130, 120, 60),
                   eucalyptus=(150, 170, 190), elm=(210, 220, 60), fanPalm=(0, 255, 120), weeds=(190, 160, 110))
     view = (tone * 255).astype(np.uint8)

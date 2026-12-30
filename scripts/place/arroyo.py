@@ -12,7 +12,7 @@ air lie 1.2 m to the west of the lidar, and that has been put right here.
 """
 
 import numpy as np
-from shapely.geometry import LineString, Polygon, box
+from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
 
 # From the north to the south: how far north, then the edge of the asphalt on the west, the white line
@@ -48,6 +48,22 @@ def strip(points, wide):
 NORTH_CORNER = [(34.0, 76), (34.2, 72), (35.2, 69.2), (37.2, 67.4), (40, 66.6), (46, 65.6), (54, 64.0), (60, 61.6), (66, 58.6), (72, 54.6)]
 SOUTH_CORNER = [(34.2, 41), (34.6, 45), (35.6, 48), (38, 50.2), (42, 51), (49, 50.8), (55, 48.6), (60, 45.6), (66, 41.4), (72, 37.6)]
 
+
+def island(a, b, wide, wider=None):
+    """The outline of an island in a street, round at either end, from the middle of one to that of the other."""
+    ends = [Point(p).buffer(r, quad_segs=5) for p, r in ((a, wide), (b, wider or wide))]
+    return [(round(x, 2), round(y, 2)) for x, y in ends[0].union(ends[1]).convex_hull.exterior.coords[:-1]]
+
+
+# Trees do stand in the middle of this street, each on an island with a curb round it. The lidar has the
+# islands fifteen centimeters over the asphalt, and the concrete of their edges brighter. The first parts the
+# ways in and out of the mouth, under a tall she-oak that is in two of the pictures from 2007. The next has
+# a lamp, a clipped bush and a tree on it in the one from 2011, and is wider at the end of the bush. The last
+# is in the turning circle, and has a rim of concrete as wide as a walk.
+MOUTH, TEAR = island((37.65, 57.25), (47.2, 56.35), 0.95), island((78.75, 41.3), (82.75, 39.6), 0.95, 1.4)
+CIRCLE = island((113.5, 33.0), (113.5, 28.2), 3.0)
+MEDIANS = [MOUTH, TEAR, CIRCLE]
+
 # ---- The church: a road in from the street, the lot, and a drive between the palms to College Avenue
 
 NORTH_CURB = [(34.1, 127.2), (35.0, 126.0), (36.5, 125.4), (50, 125.4), (58, 125.6), (66.6, 126.2), (70.6, 130.8), (70.9, 153)]
@@ -77,6 +93,8 @@ def well(x, y, side=2.4, turned=40):
 # from the air of 2023 and of now, after most of the trees had gone.
 WELLS = [well(102.6, 135.1), well(100.2, 118.9), well(101.2, 103.3, 2.8),
          [(78.3, 124.3), (76.6, 118.6), (80.9, 119.6)], [(80.8, 104.0), (85.8, 102.8), (86.4, 99.8), (82.4, 98.8)]]
+# and one tree comes up through the sidewalk across the street, where a square was left out of it
+CUTS = [well(17.5, 28.6, 1.1, 45)]
 # The asphalt between two gutters of concrete
 WAY_IN = Polygon([(32, 119.7), (36.5, 119.7), (50, 119.8), (58, 120.3), (67.5, 121.3), (71.5, 116), (73, 116), (73, 130), (71, 130),
                   (66.5, 124.9), (58, 124.3), (50, 124.1), (36.5, 124.1), (32, 124.1)])
@@ -115,6 +133,8 @@ CONCRETE = [
     CHURCH_ROAD.difference(box(70, 80, 80, 160)),
     Polygon([*WALK_CURB, *WALK_CURB_EAST[1:], *WALK_INNER]).buffer(0), strip([(x + 0.75, y - 0.3) for x, y in DRIVE_EAST], 1.4),
     strip([(41.6, 200.4), (42.2, 199), (72.4, 153.4)], 2.8)]
+# and what lies on an island
+RIMS = [Polygon(CIRCLE).difference(Polygon(CIRCLE).buffer(-0.95))]
 # Bare dirt between the wall and the road, on the way down to the footbridge
 DIRT = [Polygon([(17.1, 13.2), (19.6, 14.6), (20.8, 8), (21.9, 2), (23.3, -4), (25.3, -10), (26.6, -13), (24.2, -13.5), (22.2, -8.5), (20.9, -5), (19.9, -1), (18.8, 4), (18, 9)])]
 # Where all that is known by hand, and the street map is not asked
@@ -134,7 +154,7 @@ YARDS = [box(-40, -8, 13, 206), Polygon([(35.5, 67), (150, 20), (150, 80), (70, 
 MULCH = [
     box(4.3, 104.6, 14.1, 113.7), box(4.3, 117, 14.1, 126.2), box(35.6, 77.6, 38, 96.5), Polygon([(37, 45.4), (39, 49.6), (45, 50.4), (49, 49.4), (49, 45), (42, 43.6)]),
     Polygon([(13.8, 76.5), (15.4, 76.5), (15.4, 89), (12.6, 86), (9, 86), (9, 82), (13, 80.2)]), box(11, 90, 14.1, 96.5),
-    *[Polygon(p) for p in WELLS]]
+    *[Polygon(p) for p in WELLS + CUTS + [MOUTH, TEAR]], Polygon(CIRCLE).buffer(-0.95)]
 
 # ---- Paint on the road: its color, how wide, how long each dash is and how far it is to the next, and where
 
@@ -146,6 +166,8 @@ PAINT = [
     # Turning lanes and the crossing at College Avenue
     ("white", 0.12, None, [(27.4, 204.5), (27.4, 181)]), ("white", 0.3, None, [(20.9, 205.2), (33.4, 205.2)]),
     *[("white", 0.3, None, [(17.2, y), (33.8, y)]) for y in (207.4, 210.4)],
+    # The gutters of the islands in Peppertree, which are of concrete and lie level with the asphalt
+    *[("concrete", 0.42, None, [*Polygon(p).buffer(0.29).exterior.coords]) for p in (MOUTH, TEAR)],
     # Round the corner into Peppertree
     ("white", 0.12, None, [(38.6 - 3.2 * float(np.cos(t)), 58.5 + 7.5 * float(np.sin(t))) for t in np.linspace(0, np.pi / 2, 14)])]
 
@@ -195,7 +217,7 @@ CURBS = [
     ("red", NORTH_CURB[2:6] + [(70.4, 130.6)]), ("plain", [(70.7, 131.2), (70.9, 153.2), *LOT_NORTH]), ("red", SOUTH_CURB[2:6] + [(70.7, 115.2)]), ("plain", SOUTH_CURB[6:]),
     ("red", WALK_CURB), ("plain", [(74, 97), *LOT_SOUTH[1:]]), ("plain", DRIVE_WEST[1:-1]), ("plain", DRIVE_EAST[1:-1]),
     *[("red" if k else "plain", [*p, p[0]]) for k, p in enumerate(ISLANDS)],
-    *[("plain", [*p, p[0]]) for p in WELLS],
+    *[("plain", [*p, p[0]]) for p in WELLS + MEDIANS],
     ("plain", along(5, 204, 128)), ("plain", along(5, 114, 75)),
     # The corners between these are ramps
     ("plain", [(36.4, 68.1), *NORTH_CORNER[3:]]), ("plain", [(36.7, 49.0), *SOUTH_CORNER[3:]]), ("plain", along(5, 41, BRIDGE[0] + 1))]
@@ -206,44 +228,72 @@ CURBS = [
 FENCES = [
     [(61.5, 30), (54, 11)], [(42.4, 97.5), (58, 97.5)], [(61, 97.5), (70, 97.5)], [(60.8, 95), (58.5, 66)], [(39.1, 78.6), (42.2, 78.6)]]
 # Lamps on black poles in the lot, and one over the street: where, how high, and which way its arm goes
+# A lantern on a black post, on the second island of Peppertree Place: where, and how high
+LANTERNS = [(78.75, 41.35, 5.2)]
 LAMPS = [(120.9, 133.2, 7.0, None), (79.2, 137.2, 7.0, None), (122.2, 101.6, 7.0, None), (17.2, 58, 8.6, 0)]
 
 # ---- Trees
 
 # Canary Island date palms that are not in the rows
+# How far out the heads of some went in 2007 and how far down from the top, by the photographs, for they were
+# cut back before the lidar was flown. The first still had its old fronds on.
+PALM_HEADS = {(41.5, 45.2): (4.2, 8.5), (48, 48): (4.0, 7.2), (40.4, 22.4): (3.9, 6.7)}
 PALMS = [(67, 152.5), (70, 139.7), (69.2, 133.3), (70.5, 110.5), (69.2, 103.3), (68.2, 90.8), (77.2, 90.7), (41.5, 45.2), (48, 48), (40.4, 22.4), (60, 64.5), (-7.5, 99)]
 # Where nothing stood that is lower than so many meters: the lidar has what has been planted there since
 CLEARED = [
     (box(5, 13, 16.6, 44.5), 2.4), (Polygon([(35, 14), (41, 14), (41, 45), (35, 46)]), 5), (box(35.2, 77.5, 41.8, 86.5), 3), (box(35.2, 86.5, 42.4, 101), 30),
+    # The bush on the island is put back by hand, and the tree over it had no boughs so low. Nor did the she-oak
+    # on the corner hang over the house, or anything hide the feet of the birches
+    (box(74.6, 36.6, 86.4, 47.4), 3.3), (box(35.2, 80.8, 50, 96), 30), (box(69.4, 30.6, 76.9, 38.2), 2.6),
+    # and only low bushes stood in front of the pines
+    (box(78.2, 27.8, 84.2, 34.4), 30),
     (box(4.3, 98, 14.8, 126.6), 30), (box(5.2, 78.6, 16, 90), 30), (box(9.3, 134.6, 19.6, 149), 30), (box(4.9, 134, 9.3, 149), 3), (box(76, 97, 126, 142), 30)]
 # Trees that have been cut down since, by their crowns in the photographs: what, where, how high and how far
 # out they went. Those of the lot had only just been planted.
 PLANTED = [
     ("cedar", 94, 195, 13, 5.2), ("cedar", 109, 200, 12, 4.8), ("cedar", 77.5, 202, 11, 4.2), ("cedar", 71.5, 192, 10, 3.6), ("cedar", 98, 178.5, 11, 4.0), ("cedar", 121, 203.5, 10, 3.6),
-    ("pistache", 79.4, 136.8, 4.4, 1.5), ("pistache", 102.6, 135.1, 5.0, 1.8), ("pistache", 122.4, 133.6, 4.2, 1.5), ("pistache", 79.8, 120.0, 4.6, 1.7), ("pistache", 100.2, 118.9, 4.8, 1.8),
+    ("pistache", 78.6, 137.6, 4.4, 1.5), ("pistache", 102.6, 135.1, 5.0, 1.8), ("pistache", 122.4, 133.6, 4.2, 1.5), ("pistache", 79.8, 120.0, 4.6, 1.7), ("pistache", 100.2, 118.9, 4.8, 1.8),
     ("pistache", 121.2, 119.2, 4.6, 1.7), ("pistache", 82.0, 102.8, 4.2, 1.5), ("pistache", 101.2, 103.3, 5.0, 1.9), ("pistache", 123.2, 102.2, 4.4, 1.5),
     # Across the street: two with red leaves and a green one before the tan house, a dark one on the lawn
     # north of it, one before the tiled house, and one in the sidewalk by the iron gate
-    ("pistache", 6.6, 110.6, 6.1, 2.2), ("pistache", 11.9, 124.4, 6.2, 2.3), ("garden", 9.0, 120.4, 6.6, 2.3), ("redwood", 11.2, 139.3, 10, 3.3), ("garden", 10.3, 83.7, 5.7, 2.1), ("garden", 17.5, 28.6, 8.2, 2.5)]
+    ("pistache", 6.6, 110.6, 6.1, 2.2), ("pistache", 11.9, 124.4, 6.2, 2.3), ("garden", 9.0, 120.4, 6.6, 2.3), ("redwood", 11.2, 139.3, 10, 3.3), ("garden", 10.3, 83.7, 5.7, 2.1), ("garden", 17.5, 28.6, 8.2, 2.5),
+    # and the birch further up the drive
+    ("birch", 75.8, 29.0, 11.0, 2.3)]
+# Crowns that the lidar has in pieces, or several as one, by the trunks that hold them up. Whatever lies mostly
+# in the first belongs to whichever of the trunks is nearest: what each is, and where it comes out of the ground.
+# The last number is for those that go up to a point: how much wider each is for every meter down from it.
+BY_TRUNK = [
+    # The she-oak on the corner, and the one on the island in the mouth of Peppertree, each with one stout trunk
+    # that both pictures of 2007 have there
+    (Polygon([(31.5, 66), (46.5, 65), (47.5, 78), (44, 84), (32, 83)]), [("sheoak", 37.3, 74.8)]),
+    (box(39, 51.4, 52, 64), [("sheoak", 45.9, 56.5)]),
+    # On the other two islands
+    (box(74.6, 36.6, 86.4, 47.4), [("maple", 80.05, 40.85)]), (box(108.6, 25.6, 117.6, 36.2), [("garden", 113.4, 30.8)]),
+    # White birches by the drive behind the ranch, and the four pines that stand over everything beyond them
+    (box(69.4, 30.6, 76.9, 38.2), [("birch", 74.3, 34.3)]), (Polygon([(87, 11), (104, 11), (104, 25), (99, 31), (87, 31)]), [("pine", 94.1, 23.2, 0.21), ("pine", 97.7, 22.6, 0.21), ("pine", 97.3, 19.6, 0.21), ("pine", 92.8, 18.4, 0.21)]),
+    # By the drive to the church: one at the corner of the street, and one on either side whose crowns meet over it
+    (box(28.5, 119, 40.4, 134), [("cedar", 37.5, 126.8)]), (Polygon([(47, 115.8), (60.6, 115.8), (60.6, 129), (55, 130.6), (47, 130.6)]), [("cedar", 56.6, 126.6), ("cedar", 56.2, 117.3)])]
 # What each of the rest is, by its shape in the lidar and its color from the air, with where its trunk
 # comes out of the ground if that could be seen
 TREES = [
     # Deodar cedars, in tiers, in front of the church and round it
-    ("cedar", 36.1, 126.4, 37.5, 126.8), ("cedar", 44.0, 126.6), ("cedar", 52.6, 120.1, 56.2, 117.3), ("cedar", 51.8, 113.5), ("cedar", 46.3, 107.1), ("cedar", 66.9, 117.8, 63.2, 117.3),
+    ("cedar", 44.0, 126.6), ("cedar", 51.8, 113.5), ("cedar", 46.3, 107.1), ("cedar", 66.9, 117.8, 63.2, 117.3),
     ("cedar", 65.2, 125.8, 63.4, 126.9), ("cedar", 49.4, 159.9), ("cedar", 55.1, 153.6), ("cedar", 62.8, 198.5), ("cedar", 143.3, 197.1), ("cedar", 127.0, 191.0), ("cedar", 128.5, 176.6),
     ("cedar", 116.5, 166.4), ("cedar", 160.0, 101.4), ("cedar", 170.8, 106.8), ("cedar", 185.3, 105.3), ("cedar", 88.6, 85.2),
     # and more of them across the street
     ("cedar", 8.0, 182.4), ("cedar", -13.0, 197.5), ("cedar", 9.0, 165.4),
     # She-oaks: tall, fine and drooping, on pale trunks
     ("sheoak", 59.3, 132.7, 60, 133), ("sheoak", 53.1, 98.7), ("sheoak", 63.6, 108.4, 64.2, 111),
-    # and at the corners of Peppertree Place, and behind the brick wall
-    ("sheoak", 39.5, 74.5, 37.8, 74.8), ("sheoak", 45.9, 53.9, 44.9, 49.0), ("sheoak", 16.7, -1.2, 16.9, -0.4),
-    ("redwood", 10.6, 45.8), ("redwood", 121.3, 78.8), ("redwood", 11.4, 203.4), ("redwood", -20.2, 23.2), ("redwood", 95.6, 20.4),
+    # and behind the brick wall
+    ("sheoak", 16.7, -1.2, 16.9, -0.4),
+    ("redwood", 10.6, 45.8), ("redwood", 121.3, 78.8), ("redwood", 11.4, 203.4), ("redwood", -20.2, 23.2),
     ("liveOak", 47.1, 10.9), ("liveOak", 40.8, 4.5), ("liveOak", 53.1, 1.9), ("liveOak", 20.0, -21.2), ("liveOak", 23.1, -13.2), ("liveOak", 11.1, 152.8),
     ("liveOak", -4.0, 156.0), ("valleyOak", 32.9, -35.0), ("valleyOak", 199.1, 138.9), ("valleyOak", 199.4, 128.7), ("valleyOak", 177.0, 72.5),
     ("garden", 2.2, 58.4), ("garden", 13.7, 74.8), ("pistache", 57, 47), ("cedar", 89.7, 167.7), ("cedar", 87.1, 188.9), ("cedar", 76.8, 176.4),
     # Behind the house across from the church, and beside it, brown at this time of year
     ("valleyOak", -17.0, 106.5), ("valleyOak", -9.0, 107.0), ("valleyOak", 8.0, 131.0)]
+# She-oaks that stand in the open, with the sky between their plumes, by their trunks. Those by the church are close and dark.
+OPEN = [(37.3, 74.8), (45.9, 56.5), (16.9, -0.4)]
 # Italian cypresses, thin and close together round one house and a tall pair by another: where,
 # how wide, and how high if they were higher than what is left of them
 CYPRESSES = [(x, y, 1.0, None) for x, y in (

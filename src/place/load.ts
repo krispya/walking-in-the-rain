@@ -21,9 +21,9 @@ export type Survey = {
     walks: [west: number, east: number] | null;
     points: Vec3[];
   }[];
-  /** Lines painted on the asphalt. A dash is how long each one is, and how far on the next begins. */
+  /** Lines painted on the asphalt, and gutters let into it. A dash is how long each one is, and how far on the next begins. */
   paint: {
-    color: 'white' | 'yellow' | 'blue';
+    color: 'white' | 'yellow' | 'blue' | 'concrete';
     width: number;
     dash?: [long: number, every: number];
     points: [x: number, z: number][];
@@ -34,6 +34,8 @@ export type Survey = {
   curbs: { isRed: boolean; points: [x: number, z: number][] }[];
   /** Lamps on poles, and which way the arm of one goes that hangs over the street. */
   lamps: [x: number, z: number, height: number, arm: number | null][];
+  /** and lanterns, each on top of a black post. */
+  lanterns: [x: number, z: number, height: number][];
   hydrants: [x: number, z: number][];
   /** What is planted in a front yard, and how far across each is. */
   agaves: [x: number, z: number, across: number][];
@@ -43,8 +45,8 @@ export type Survey = {
   fences: { kind: 'board' | 'rail'; points: Vec3[] }[];
   /** The middle of the street that cars are seen on, from the north to the south. */
   traffic: [x: number, z: number][];
-  /** Where each palm stands, and how high its crown reaches. */
-  palms: [x: number, y: number, z: number, height: number][];
+  /** Where each palm stands, how high its crown reaches, how far out, and how far down from the top. */
+  palms: [x: number, y: number, z: number, height: number, reach: number, depth: number][];
   /** The same for the one that has fans and not fronds. Its trunk is among the limbs. */
   fanPalms: [x: number, y: number, z: number, height: number][];
   tanks: [x: number, y: number, z: number, radius: number, height: number][];

@@ -205,10 +205,15 @@ SHRUBS = [
     (40.6, 90.6, 2.0, 3.4, "garden"), (40.8, 85.4, 1.3, 2.4, "garden"), 
     # Roses along the pickets
     (63.6, 63.2, 1.2, 1.1, "garden"), (66.2, 62.2, 1.3, 1.5, "garden"), (67.9, 62.6, 1.2, 1.2, "garden"), (68.4, 64.6, 1.1, 1.1, "garden"), (63.2, 74.0, 1.0, 1.2, "garden")]
+# On the island in the mouth of the street: a green bush at the foot of the she-oak, and low brown ones
+ON_ISLAND = [
+    (44.3, 56.7, 1.5, 1.4, "hedge"), (38.5, 57.2, 0.9, 0.4, "coyoteBrush"), (40.0, 57.0, 1.1, 0.5, "coyoteBrush"), (41.7, 56.9, 1.0, 0.4, "coyoteBrush"), (47.4, 56.3, 0.8, 0.4, "coyoteBrush")]
 # Clipped round: where, how far across and how high, and how far up it begins where it stands on bare stems
 CLIPPED = [
     (39.4, 33.9, 2.1, 2.75, 0.85), (39.2, 36.4, 1.9, 1.35, 0.25), (39.5, 29.5, 1.8, 2.65, 0.8), (39.2, 26.6, 1.7, 1.25, 0.2), (39.4, 24.2, 2.1, 2.6, 0.8), (38.7, 41.0, 2.5, 1.35, 0.0), (39.9, 42.8, 1.9, 1.8, 0.0),
     (41.4, 76.6, 1.2, 1.1, 0.0), (43.4, 71.9, 1.3, 0.9, 0.0), (46.2, 71.8, 1.4, 1.0, 0.0), (49.6, 72.0, 1.5, 0.95, 0.0), (65.0, 69.9, 1.1, 0.8, 0.0)]
+# and on the second island
+CLIPPED_ON_ISLAND = [(82.6, 39.65, 2.4, 1.5, 0.0)]
 HEDGES = [([(38.6, 95.6), (38.5, 87), (38.4, 79.3)], 1.5, 2.15)]
 # A clump of yucca by the ranch
 AGAVES = [(38.9, 31.9, 2.3), (39.3, 30.9, 2.5), (38.7, 30.7, 1.8)]

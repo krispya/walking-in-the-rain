@@ -8,21 +8,10 @@ import { writeColumns } from '../scripts/columns.ts';
 import { readChild } from '../src/frontends/webgpu/meshes/child.ts';
 import { readColumns } from '../src/place/columns.ts';
 import type { LimbColumns } from '../src/place/limbs.ts';
-import { joinRecords, loadGrowth, type PlaceMap } from '../src/place/load.ts';
 import { SPECIES } from '../src/place/species.ts';
-import { readPlace, readPlaceFile } from './place.ts';
+import { readPlace, readTrees } from './place.ts';
 
 const unpack = (file: Uint8Array) => [...readColumns(new Uint8Array(file).buffer)];
-
-/** All the trees, the nearest first. */
-async function readTrees(place: PlaceMap) {
-  const { near, far } = loadGrowth(readPlaceFile, place);
-  const parts = [(await near).trees, (await far).trees];
-  return {
-    leaves: joinRecords(parts.map(({ leaves }) => leaves)),
-    limbs: joinRecords(parts.map(({ limbs }) => limbs)),
-  };
-}
 
 await test('columns come back as they were, whatever they are guessed from', () => {
   let seed = 7;

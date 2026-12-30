@@ -12,13 +12,13 @@ LEADER, PARTED, SHRUB = "leader", "parted", "shrub"
 HABITS = dict(
     cottonwood=(LEADER, 1, 0.26, 0.9, 0.22), sycamore=(LEADER, 1, 0.24, 0.7, 0.10), pistache=(PARTED, 4, 0.30, 0.8, 0.12), walnut=(PARTED, 3, 0.26, 0.8, 0.10),
     eucalyptus=(LEADER, 1, 0.34, 0.9, 0.20), elm=(PARTED, 3, 0.26, 1.0, 0.20), liveOak=(PARTED, 4, 0.18, 0.65, 0.02), valleyOak=(PARTED, 4, 0.24, 0.7, 0.05),
-    garden=(PARTED, 3, 0.26, 0.8, 0.12), willow=(SHRUB, 5, 0.06, 0.9, 0.16), elder=(SHRUB, 5, 0.06, 0.8, 0.10), buckeye=(SHRUB, 4, 0.10, 0.7, 0.05), tamarisk=(SHRUB, 5, 0.05, 0.9, 0.12),
+    garden=(PARTED, 3, 0.26, 0.8, 0.12), sheoak=(PARTED, 5, 0.30, 0.85, 0.20), maple=(PARTED, 5, 0.22, 0.95, 0.42), birch=(PARTED, 3, 0.05, 1.0, 0.28), willow=(SHRUB, 5, 0.06, 0.9, 0.16), elder=(SHRUB, 5, 0.06, 0.8, 0.10), buckeye=(SHRUB, 4, 0.10, 0.7, 0.05), tamarisk=(SHRUB, 5, 0.05, 0.9, 0.12),
     coyoteBrush=(SHRUB, 4, 0.05, 0.8, 0.05), muleFat=(SHRUB, 6, 0.04, 0.9, 0.2))
 # How much a bough may turn from one step to the next: the cosine of 28 degrees
 STRAIGHT = 0.883
 # and how far from the way the wood goes it may leave it: of 60
 FORWARD = 0.5
-SPIRES = ("cedar", "redwood", "sheoak")
+SPIRES = ("cedar", "redwood", "pine")
 # How far out from its foot each goes where it is widest, for its height. An oak is broader than it is tall.
 SPREAD = {LEADER: 0.5, PARTED: 0.65, SHRUB: 0.9}
 BROAD = dict(liveOak=0.75, valleyOak=0.75)
@@ -35,6 +35,9 @@ def outmost(name, H, up):
     from half of the way up do boughs go out as far as the kind does. What goes up to a point is widest low
     down, but not at the ground, and a thicket comes up in many places, each of them no wider than this."""
     up = np.clip(up, 0, None)
+    if name == "cedar":
+        # A deodar in the open is about as broad as it is tall, right down to its lowest boughs, and draws in only near its top
+        return np.minimum(min(0.52 * H, 8) * np.clip((H + 0.5 - up) / (0.42 * H), 0, 1) ** 0.8 + 0.8, 1.5 + 2.2 * up)
     if name in SPIRES:
         return np.minimum(0.10 * H + 0.25 * np.clip(H - up, 0, None) + 0.8, 1.5 + 2.2 * up)
     habit = SHRUB if name in ("hedge", "weeds") else HABITS.get(name, HABITS["garden"])[0]
@@ -74,7 +77,7 @@ def split(crown, up, size, name, H):
     if name in SPIRES:
         # Whatever goes up to a point is narrow, the more so the higher
         heart = np.median(crown[up > 0.5 * H, :2], 0) if (up > 0.5 * H).sum() > 6 else crown[:, :2].mean(0)
-        own &= np.hypot(*(crown[:, :2] - heart).T) < 0.10 * H + 0.29 * (H - up) + 0.8
+        own &= np.hypot(*(crown[:, :2] - heart).T) < (outmost(name, H, up) + HANG if name == "cedar" else 0.10 * H + 0.29 * (H - up) + 0.8)
     if own.sum() < 12:
         return np.ones(n, bool)
     which = np.flatnonzero(own)
@@ -95,10 +98,90 @@ def split(crown, up, size, name, H):
     return own
 
 
-def colonize(foot, crown, name, H, step, finest, rng, over):
+# How far apart the plumes of a she-oak are, and how much of what the laser struck is in one and not between two
+PLUMES, IN_PLUME = 3.0, 0.52
+
+
+def plumes(leaves, rng):
+    """The leaves of a she-oak drawn together into plumes, with curtains that hang from them and the sky between.
+
+    The laser goes through leaves as fine as these and strikes them all the way in, so a crown comes out of
+    it as one solid heap. The columns of `leaves` are those of the clumps in build.py."""
+    at, up = leaves[:, :3], leaves[:, 9]
+    # Taller than they are wide, so what is over or under another counts as nearer
+    flat = at * [1, 1, 0.6]
+    hearts = [int(np.argmax(up))]
+    gap = np.linalg.norm(flat - flat[hearts[0]], axis=1)
+    while gap.max() > PLUMES:
+        hearts.append(int(gap.argmax()))
+        gap = np.minimum(gap, np.linalg.norm(flat - flat[hearts[-1]], axis=1))
+    hearts = flat[hearts]
+    for _ in range(6):
+        mine = cKDTree(hearts).query(flat)[1]
+        hearts = np.array([flat[mine == k].mean(0) if (mine == k).any() else heart for k, heart in enumerate(hearts)])
+    off, mine = cKDTree(hearts).query(flat)
+    keep, hung = np.zeros(len(leaves), bool), []
+    for k in range(len(hearts)):
+        its = np.flatnonzero(mine == k)
+        # One that is by itself at the end of a low bough looks like a small palm
+        if len(its) < 5 or at[its, 2].mean() < at[:, 2].min() + 0.22 * np.ptp(at[:, 2]):
+            continue
+        inside = its[off[its] <= np.quantile(off[its], IN_PLUME * rng.uniform(0.85, 1.15))]
+        keep[inside] = True
+        # From the lower side of it hang a few strands, the longer the further out from the trunk they are
+        low = inside[np.argsort(at[inside, 2])[: max(2, len(inside) // 5)]]
+        for n in range(1, 3):
+            some = leaves[low[rng.random(len(low)) < 0.75 / n]].copy()
+            drop = 0.62 * n * rng.uniform(0.7, 1.2, len(some))
+            some[:, 2] -= drop
+            some[:, 9] -= drop
+            some[:, :2] += rng.normal(0, 0.12, (len(some), 2))
+            some[:, 6] *= 0.85
+            hung.append(some[some[:, 9] > 3.2])
+    return np.vstack([leaves[keep], *hung])
+
+
+# How far up the trunk of one that nobody has traced goes before it is lost in the crown, for its height, and how
+# far to one side it bends on the way, for its length. She-oaks do so the most: compare those in portraits.py.
+WANDERS = dict(sheoak=(0.56, 0.030))
+
+
+def wandering(name, H, toward, rng):
+    """A trunk such as the ones that were measured, for a tree that was not: it bends a little, one way and then another.
+
+    It is as portraits.py gives them, and leans `toward` the middle of its leaves, but no more than trees do."""
+    share, much = WANDERS[name]
+    top = share * H
+    up = np.linspace(0, top, max(3, round(top / 0.5) + 1))
+    t = up / top
+    lean = np.asarray(toward, float) * 0.35
+    lean *= min(1, 0.12 * top / max(np.hypot(*lean), 1e-6))
+    turn, curl = rng.uniform(0, 2 * np.pi), rng.uniform(1.2, 2.4)
+    # The upper of the two bends is off to another side than the lower
+    one, two = (np.array([np.cos(a), np.sin(a)]) for a in (turn, turn + curl))
+    bow = np.sin(np.pi * np.minimum(t / 0.62, 1)) ** 2
+    back = np.sin(np.pi * ((t - 0.38) / 0.62).clip(0, 1)) ** 2
+    off = lean * (t**1.5)[:, None] + much * top * rng.uniform(0.7, 1.3) * (bow[:, None] * one + 0.9 * back[:, None] * two)
+    return dict(trunk=np.c_[off, up], radius=None, boughs=[], tufts=[])
+
+
+def _along(line, step):
+    """Places about a step apart along a line, from where it begins to its end."""
+    s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
+    at = np.linspace(0, s[-1], max(2, round(s[-1] / step) + 1))
+    return np.array([np.interp(at, s, axis) for axis in line.T]).T
+
+
+def traced(foot, known):
+    """Places all along what is known of a tree, for the rest of the work on its wood to leave that alone."""
+    return np.vstack([_along(foot + line, 0.1) for line in (known["trunk"], *known["boughs"])])
+
+
+def colonize(foot, crown, name, H, step, finest, rng, over, known=None):
     """Lengths of wood from the foot of a tree to all parts of its crown: where each begins and ends, and its radii.
 
-    Each stretch of leaves pulls on whatever wood is nearest, which grows a step that way, until none is out of reach."""
+    Each stretch of leaves pulls on whatever wood is nearest, which grows a step that way, until none is out of
+    reach. What is `known` of its trunk and its boughs, as portraits.py has it, is there from the start and stays."""
     habit, many, low, stiff, rise = HABITS.get(name, HABITS["garden"])
     if H < 5 and habit != SHRUB:
         habit, many, low = PARTED, 3, 0.2
@@ -116,19 +199,46 @@ def colonize(foot, crown, name, H, step, finest, rng, over):
     lean = (heart - foot)[:2] * 0.35
     lean *= min(1, 0.26 * fork / max(np.hypot(*lean), 1e-6))
     top = over(foot + [*lean, fork])
+    if known:
+        trunk = foot + known["trunk"]
+        tall = known["trunk"][-1, 2]
+        fork = max(0.12, min([max(fork, 0.9), 0.6 * tall, *(line[0, 2] - 0.05 for line in known["boughs"])]))
+        on_trunk = lambda h: np.array([np.interp(h, known["trunk"][:, 2], axis) for axis in trunk.T])
+        top = on_trunk(fork)
     # Leaves inside the crown shade one another out, and what carries those outside goes through there
     axis = np.c_[np.interp(crown[:, 2], (top[2], crown[:, 2].max()), (top[0], heart[0])), np.interp(crown[:, 2], (top[2], crown[:, 2].max()), (top[1], heart[1]))]
     pull = crown if len(crown) < 1400 else crown[rng.choice(len(crown), 1400, replace=False)]
     inner = rng.choice(len(crown), min(len(crown), 700))
     depth = rng.uniform(0.25, 0.85, len(inner))[:, None]
     middle = np.c_[axis[inner], top[2] + (crown[inner, 2] - top[2]) * 0.72]
+    if known:
+        # There is a trunk in the middle of it already
+        inside = up[inner] * 0.72 < tall
+        middle[inside] = on_trunk(np.maximum(up[inner][inside] * 0.72, fork)).T
     pull = np.vstack([pull, middle + (crown[inner] - middle) * depth])
     pull = pull[pull[:, 2] > top[2] - 0.5 * H]
     nodes, above, way = [top], [-1], [unit(unit(top - foot) + [0, 0, 0.8])]
-    started = [0]
-    if habit != LEADER:
+    follow, tip = {}, 0
+    if known:
+        # What was traced: the trunk from there on, and the boughs, each from the nearest place on what is there by then
+        rest = np.vstack([top, trunk[known["trunk"][:, 2] > fork + 0.1]])
+        for line in (rest, *(foot + line for line in known["boughs"])):
+            line, on = _along(line, min(step, 0.8)), int(np.linalg.norm(np.array(nodes) - line[0], axis=1).argmin())
+            for n, p in enumerate(line[1:]):
+                nodes.append(p)
+                above.append(on)
+                way.append(unit(p - nodes[on]))
+                if n or len(nodes) == 2:
+                    follow[on] = len(nodes) - 1
+                on = len(nodes) - 1
+            tip = tip or on
+    measured = len(nodes) if known else 0
+    # The rest parts where the trunk ends, and one that was traced has parted some already
+    beyond = crown[crown[:, 2] > nodes[tip][2] - 0.5] if known else crown
+    if habit != LEADER and len(beyond) > (5 if known else 0):
+        top, many = nodes[tip], max(2, many - 2) if known else many
         # The first few go out evenly to the sides that have the most leaves
-        toward = unit(crown - top)
+        toward = unit(beyond - top)
         seeds = [toward[np.argmax(toward @ unit(np.array([rng.normal(), rng.normal(), 0.8])))]]
         while len(seeds) < many:
             seeds.append(toward[np.argmin((toward @ np.array(seeds).T).max(1))])
@@ -138,10 +248,9 @@ def colonize(foot, crown, name, H, step, finest, rng, over):
         for s in seeds:
             go = unit(s + [0, 0, 0.9 if habit == PARTED else 0.6])
             nodes.append(top + go * step)
-            above.append(0)
+            above.append(tip)
             way.append(go)
-            started.append(len(nodes) - 1)
-    children = {0: many if habit != LEADER else 0}
+    children = dict(zip(*(v.tolist() for v in np.unique(above[1:], return_counts=True)))) if len(above) > 1 else {}
     left = np.ones(len(pull), bool)
     for _ in range(220):
         here = np.array(nodes)
@@ -177,6 +286,8 @@ def colonize(foot, crown, name, H, step, finest, rng, over):
         if not grew:
             break
     nodes, above = np.array(nodes), np.array(above)
+    # What was traced is not to be smoothed, straightened or drawn in, for it is as it is
+    free = np.arange(len(nodes)) >= measured
     held = np.bincount(cKDTree(nodes).query(crown)[1], minlength=len(nodes)) * 1.0 + 0.4
 
     def carried():
@@ -187,23 +298,23 @@ def colonize(foot, crown, name, H, step, finest, rng, over):
         for k in range(1, len(nodes)):
             if above[k] not in lead or load[k] > load[lead[above[k]]]:
                 lead[above[k]] = k
-        return load, lead
+        return load, lead | follow
 
     load, lead = carried()
     for _ in range(3):
-        ends = np.array([k for k in lead if k > 0], int)
+        ends = np.array([k for k in lead if k > 0 and free[k]], int)
         smooth = nodes.copy()
         smooth[ends] = nodes[ends] * 0.5 + (nodes[above[ends]] + nodes[[lead[k] for k in ends]]) * 0.25
         nodes = smooth
     for _ in range(80):
         # No bough has an elbow. Where one turns too much at once, that place is drawn in until it does not
-        ends = np.array([k for k in lead if k > 0], int)
+        ends = np.array([k for k in lead if k > 0 and free[k]], int)
         before, after = nodes[above[ends]], nodes[[lead[k] for k in ends]]
         sharp = (unit(nodes[ends] - before) * unit(after - nodes[ends])).sum(1) < STRAIGHT
         nodes[ends[sharp]] = (nodes[ends] * 0.5 + (before + after) * 0.25)[sharp]
         # and none leaves the wood it grows from backward. One that would begins further down it
         run = np.vstack([unit(nodes[:1] - foot), unit(nodes[1:] - nodes[above[1:]])])
-        back = [k for k in range(1, len(nodes)) if above[k] > 0 and lead[above[k]] != k and run[k] @ run[above[k]] < FORWARD]
+        back = [k for k in range(max(measured, 1), len(nodes)) if above[k] > 0 and lead[above[k]] != k and run[k] @ run[above[k]] < FORWARD]
         if back:
             above[back] = above[above[back]]
             load, lead = carried()
@@ -212,13 +323,22 @@ def colonize(foot, crown, name, H, step, finest, rng, over):
     # Each is as thick as all that hangs on it needs
     girth = load ** (1 / 2.35)
     base = 0.019 * H + 0.03 if habit != SHRUB else 0.011 * H + 0.02
+    if known and known["radius"] is not None:
+        base = float(np.interp(fork, known["trunk"][:, 2], known["radius"]))
     girth *= base / girth[0]
     # A trunk thins on the way up, however much there is at the top of it
     girth = np.minimum(girth, base * (1 - 0.72 * ((nodes[:, 2] - foot[2]) / H).clip(0, 1) ** 1.2))
     keep = girth > finest
     keep[0] = True
+    if known:
+        keep |= ~free
+        if known["radius"] is not None:
+            girth[: tip + 1] = np.interp(nodes[: tip + 1, 2] - foot[2], known["trunk"][:, 2], known["radius"])
+        for k in range(1, len(nodes)):
+            # and nothing is thicker than what it grows from
+            girth[k] = min(girth[k], girth[above[k]] * (1 if lead[above[k]] == k else 0.8))
     # A branch does not leap over the path from one side of it to the other, but rises to it from afar
-    ends = np.array([k for k in lead if k > 0], int)
+    ends = np.array([k for k in lead if k > 0 and free[k]], int)
     before, after = above[ends], np.array([lead[k] for k in ends], int)
     for turns in range(24):
         need = np.array([over(p.copy())[2] - p[2] for p in nodes])
@@ -246,9 +366,19 @@ def colonize(foot, crown, name, H, step, finest, rng, over):
     wood = []
     # The trunk leaves the ground upright and spreads where it goes in
     top = nodes[0]
-    steps = [-0.3, 0.12, 0.45, *np.linspace(0.45, fork, 4)[1:]] if fork > 0.8 else [-0.3, fork]
-    stem = [foot + [*((top - foot)[:2] * (max(h, 0) / fork) ** 1.5), h] if h < fork else top for h in steps]
+    if known:
+        steps = [-0.3, 0.12, 0.45, *np.linspace(0.45, fork, max(3, round(fork / 0.7)))[1:]] if fork > 0.8 else [-0.3, fork]
+        stem = [foot + [0, 0, -0.3], *(on_trunk(h) for h in steps[1:-1]), top]
+    else:
+        steps = [-0.3, 0.12, 0.45, *np.linspace(0.45, fork, max(4, round(fork / 0.6)))[1:]] if fork > 0.8 else [-0.3, fork]
+        # and is a little bent from there to where it parts, each its own way
+        own = np.random.default_rng([int(abs(v) * 100) for v in foot])
+        turn, much = own.uniform(0, 2 * np.pi), own.uniform(0.012, 0.03) * fork * (fork > 1.5)
+        sway = lambda t: much * np.array([np.cos(turn), np.sin(turn)]) * np.sin(2 * np.pi * min(t, 1) ** 0.8) * min(1, 3 * t)
+        stem = [foot + [*((top - foot)[:2] * (max(h, 0) / fork) ** 1.5 + sway(max(h, 0) / fork)), h] if h < fork else top for h in steps]
     round_ = girth[0] * (1 + 0.55 * np.exp(-np.maximum(steps, 0) / 0.3) * (fork > 0.8))
+    if known and known["radius"] is not None:
+        round_ = np.interp(steps, known["trunk"][:, 2], known["radius"])
     wood += [(stem[i], stem[i + 1], round_[i], round_[i + 1]) for i in range(len(steps) - 1)]
     # Runs of steps that go nearly straight make one length
     for k in range(1, len(nodes)):
@@ -259,13 +389,16 @@ def colonize(foot, crown, name, H, step, finest, rng, over):
             chain.append(lead[chain[-1]])
         line = [above[k], *chain]
         thick = [min(girth[k] * 1.18, girth[above[k]] * (0.95 if above[k] == 0 or lead.get(above[k]) == k else 0.8)), *girth[chain]]
+        if measured and k == 1:
+            thick[0] = girth[0]
         thick[-1] *= 0.55 if chain[-1] not in lead or not keep[lead[chain[-1]]] else 1
         i = 0
         while i < len(line) - 1:
             j = i + 1
             while j < len(line) - 1 and j - i < 4 and np.linalg.norm(nodes[line[j + 1]] - nodes[line[i]]) < 9:
                 ahead = unit(nodes[line[j + 1]] - nodes[line[i]])
-                if min(unit(nodes[line[m + 1]] - nodes[line[m]]) @ ahead for m in range(i, j + 1)) < 0.988:
+                # A bend that was traced is one to keep, however slight
+                if min(unit(nodes[line[m + 1]] - nodes[line[m]]) @ ahead for m in range(i, j + 1)) < (0.9988 if line[j] < measured else 0.988):
                     break
                 j += 1
             wood.append((nodes[line[i]], nodes[line[j]], thick[i], thick[j]))
@@ -276,7 +409,7 @@ def colonize(foot, crown, name, H, step, finest, rng, over):
 # How far a level bough arches over the straight way, for its length, and how much it wanders on its way
 # out. What is not here stands as a bush does, or has boughs of its own kind.
 GAITS = dict(liveOak=(0.13, 1.0), valleyOak=(0.13, 1.0), walnut=(0.12, 0.8), sycamore=(0.12, 0.9), pistache=(0.12, 0.7), garden=(0.12, 0.7),
-             cottonwood=(0.11, 0.6), elm=(0.12, 0.6), eucalyptus=(0.10, 0.7))
+             cottonwood=(0.11, 0.6), elm=(0.12, 0.6), eucalyptus=(0.10, 0.7), sheoak=(0.14, 0.6), maple=(0.10, 0.5), birch=(0.12, 0.4))
 
 
 def rising(line, need, slope=0.3):
@@ -321,7 +454,7 @@ def trim(limbs, leaves, whose, reach=1.0):
         tree = limbs[i][4]
         if tree["away"] < 45 and "gum" not in tree and tree["name"] not in (*SPIRES, "cypress", "fanPalm"):
             own = np.flatnonzero(whose == id(tree))
-            kept, gone = _trim_tree([l[:4] for l in limbs[i:j]], near, leaves[own], reach)
+            kept, gone = _trim_tree([l[:4] for l in limbs[i:j]], near, leaves[own], reach, cKDTree(tree["traced"]) if "traced" in tree else None)
             cut += [(*length, tree) for length in kept]
             lost[own[gone]] = True
         else:
@@ -416,7 +549,7 @@ def _confine_tree(limbs, tree, own):
     return kept, gone
 
 
-def _trim_tree(limbs, near, own, reach):
+def _trim_tree(limbs, near, own, reach, held):
     runs = _boughs(limbs)
     if len(runs) < 2 or not len(own):
         return limbs, np.zeros(len(own), bool)
@@ -430,11 +563,15 @@ def _trim_tree(limbs, near, own, reach):
         leafy = near.query(places[n])[0] < reach
         if leafy.any():
             needed[n] = max(needed[n], along[n][leafy].max() + 0.3)
+        # What a photograph shows is there, whatever is on it
+        stays = _stays(places[n], held)
+        if stays:
+            needed[n] = max(needed[n], along[n][stays - 1])
         bare = longest = 0
         for is_leafy in leafy:
             bare = 0 if is_leafy else bare + 1
             longest = max(longest, bare)
-        stick[n] = runs[n][1][0] < 0.06 and 0.2 * longest > max(3, 2 + 0.3 * carried[n])
+        stick[n] = not stays and runs[n][1][0] < 0.06 and 0.2 * longest > max(3, 2 + 0.3 * carried[n])
         if needed[n] < 0 or stick[n] or n not in on:
             continue
         needed[on[n][0]] = max(needed[on[n][0]], on[n][1])
@@ -473,6 +610,15 @@ def _boughs(limbs):
     return [(np.array(line, float), np.array(girth, float)) for line, girth in runs]
 
 
+def _stays(places, held):
+    """How many of the places along a bough, from its foot on, are on wood that was traced. None are on one that only grows from it."""
+    if held is None:
+        return 0
+    off = held.query(places)[0] > 0.2
+    on = int(off.argmax()) if off.any() else len(places)
+    return on if on > 2 or on == len(places) else 0
+
+
 def _beam(line, least=1.8, most=4.5):
     """Where the longest stretch of a bough begins and ends that is about level and about straight, up to so many meters."""
     best, found = least, (0, 0)
@@ -496,6 +642,7 @@ def _bend_tree(limbs, tree, over):
     # Numbers of its own, for the rest of the park to stay as it is
     rng = np.random.default_rng([int(abs(v) * 100) for v in limbs[0][0]])
     piece = 0.5 if tree["away"] < 45 else 0.8
+    held = cKDTree(tree["traced"]) if "traced" in tree else None
     before, after, lengths = [], [], []
     for n, (line, girth) in enumerate(_boughs(limbs)):
         steps = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
@@ -504,6 +651,9 @@ def _bend_tree(limbs, tree, over):
         was = np.array([np.interp(s, steps, axis) for axis in line.T]).T
         thick = np.interp(s, steps, girth)
         now, t = was.copy(), s / max(L, 1e-6)
+        # What was measured stays where it is, and what goes on from the end of it bends the more the further it is from there
+        stays = _stays(was, held)
+        loose = ((s - s[stays - 1]) / 1.5).clip(0, 1) if stays else np.ones(len(was))
         if len(now) > 4:
             now[1:-1] = gaussian_filter1d(was, 0.9, axis=0, mode="nearest")[1:-1]
         way = unit(was[-1] - was[0])
@@ -550,6 +700,7 @@ def _bend_tree(limbs, tree, over):
             if not len(sharp):
                 break
             now[sharp] = now[sharp] * 0.5 + (now[sharp - 1] + now[sharp + 1]) * 0.25
+        now = was + (now - was) * loose[:, None]
         # None of it hangs lower over the path than before
         lift = np.array([over(p.copy())[2] - p[2] for p in now])
         if lift.max() > 0.02:
@@ -563,7 +714,7 @@ def _bend_tree(limbs, tree, over):
             j = i + 1
             while j < len(now) - 1 and j - i < 8:
                 ahead = unit(now[j + 1] - now[i])
-                if min(unit(now[m + 1] - now[m]) @ ahead for m in range(i, j + 1)) < turn:
+                if min(unit(now[m + 1] - now[m]) @ ahead for m in range(i, j + 1)) < (0.9988 if j < stays else turn):
                     break
                 j += 1
             lengths.append((now[i], now[j], thick[i], thick[j]))

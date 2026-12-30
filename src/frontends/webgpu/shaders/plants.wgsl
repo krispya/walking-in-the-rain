@@ -74,6 +74,12 @@ fn foliage(kind: u32) -> Foliage {
     case 18u: { return Foliage(srgb(0.27, 0.35, 0.25), srgb(0.46, 0.50, 0.32), 0.44, 0.16, 0.95, 0.0, 0.06); }
     // Elm: small leaves, light green
     case 19u: { return Foliage(srgb(0.38, 0.56, 0.20), srgb(0.60, 0.68, 0.27), 0.27, 0.54, 0.30, 0.1, 0.12); }
+    // Weeping birch: small leaves just out, strung along twigs as fine as string that hang straight down
+    case 24u: { return Foliage(srgb(0.31, 0.38, 0.20), srgb(0.44, 0.48, 0.28), 0.50, TASSEL, 3.20, 0.0, 0.30); }
+    // Maple: in flower as its leaves come out, all of it chartreuse, with the boughs still showing through
+    case 25u: { return Foliage(srgb(0.41, 0.48, 0.24), srgb(0.57, 0.58, 0.35), 0.145, 0.76, 0.30, 0.1, 0.0); }
+    // Pine: gray olive needles in tufts that turn up at the ends of the boughs, with the dark between them
+    case 26u: { return Foliage(srgb(0.21, 0.27, 0.16), srgb(0.43, 0.47, 0.27), 0.50, SPRAY, -0.35, 0.0, 0.0); }
     // Mustard, hemlock and thistle, up with the rain: stalks that stand up
     case 21u: { return Foliage(srgb(0.27, 0.36, 0.15), srgb(0.58, 0.64, 0.25), 0.72, TASSEL, -1.7, 0.0, 0.10); }
     default: { return Foliage(srgb(0.20, 0.33, 0.17), srgb(0.33, 0.43, 0.20), 0.21, 0.62, 0.00, 0.0, 0.0); }
@@ -296,7 +302,7 @@ fn leafVertex(
   let own = hash1(tree * 131u + 7u);
   var color = mix(looks.one, looks.two, saturate(0.15 + 0.7 * own + (s.y) * 0.6 + 0.25 * (state.y - 0.5)));
   color *= mix(0.80, 1.22, s.z + 0.5) * mix(0.9, 1.1, hash1(tree * 131u + 8u));
-  out.color = vec4f(color, select(select(0.62, 0.36, kind == 17u), 0.22, kind == 7u || kind == 8u || kind == 0u || kind == 16u));
+  out.color = vec4f(color, select(select(0.62, 0.36, kind == 17u), 0.22, kind == 7u || kind == 8u || kind == 26u || kind == 0u || kind == 16u));
   out.id = leafyId(kind, own);
   out.sprig = vec2f(square.x, square.y * 0.9);
   out.leaf = vec2f(looks.wide, seed);
@@ -392,6 +398,11 @@ fn plantFragment(in: PlantOut) -> SceneOut {
       // Smooth, with long strips on it that have not come off yet
       let strips = smoothstep(0.50, 0.60, noise(vec2f(round * 2.4 + 0.2 * p.y, p.y * 0.32 + dot(p.xz, vec2f(0.7, 0.9)))));
       it.color *= mix(vec3f(1.08), vec3f(0.80, 0.62, 0.50), strips);
+    } else if (in.leaf.x == 24.0) {
+      // Dark lines across it, and black where the bark has split toward the foot or a bough left it
+      let lines = smoothstep(0.62, 0.70, noise(vec2f(round * 1.6 + 9.0, p.y * 15.0)));
+      let split = smoothstep(0.60, 0.70, noise(vec2f(round * 2.2, p.y * 2.1 + dot(p.xz, vec2f(0.7, 0.9)))));
+      it.color *= mix(1.0, 0.30, saturate(0.55 * lines + split)) * mix(0.94, 1.04, ridges);
     } else {
       it.color *= select(mix(0.72, 1.18, ridges), mix(1.08, 0.55, patches), in.leaf.x == 2.0);
     }
@@ -492,13 +503,18 @@ fn barkOf(kind: u32) -> vec3f {
     case 3u, 5u: { return srgb(0.47, 0.42, 0.37); }
     case 7u: { return srgb(0.31, 0.26, 0.23); }
     case 8u: { return srgb(0.40, 0.26, 0.19); }
-    case 17u: { return srgb(0.54, 0.49, 0.43); }
+    case 17u: { return srgb(0.57, 0.53, 0.48); }
     // A eucalyptus is smooth and pale where its bark has come off
     case 18u: { return srgb(0.72, 0.65, 0.55); }
     case 20u: { return srgb(0.45, 0.39, 0.33); }
     // A pole that was tarred once, and the wires on it
     case 22u: { return srgb(0.42, 0.35, 0.29); }
     case 23u: { return srgb(0.17, 0.17, 0.19); }
+    // Birch is white, and a maple of this age gray and smooth
+    case 24u: { return srgb(0.86, 0.84, 0.79); }
+    case 25u: { return srgb(0.47, 0.44, 0.40); }
+    // and pine is a dull red brown
+    case 26u: { return srgb(0.37, 0.28, 0.23); }
     default: { return srgb(0.33, 0.27, 0.23); }
   }
 }
@@ -630,8 +646,9 @@ fn fanLeaf(head: vec3f, heading: vec3f, frond: vec4f, corner: vec2f, hand: f32, 
   return out;
 }
 
-// ---- The palms at the church are Canary Island date palms: a stout trunk, and a round head of
-// sixty or seventy long fronds that arch over and hang.
+// ---- The palms at the church are Canary Island date palms: a stout trunk, and a round head of stiff
+// fronds that stand up when they are new and hang by the trunk when they are old. Each is a narrow
+// feather, solid but for its teeth, pale from above and dark from under.
 
 @vertex
 fn frondVertex(
@@ -653,35 +670,45 @@ fn frondVertex(
   let heading = vec3f(cos(head.w), 0.0, sin(head.w));
   if (frond.y < 0.0) { return fanLeaf(head.xyz, heading, frond, corner, hand, LEAFLET_RANK[leaflet >> 1u] == 0u, t, kept * f32(PINNAE) / count); }
   let long = frond.y;
-  // It rises, and then its own weight brings it over
+  // It is stiff, and its own weight brings it over only toward the tip
   let sway = windAt(head.xyz + heading * long) * 0.16;
-  let bend = 1.1 - 0.5 * abs(frond.x - 0.35) + sway.y;
-  let rise = frond.x - bend * t * 0.62;
+  let bend = (1.0 - 0.3 * abs(frond.x - 0.35) + sway.y) * 0.6 * pow(t, 1.6);
+  let rise = frond.x - bend;
   let reach = long * t;
-  let along = normalize(heading * cos(frond.x - bend * t) + vec3f(0.0, sin(frond.x - bend * t), 0.0));
+  let goes = rise - atan(1.6 * bend);
+  let along = normalize(heading * cos(goes) + vec3f(0.0, sin(goes), 0.0));
   let rib = head.xyz + heading * reach * cos(rise) + vec3f(0.0, reach * sin(rise), 0.0) + sway * t * t * 2.0;
   let across = normalize(cross(along, vec3f(0.0, 1.0, 0.0)) + vec3f(1e-4, 0.0, 0.0));
   let up = cross(across, along);
-  // Folded up along the rib into a V, and shorter toward both ends
+  // One pair stands up from the rib and the next lies out, so that it is about as thick as it is wide from
+  // wherever it is seen. They are long until close to the tip, which is blunt
   let few = 1.0 - count / f32(PINNAE);
-  let blade = 0.62 * (1.0 + 0.5 * few) * sin(3.14159 * pow(mix(0.10, 0.86, t), 0.72)) * (0.85 + 0.3 * hash1(index / 4u + u32(frond.z * 997.0)));
-  let aim = normalize(across * hand + along * (0.8 + 0.4 * few + 1.6 * pow(t, 5.0)) + up * (0.42 - 0.7 * frond.w) - vec3f(0.0, 0.25 * t, 0.0));
+  let own = hash1(index / 4u + u32(frond.z * 997.0));
+  let lift = select(-0.05, 1.05, ((leaflet >> 1u) & 1u) == 1u) + 0.24 * (own - 0.5);
+  let blade = 0.128 * long * (1.0 + 0.3 * few) * smoothstep(-0.04, 0.24, t) * (1.0 - 0.42 * pow(t, 5.0)) * (0.92 + 0.16 * own);
+  let aim = normalize(across * hand + along * (1.45 + 0.3 * few + 0.9 * pow(t, 5.0)) + up * (lift - 0.6 * frond.w) - vec3f(0.0, 0.2 * t, 0.0));
   let flat = normalize(cross(aim, along));
-  // As wide where they leave the rib as they are apart, or a little less close by, so that together
-  // they are a feather with teeth and not a row of specks
+  // Wider where they leave the rib than they are apart, and hardly narrower further out, so that together
+  // they are a solid feather with teeth and nothing shows between them
   let far = smoothstep(10.0, 40.0, distance(head.xyz, whoLooks()));
-  let width = long / count * mix(0.62, 1.0, max(far, f32(VIEW > 0u))) * kept;
-  let foot = array<vec2f, 4>(vec2f(0.0, -0.5), vec2f(0.0, 0.5), vec2f(0.55, -0.42), vec2f(1.0, 0.0))[index & 3u];
+  let width = long / count * mix(1.5, 1.9, max(far, f32(VIEW > 0u))) * kept;
+  // Close by each comes to a point. From afar their ends make one edge, with a notch here and there
+  let near = array<vec2f, 4>(vec2f(0.0, -0.5), vec2f(0.0, 0.5), vec2f(0.72, -0.44), vec2f(1.0, 0.08))[index & 3u];
+  let afar = array<vec2f, 4>(vec2f(0.0, -0.5), vec2f(0.0, 0.5), vec2f(0.88, -0.5), vec2f(1.0, 0.42))[index & 3u];
+  let foot = mix(near, afar, max(smoothstep(6.0, 22.0, distance(head.xyz, whoLooks())), f32(VIEW > 0u)));
   let p = rib + aim * foot.x * blade + along * foot.y * width;
   var out: PlantOut;
   out.world = p;
   out.clip = project(p);
   out.previous = frame.previousViewProjection * vec4f(p, 1.0);
   let outward = normalize(p - head.xyz + vec3f(0.0, 0.6, 0.0));
-  out.normal = vec4f(normalize(outward + flat * hand * 0.35), mix(0.45, 1.0, saturate(frond.x + 0.5)));
-  var color = mix(srgb(0.25, 0.36, 0.17), srgb(0.45, 0.52, 0.24), 0.35 + 0.4 * t + 0.25 * frond.z);
-  color = mix(color, srgb(0.55, 0.40, 0.22), frond.w);
-  out.color = vec4f(color, 0.42);
+  // Dark among the others, where they all come from, and on the ones that the rest hang over
+  out.normal = vec4f(normalize(outward + flat * hand * 0.35), mix(0.45, 1.0, saturate(frond.x + 0.6)) * mix(0.5, 1.0, smoothstep(0.1, 0.7, t)));
+  let above = smoothstep(-0.25, 0.25, dot(up, normalize(whoLooks() - rib)));
+  var color = mix(srgb(0.20, 0.27, 0.15), srgb(0.43, 0.47, 0.28), above * (0.75 + 0.25 * frond.z));
+  color = mix(srgb(0.50, 0.42, 0.22), color, smoothstep(0.04, 0.16, t));
+  color = mix(color, srgb(0.41, 0.35, 0.27) * mix(0.75, 1.1, frond.z), saturate(frond.w * mix(0.7, 1.5, t)));
+  out.color = vec4f(color, mix(0.16, 0.03, saturate(2.0 * frond.w)));
   out.id = leafyId(9u, 0.5);
   return out;
 }

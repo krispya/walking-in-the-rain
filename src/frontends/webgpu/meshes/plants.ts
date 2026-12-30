@@ -55,11 +55,16 @@ export const PINNAE = 34;
 /** Sides of a limb, in step with limbVertex. */
 export const LIMB_SIDES = 7;
 
-/** How far under its highest leaf the leaves of a date palm come from, in metres. */
-export const DATE_PALM_HEAD = 3.1;
-
 /** Fronds of a palm. */
-export const FRONDS = 74;
+export const FRONDS = 84;
+
+/** How long the fronds of a date palm are that go this far out, in metres. */
+const frondLength = (reach: number) => reach * 1.12;
+/** How far under its highest leaf they all come from. */
+export const headDrop = (reach: number) => 0.82 * frondLength(reach);
+
+/** How far a frond has come over by its tip. In step with frondVertex. */
+const ARCH = 0.6;
 
 /** The heads of the date palms, and then of the fan palms. */
 export function growFronds({ palms, fanPalms }: PlaceMap) {
@@ -67,25 +72,31 @@ export function growFronds({ palms, fanPalms }: PlaceMap) {
   const roll = () => mulberry32.sample(state);
   const fronds = new Float32Array((palms.length + fanPalms.length) * FRONDS * 8);
   let at = 0;
-  for (const [x, y, z, height] of palms) {
+  for (const [x, y, z, height, reach, depth] of palms) {
     const turn = roll() * Math.PI * 2;
+    const length = frondLength(reach);
+    const drop = headDrop(reach);
+    // The lowest that are alive hang to where the head ends. What is under that is a skirt of dead ones.
+    const lowest = ARCH - Math.asin(Math.min(0.93, Math.max(0.1, (depth - drop) / length)));
+    const skirt = Math.min(1.5, Math.max(0, depth - drop - 0.93 * length));
+    const living = Math.round(FRONDS * (1 - 0.2 * skirt));
     for (let i = 0; i < FRONDS; i++) {
       // Each one grows a golden angle on from the last, and leans out as newer ones push up
-      const age = i / (FRONDS - 1);
-      const rise = 1.4 - 2.3 * age ** 0.9 + (roll() - 0.5) * 0.16;
-      const isDead = age > 0.95 && roll() < 0.5;
-      const heading = turn + i * 2.39996 + (roll() - 0.5) * 0.2;
-      const long = (4.8 + 0.9 * roll()) * (0.66 + 0.34 * Math.min(1, age * 3));
+      const isDead = i >= living;
+      const age = Math.min(1, i / (living - 1));
+      const under = isDead ? (i - living + 1) / (FRONDS - living) : 0;
+      const rise = isDead ? -0.75 - 0.3 * under : 1.45 - (1.45 - lowest) * age ** 0.92;
       fronds.set(
         [
           x,
-          y + height - DATE_PALM_HEAD,
+          y + height - drop - under * skirt,
           z,
-          heading,
-          isDead ? rise - 0.3 : rise,
-          long,
+          turn + i * 2.39996 + (roll() - 0.5) * 0.2,
+          rise + (roll() - 0.5) * 0.16,
+          length * (0.92 + 0.12 * roll()) * (0.9 + 0.1 * Math.min(1, age * 4)),
           roll(),
-          isDead ? 1 : 0,
+          // The oldest go brown from the tip before they die
+          isDead ? 1 : (0.35 * Math.max(0, age - 0.75)) / 0.25,
         ],
         at
       );

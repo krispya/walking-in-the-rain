@@ -7,7 +7,7 @@ import type { Range } from '../scenery.ts';
 import { emptyBox, growBox } from '../sight.ts';
 import { createBuilder, faceOf, type Builder, type Kind, type Mesh } from './builder.ts';
 import { addCreek } from './creek.ts';
-import { DATE_PALM_HEAD } from './plants.ts';
+import { headDrop } from './plants.ts';
 import { createShelter, cutUp } from './shelter.ts';
 
 /** What a corner of a house is, in the order build.py numbers them. */
@@ -61,6 +61,7 @@ export function* buildStructures(place: WholePlace) {
   yield;
   addCurbs(builder, place);
   addLamps(builder, place);
+  addLanterns(builder, place);
   addHydrants(builder, place);
   for (const [i, [x, y, z, radius, height]] of place.tanks.entries()) {
     builder.kind('tank', 0, i);
@@ -83,9 +84,9 @@ export function* buildStructures(place: WholePlace) {
       72
     );
   }
-  for (const [x, y, z, height] of place.palms) {
+  for (const [x, y, z, height, reach] of place.palms) {
     const girth = 0.36 + 0.09 * roll();
-    addPalm(builder, place, [x, y, z], height, girth, roll());
+    addPalm(builder, place, [x, y, z], height - headDrop(reach) - 0.2, girth, roll());
   }
   addYards(builder, place, roll);
   yield;
@@ -94,12 +95,12 @@ export function* buildStructures(place: WholePlace) {
 
 /** Leaf scars round a palm, and how many rows of them there are to a metre. In step with PALM in land.wgsl. */
 const SCARS = 11;
-const SCAR_ROWS = 6.6;
+const SCAR_ROWS = 24;
 /** How far a scar stands out at its lower lip, in metres, and how far below the middle of the scar that is. */
-const BOSS = 0.05;
+const BOSS = 0.028;
 const BOSS_DROP = 0.3;
 /** How high up a trunk the scars are built, and how near the walk a palm has to be for any to be. */
-const BUILT_SCARS = 7;
+const BUILT_SCARS = 3.2;
 const BUILT_NEAR = 20;
 
 /** A scar has its middle where the row and the place round the trunk are odd together, and its corners between. */
@@ -120,11 +121,10 @@ function addPalm(
   builder: Builder,
   { route }: PlaceMap,
   [x, y, z]: Vec3,
-  height: number,
+  head: number,
   girth: number,
   number: number
 ) {
-  const head = height - DATE_PALM_HEAD - 0.2;
   const foot = y - 0.2;
   const rings: [height: number, radius: number][] = [
     [0, girth * 1.75],
@@ -134,8 +134,8 @@ function addPalm(
     [head * 0.6, girth * 0.95],
     [head - 2, girth * 1.06],
     [head - 1.5, girth * 1.2],
-    [head - 0.7, girth * 1.5],
-    [head, girth * 1.4],
+    [head - 0.7, girth * 1.32],
+    [head, girth * 1.25],
     [head + 0.5, girth * 0.6],
     [head + 0.6, 0],
   ];
@@ -472,7 +472,7 @@ function addDecks(builder: Builder, { decks }: PlaceMap, roll: () => number) {
 /** How far apart the points of a line are taken, for it to follow the ground. */
 const STEP = 1;
 /** What number the paint of each color goes by, in step with PAINT in land.wgsl. */
-const PAINT = { white: 0, yellow: 1, blue: 2 } as const;
+const PAINT = { white: 0, yellow: 1, blue: 2, concrete: 3 } as const;
 /** How far paint is over the asphalt. */
 const THICK = 0.022;
 
@@ -607,6 +607,52 @@ function addLamps(builder: Builder, { lamps, groundHeight }: PlaceMap) {
       head[1] + up,
       head[2] + dz * s + dx * out,
     ]);
+  }
+}
+
+/** Black iron posts that swell toward the foot, each with a globe of milk glass under a cap. */
+function addLanterns(builder: Builder, { lanterns, groundHeight }: PlaceMap) {
+  for (const [x, z, height] of lanterns) {
+    const at: Vec3 = [x, groundHeight(x, z) - 0.1, z];
+    const post = height - 0.62;
+    builder.kind('steel', 0.9);
+    builder.lathe(
+      at,
+      [
+        [0, 0.19],
+        [0.32, 0.18],
+        [0.36, 0.13],
+        [0.95, 0.1],
+        [1.02, 0.12],
+        [1.08, 0.07],
+        [post - 0.12, 0.05],
+        [post - 0.06, 0.09],
+        [post, 0.13],
+      ],
+      10
+    );
+    builder.kind('trim', 0.9);
+    builder.lathe(
+      at,
+      [
+        [post, 0.12],
+        [post + 0.16, 0.19],
+        [post + 0.34, 0.2],
+        [post + 0.46, 0.15],
+      ],
+      10
+    );
+    builder.kind('steel', 0.9);
+    builder.lathe(
+      at,
+      [
+        [post + 0.44, 0.19],
+        [post + 0.54, 0.12],
+        [post + 0.6, 0.03],
+        [post + 0.72, 0],
+      ],
+      10
+    );
   }
 }
 
