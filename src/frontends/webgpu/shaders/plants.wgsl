@@ -199,8 +199,8 @@ fn twigBack(twig: u32) -> vec3f {
   return -unpack4x8snorm(twig).xyz * 4.0;
 }
 
-/** One of the shoots round the end of a twig, that its leaves are on. The first is the end of it. */
-fn shootOf(middle: vec3f, size: f32, around: vec3f, twig: u32, instance: u32, shoot: u32) -> Shoot {
+/** One of the shoots round the end of a twig, that its leaves are on. The first is the end of it. Those of a cedar lie flat. */
+fn shootOf(middle: vec3f, size: f32, around: vec3f, twig: u32, instance: u32, shoot: u32, kind: u32) -> Shoot {
   let back = twigBack(twig);
   let gap = max(length(back), 0.01);
   let ahead = -back / gap;
@@ -210,9 +210,10 @@ fn shootOf(middle: vec3f, size: f32, around: vec3f, twig: u32, instance: u32, sh
   // Round it by a little more than a third of a turn from one to the next, more of them to the light
   let side = normalize(cross(ahead, select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(ahead.y) > 0.9)));
   let turn = (f32(shoot) + 0.6 * r.x) * 2.4 + f32(instance & 63u);
-  let out_ = side * cos(turn) + cross(ahead, side) * sin(turn);
+  let level = vec3f(1.0, select(1.0, 0.2, kind == 7u), 1.0);
+  let out_ = (side * cos(turn) + cross(ahead, side) * sin(turn)) * level;
   let foot = middle - ahead * min(gap * 0.8, size * 0.62 * (f32(shoot) - 0.6 * r.y) / f32(SHOOTS));
-  return Shoot(foot, foot + (normalize(out_ + ahead * mix(0.2, 0.9, r.y) + around * 0.45)) * size * mix(0.5, 0.82, r.z));
+  return Shoot(foot, foot + (normalize(out_ + (ahead * mix(0.2, 0.9, r.y) + around * 0.45) * level)) * size * mix(0.5, 0.82, r.z));
 }
 
 /**
@@ -272,7 +273,7 @@ fn leafVertex(
   var way = ball * 0.3;
   if (twig >> 24u != 0u) {
     // On a shoot of the twig: one at its tip, and then to one side and the other of it on the way back
-    let shoot = shootOf(middle, size, around, twig, instance, leaf % SHOOTS);
+    let shoot = shootOf(middle, size, around, twig, instance, leaf % SHOOTS, kind);
     let rank = leaf / SHOOTS;
     let back = select((f32(rank) - 0.7 * r.x) / ceil(f32(LEAVES) / f32(SHOOTS)), 0.0, rank == 0u);
     foot = mix(shoot.tip, shoot.foot, back * 0.85);
@@ -540,7 +541,7 @@ fn twigVertex(
   var run = Shoot(middle + twigBack(twig), middle);
   var ends = vec2f(girth, max(girth * 0.65, 0.003));
   if (part > 0u) {
-    run = shootOf(middle, size, unpack4x8snorm(facing).xyz, twig, instance, part - 1u);
+    run = shootOf(middle, size, unpack4x8snorm(facing).xyz, twig, instance, part - 1u, kind);
     ends = vec2f(max(min(girth * 0.65, 0.0065), 0.003), 0.0015);
   }
   let end = f32((index >> 1u) & 1u);

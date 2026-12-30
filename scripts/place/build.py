@@ -1321,7 +1321,7 @@ assert not lost, f"these are in portraits.py, and no tree with leaves stands the
 
 
 def tipped(leaves, tree):
-    """The leaves of a deodar cedar in level tiers, one over another, with a long thin tip that stands out of the top.
+    """The leaves of a deodar cedar: a long thin tip, and from the foot of it one even slope out to its widest boughs, in level tiers.
 
     That is how it is known from far off. The laser hardly strikes a tip that is thin, and an old cedar loses it
     and goes flat, as those by the church had by 2021. How long it was is from a photograph where one shows it."""
@@ -1329,27 +1329,63 @@ def tipped(leaves, tree):
     long = own.uniform(0.17, 0.23) * min(H, 19)
     top, under = portraits.leader((tree["x"], tree["y"]), tree["foot"][2]) or (H + 0.3 * long, H - 0.7 * long)
     tree.update(H=top, lean=tree["lean"] * 0.7)
+    leaves = leaves[leaves[:, 9] < under]
     off = leaves[:, :2] - tree["foot"][:2] - axis_of(tree, leaves[:, 9])
-    out, down = np.hypot(*off.T), top - leaves[:, 9]
-    # The rest is broad again as soon as the tip has come out of it
-    leaves, off, out = (v[out < 0.6 + 1.6 * (under - leaves[:, 9])] for v in (leaves, off, out))
-    apart, turn = own.uniform(1.0, 1.25), np.arctan2(off[:, 1], off[:, 0])
-    tier = (leaves[:, 9] + 0.14 * out + 0.3 * np.sin(2 * turn + own.uniform(0, 6.283)) + 0.2 * np.sin(5 * turn)) / apart
-    nearer = -0.62 * apart * (tier - np.round(tier))
+    out, turn = np.hypot(*off.T), np.arctan2(off[:, 1], off[:, 0])
+    # How far out it goes on each side. A side that was in the shade of another tree is shorter, but not by as much as the laser has it
+    sides = np.arange(24) * math.pi / 12
+    wide = np.array([np.percentile(near, 95) if len(near := out[np.cos(turn - side) > 0.92]) > 5 else 0 for side in sides])
+    wide = np.minimum(np.maximum(wide, np.median(wide)) * 0.5 + wide * 0.5, portraits.reach((tree["x"], tree["y"])) or np.inf)
+    wide = np.convolve(np.r_[wide[-2:], wide, wide[:2]], [0.1, 0.2, 0.4, 0.2, 0.1], "valid")
+    low, apart = np.percentile(leaves[:, 9], 3), own.uniform(1.25, 1.5)
+    # It is at its widest at its lowest boughs, so the slope is one straight line from the tip to there
+    shoulder, own_turn = 0.3 * (top - under), own.uniform(0, 6.283)
+
+    def edge(turn, h):
+        """Where its outline is. No two boughs are quite as long as each other."""
+        full = np.interp(turn, sides, wide, period=2 * math.pi)
+        return (shoulder + np.maximum(full - shoulder, 0) * np.clip((under - h) / (0.88 * (under - low)), 0, 1)) * (1 + 0.06 * np.sin(3 * turn + 2.4 * np.round(h / apart) + own_turn))
+
+    was = np.array([np.percentile(near, 95) if len(near := out[(np.cos(turn - t) > 0.88) & (np.abs(leaves[:, 9] - h) < 0.9)]) > 5 else max(near, default=o) for t, h, o in zip(turn, leaves[:, 9], out)])
+    more = np.clip(edge(turn, leaves[:, 9]) / np.maximum(was, 0.3), 0.3, 1.5)
+    more = np.minimum(more, 1.04 * edge(turn, leaves[:, 9]) / np.maximum(out, 0.05))
+    leaves[:, :2] += off * (more - 1)[:, None]
+    leaves = leaves[own.random(len(leaves)) < more**0.7]
+    # Boughs end at that line all the way round, also where the laser had few of them
+    size = np.median(leaves[:, 7])
+    for h in np.arange(under - 0.5, max(low, 0.2 * H), -0.55 * apart):
+        around = 2 * math.pi * float(edge(sides, h).mean())
+        for t in (np.arange(max(5, round(around / 1.0))) + own.random()) * 2 * math.pi / max(5, round(around / 1.0)):
+            for far in (0.96, 0.66):
+                way_out = np.array([math.cos(t), math.sin(t)])
+                at = np.array([*(tree["foot"][:2] + axis_of(tree, h) + way_out * far * own.uniform(0.94, 1.04) * float(edge(t, h))), tree["foot"][2] + h + own.normal(0, 0.12)])
+                if np.linalg.norm(leaves[:, :3] - at, axis=1).min() > 0.85:
+                    leaves = np.vstack([leaves, [*at, *(way_out * 0.85), 0.5, 0.75, size, leaves[0, 8], at[2] - tree["foot"][2]]])
+    off = leaves[:, :2] - tree["foot"][:2] - axis_of(tree, leaves[:, 9])
+    out, turn = np.hypot(*off.T), np.arctan2(off[:, 1], off[:, 0])
+    tier = (leaves[:, 9] + 0.18 * out + 0.3 * np.sin(2 * turn + own.uniform(0, 6.283)) + 0.2 * np.sin(5 * turn)) / apart
+    nearer = -0.8 * apart * (tier - np.round(tier))
+    leaves[:, 5] *= 0.4
     leaves[:, 2] += nearer
     leaves[:, 9] += nearer
+    # What went up to its tier with that is not to stand out of the slope
+    leaves[:, :2] += off * (np.minimum(1, 1.02 * edge(turn, leaves[:, 9]) / np.maximum(out, 0.05)) - 1)[:, None]
     tip = []
     for n, h in enumerate(np.arange(under - 0.4, top - 0.2, 0.36)):
-        # Short level shoots all round it, in whorls with a gap between them
-        wide = 0.05 + 0.13 * (top - h)
-        for k in range(4 if wide > 0.3 else 3):
-            way = n * 2.39996 + k * 6.283 / (4 if wide > 0.3 else 3) + own.normal(0, 0.25)
+        # Short level shoots all round it, in whorls with a gap between them. It gets wider faster toward its foot
+        down = (top - h) / (top - under)
+        far_out = 0.05 + (top - under) * (0.09 * down + 0.19 * down**2)
+        many = 3 if far_out < 0.3 else 4 if far_out < 0.6 else 6
+        for k in range(many):
+            way = n * 2.39996 + k * 6.283 / many + own.normal(0, 0.25)
             way_out = np.array([math.cos(way), math.sin(way)])
-            far = wide * own.uniform(0.35, 0.8)
+            far = far_out * own.uniform(0.45, 0.85)
             at = tree["foot"][:2] + axis_of(tree, h) + way_out * far
-            tip.append([*at, tree["foot"][2] + h - 0.1 * far, *(way_out * 0.8), 0.6, 0.95, 0.22 + 0.36 * wide, leaves[0, 8], h - 0.1 * far])
+            tip.append([*at, tree["foot"][2] + h - 0.1 * far, *(way_out * 0.8), 0.6, 0.95, min(0.22 + 0.36 * far_out, 0.5), leaves[0, 8], h - 0.1 * far])
     tip.append([*(tree["foot"][:2] + axis_of(tree, top)), tree["foot"][2] + top - 0.12, 0, 0, 1, 1, 0.24, leaves[0, 8], top - 0.12])
-    return np.vstack([leaves, tip])
+    # None of it is in a house, or in the way
+    r, c = cells(leaves[:, 0], leaves[:, 1])
+    return cleared(np.vstack([leaves[(roof[r, c] == 0) | (leaves[:, 9] > roof[r, c] + 1)], tip]))
 
 
 for k, tree in trees.items():

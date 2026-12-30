@@ -113,29 +113,47 @@ await test('the trees that were measured in photographs stand as they did there'
   }
 });
 
-await test('the cedars by the drive to the church have the long thin tips they had', async () => {
+await test('the cedars by the drive to the church go down evenly from a long thin tip', async () => {
   const place = await readPlace();
   const { leaves } = await readTrees(place);
   const [x, y, z, kind, , , , , , tree] = leaves.columns;
   const { west, north } = place.area;
-  // Where each comes out of the ground, how high it is and how high up its tip comes out of the rest, by the photograph
-  for (const [cx, cz, top, under] of [
-    [37.5, -126.8, 14.4, 11.2],
-    [44, -126.6, 14, 11.3],
+  // Where each comes out of the ground, how high it is and how high up its tip comes out of the rest, by the photograph,
+  // and how far out it goes. The first is by the street, and went out less far than the lidar has it
+  for (const [cx, cz, top, under, reach] of [
+    [37.5, -126.8, 14.4, 11.2, 5.5],
+    [44, -126.6, 14, 11.3, 5.5],
   ] as const) {
     const outOf = (i: number) => Math.hypot(west + x![i]! / 16 - cx, north + z![i]! / 16 - cz);
     const upOf = (i: number) => y![i]! / 16 - 10 - place.groundHeight(cx, cz);
     const isCedar = (i: number) => SPECIES[kind![i]!] === 'cedar';
     const own = tree!.findIndex((_, i) => isCedar(i) && outOf(i) < 0.8 && upOf(i) > under + 1);
-    let [highest, widest, broad] = [0, 0, 0];
+    let [highest, widest, broad, furthest] = [0, 0, 0, 0];
+    // How far it goes to the west, the east, the north and the south, for every meter up
+    const sides = Array.from({ length: 16 }, () => [0, 0, 0, 0]);
     for (const i of kind!.keys()) {
       const [out, up] = [outOf(i), upOf(i)];
       if (!isCedar(i) || tree![i] !== tree![own] || out > 9) continue;
       highest = Math.max(highest, up);
+      furthest = Math.max(furthest, out);
+      const [east, south] = [west + x![i]! / 16 - cx, north + z![i]! / 16 - cz];
+      const at = sides[Math.max(0, Math.floor(up))]!;
+      for (const [k, far] of [-east, east, -south, south].entries()) at[k] = Math.max(at[k]!, far);
       if (up > under + 0.8) widest = Math.max(widest, out);
       if (up > under - 4 && up < under - 1.5) broad = Math.max(broad, out);
     }
     assert.ok(Math.abs(highest - top) < 0.5, `${highest.toFixed(1)} m high and not ${top}`);
+    // Below the tip it is about as much wider with each meter, down to the lowest boughs
+    const slope = (reach - 1) / (under - 4);
+    for (let up = 4; up < Math.floor(under); up++) {
+      const line = 1 + slope * (under - up - 0.5);
+      const wide = sides[up]!.reduce((sum, far) => sum + far, 0) / 4;
+      assert.ok(
+        Math.abs(wide - line) < 0.8,
+        `${wide.toFixed(1)} m out ${up} m up, not ${line.toFixed(1)}`
+      );
+    }
+    assert.ok(Math.abs(furthest - reach) < 0.8, `${furthest.toFixed(1)} m out and not ${reach}`);
     assert.ok(
       widest < 1.6 && broad > 3,
       `${widest.toFixed(1)} m out in the tip, ${broad.toFixed(1)} under it`

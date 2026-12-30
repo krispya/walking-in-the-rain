@@ -40,6 +40,7 @@ LENS = 1153
 # how thick the wood is there if that can be seen. `tufts` are shoots on a bare trunk: where, and how far out.
 # `crown` is for a tree that was not as large in the photograph as the lidar has it: how far its leaves go to the
 # left, up, to the right and down, as far as those edges are in the picture. It is that large, whatever stood there in 1993.
+# `reach` is how far out from its foot it went at the most, in meters, by photographs from the air, if that was less than in the lidar.
 # `leader` is how high the thin tip of a cedar ends and where it comes out of the rest, by how far down the picture both are.
 # `thin` is how far up, for its height, there is sky between its boughs, with leaves only along what was traced.
 
@@ -73,8 +74,10 @@ PORTRAITS = [
         boughs=[("court", [(1000, 720), (1008, 680), (1020, 640), (1032, 610), (1046, 600), (1054, 612)]),
                 ("court", [(996, 800), (1012, 760), (1034, 720), (1056, 695), (1072, 688)]),
                 ("court", [(999, 680), (990, 640), (982, 610), (975, 585)])]),
-    # The two cedars by the drive to the church. Their tips were long and thin then. By 2021 the lidar has them flat
-    dict(at=(37.5, 126.8), leader=("corner", 575, 662)),
+    # The two cedars by the drive to the church. Their tips were long and thin then. By 2021 the lidar has them flat.
+    # The first went out 4.5 m in June of 1993 and 6.5 m in 2010, and by 2021 it hung 8 m out, over half of the lane.
+    # This is between the first two
+    dict(at=(37.5, 126.8), reach=5.5, leader=("corner", 575, 662)),
     dict(at=(44.0, 126.6), leader=("corner", 624, 688)),
     # The pines behind the ranch
     dict(at=(97.7, 22.6), trunk=dict(court=[(557, 915, 14), (560, 850, 13), (562, 790, 13), (566, 750, 12)])),
@@ -173,6 +176,11 @@ def crown(at, ground):
     up = [None if y is None else float(lay(name, [(middle, y)], foot)[0, 1]) for y in (bottom, top)]
     out = [abs(float(lay(name, [(x, top)], foot)[0, 0])) for x in (left, right) if x is not None]
     return *up, (sum(out) / len(out) if out else None)
+
+
+def reach(at):
+    """How far out from its foot a tree went at the most, in meters, or nothing."""
+    return (_found(at) or {}).get("reach")
 
 
 def leader(at, ground):
